@@ -6,7 +6,6 @@ import { createHash } from 'node:crypto';
 import { cp, mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { scene } from './scene.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const src = join(here, 'src'), out = join(here, 'public');
@@ -24,7 +23,6 @@ const origin = url || 'http://localhost:4173';
 await rm(out, { recursive: true, force: true });
 await mkdir(out, { recursive: true });
 await cp(src, out, { recursive: true, filter: (f) => !f.endsWith('.html') });
-await writeFile(join(out, 'assets', 'scene.svg'), scene());
 
 // A changed file gets a new address, so browsers may keep the old one forever.
 const stamp = {};

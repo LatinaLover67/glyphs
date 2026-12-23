@@ -5,24 +5,28 @@ description: Say or type what you want. Glyphs looks at your screen, moves its o
 <script type="application/ld+json">
 {"@context":"https://schema.org","@type":"SoftwareApplication","name":"Glyphs","url":"{{origin}}/","image":"{{origin}}/assets/icon-512.png","description":"A desktop assistant that sees your screen and works alongside you with its own cursor.","applicationCategory":"UtilitiesApplication","operatingSystem":"Windows 11","softwareRequirements":"A Claude plan","downloadUrl":"{{download}}","license":"{{github}}/blob/main/LICENSE","isAccessibleForFree":true,"offers":{"@type":"Offer","price":"0","priceCurrency":"USD"}}
 </script>
+<canvas class="far" id="far" aria-hidden="true"></canvas>
+<canvas class="near" id="near" aria-hidden="true"></canvas>
 <main id="main">
 
-<section class="portal" id="top" aria-label="Introduction">
-  <div class="stage">
-    <div class="intro">
-      <h1>An assistant that uses your computer with you</h1>
-      <p>Say or type what you want. Glyphs looks at your screen, moves its own cursor and does it while you watch. Touch the mouse and it waits.</p>
-      <div class="row">
-        <a class="primary" href="{{download}}">{{get}}</a>
-        <a class="quiet" href="#demo" id="open">Watch it work</a>
-      </div>
-      <p class="small">Free and open source. Needs Windows 11 and your own Claude plan.</p>
+<section class="hero" id="top" aria-label="Introduction">
+  <h1 class="lens">An assistant that uses your computer with you</h1>
+  <img class="stand-in" src="/assets/icon.svg" alt="" width="420" height="420">
+  <div class="under">
+    <p>Say or type what you want. Glyphs looks at your screen, moves its own cursor and does it while you watch. Touch the mouse and it waits.</p>
+    <div class="row">
+      <a class="primary" href="{{download}}">{{get}}</a>
+      <a class="quiet" href="#demo">Watch it work</a>
     </div>
+    <p class="small">Free and open source. Needs Windows 11 and your own Claude plan.</p>
+    <p class="offer small sheet" id="offer" hidden>Your computer asks for less motion, so this page holds still. <button type="button">Play the motion</button></p>
+  </div>
+</section>
 
-    <div class="scene" id="scene">
-      <img class="wall" src="/assets/scene.svg" alt="" width="1600" height="1000" fetchpriority="high">
-      <div class="dusk"></div>
-      <div class="desk" id="desk" role="group" aria-label="Demo of Glyphs on a drawn desktop">
+<section class="demo" id="demo" aria-label="Demo">
+  <h2 data-in>Give it something to do</h2>
+  <div class="screen sheet" id="screen" data-in>
+    <div class="desk" id="desk" role="group" aria-label="Demo of Glyphs on a drawn desktop">
         <div class="space" id="space">
 
           <div class="window rim" data-window="dark">
@@ -47,7 +51,7 @@ description: Say or type what you want. Glyphs looks at your screen, moves its o
           <div class="window rim files" data-window="show" hidden>
             <p class="bar-top">Files</p>
             <ul class="side"><li>Home</li><li>Desktop</li><li data-at="downloads">Downloads</li><li>Documents</li><li>Pictures</li></ul>
-            <ul class="sheet"><li><i></i>Trip</li><li><i></i>School</li><li><i></i>Music</li><li><i></i>Photos</li><li><i></i>Work</li><li><i></i>Recipes</li></ul>
+            <ul class="folders"><li><i></i>Trip</li><li><i></i>School</li><li><i></i>Music</li><li><i></i>Photos</li><li><i></i>Work</li><li><i></i>Recipes</li></ul>
           </div>
 
           <svg class="ink" aria-hidden="true"><path class="halo" pathLength="1"/><path class="stroke" pathLength="1"/></svg>
@@ -58,7 +62,7 @@ description: Say or type what you want. Glyphs looks at your screen, moves its o
           <div class="glow" id="glow" aria-hidden="true"><b><i></i></b><i></i></div>
           <div class="said" id="said" hidden></div>
           <div class="ask" id="ask" hidden>
-            <h2>Send this email to Dana?</h2>
+            <h3>Send this email to Dana?</h3>
             <p>Sending always waits for your OK.</p>
             <div class="row"><button class="primary" id="allow">Allow</button><button class="quiet" id="deny">Don’t allow</button></div>
           </div>
@@ -80,55 +84,50 @@ description: Say or type what you want. Glyphs looks at your screen, moves its o
           <span id="label"></span>
         </div>
       </div>
-      <p class="drawn">A drawn demo. The app does this in your real windows.</p>
-    </div>
-    <svg class="edge" id="edge" aria-hidden="true"><path/></svg>
   </div>
-  <span id="demo" class="mark"></span>
+  <p class="drawn">A drawn demo. The app does this in your real windows.</p>
 </section>
 
-<section class="voice band" id="voice">
-  <div class="keywell">
-    <button class="key" id="key" aria-describedby="key-help"><span>Right Ctrl</span></button>
-    <p id="key-help">Hold the key, here or on your keyboard. This page does not use your microphone.</p>
+<section class="voice" id="voice">
+  <h2 data-in>Hold a key. Talk. Let go.</h2>
+  <button class="key" id="key" aria-describedby="key-help" data-in><span>Right Ctrl</span></button>
+  <p class="small" id="key-help">Hold the key, here or on your keyboard. This page does not use your microphone.</p>
+  <div class="heard sheet" id="heard" aria-live="polite" data-in>
+    <svg class="wave" viewBox="0 0 120 28" aria-hidden="true"></svg>
+    <p id="caption">What you say appears here</p>
   </div>
-  <div class="words">
-    <h2>Hold a key. Talk. Let go.</h2>
-    <p>It works in any app, with whichever key you choose. Pauses and quiet words count too, because nothing is cut off until you let go.</p>
-    <div class="heard rim" id="heard" aria-live="polite">
-      <svg class="wave" viewBox="0 0 120 28" aria-hidden="true"></svg>
-      <p id="caption">What you say appears here</p>
-    </div>
-    <p>Out of sight in the system tray? Say “Hey Glyphs, wake up” and it comes back. Your recordings never leave your computer. A small speech model there writes them down.</p>
+  <div class="pair">
+    <p data-in>It works in any app, with whichever key you choose. Pauses and quiet words count too, because nothing is cut off until you let go.</p>
+    <p data-in>Out of sight in the system tray? Say “Hey Glyphs, wake up” and it comes back. Your recordings never leave your computer. A small speech model there writes them down.</p>
   </div>
 </section>
 
-<section class="control band" id="control">
-  <h2>You stay in charge</h2>
+<section class="control" id="control">
+  <div class="stay">
+    <h2 data-in>You stay in charge</h2>
+    <p data-in>It asks before it sends, buys, shares, deletes, installs or runs a command. You press Allow with your own mouse. A spoken yes does not count.</p>
+    <p data-in>Purchases and card details always ask, and it refuses to type into password fields.</p>
+  </div>
   <dl class="moves">
-    <div><dt>Move the mouse</dt><dd>It waits until your hand is still, looks again and carries on.</dd></div>
-    <div><dt>Click or type in another window</dt><dd>It lets go at once and waits until you press Hand back.</dd></div>
-    <div><dt>Press Esc twice</dt><dd>The task ends. The Stop button does the same.</dd></div>
-    <div><dt>Say something new</dt><dd>It drops what it was doing and follows you.</dd></div>
+    <div class="sheet" data-in><dt>Move the mouse</dt><dd>It waits until your hand is still, looks again and carries on.</dd></div>
+    <div class="sheet" data-in><dt>Click or type in another window</dt><dd>It lets go at once and waits until you press Hand back.</dd></div>
+    <div class="sheet" data-in><dt>Press Esc twice</dt><dd>The task ends. The Stop button does the same.</dd></div>
+    <div class="sheet" data-in><dt>Say something new</dt><dd>It drops what it was doing and follows you.</dd></div>
   </dl>
-  <div class="asks">
-    <p class="lead">It asks before it sends, buys, shares, deletes, installs or runs a command.</p>
-    <p>You press Allow with your own mouse. A spoken yes does not count. Purchases and card details always ask, and it refuses to type into password fields.</p>
-  </div>
 </section>
 
 <section class="colour" id="colour">
-  <div class="band">
-    <h2>Make it your colour</h2>
+  <h2 class="lens">Make it your colour</h2>
+  <div class="under">
+    <div class="inks sheet" id="inks" role="radiogroup" aria-label="Accent colour"></div>
     <p>Its cursor, its drawings and its light all follow. So does this page.</p>
-    <div class="inks" id="inks" role="radiogroup" aria-label="Accent colour"></div>
   </div>
 </section>
 
-<section class="privacy band" id="privacy">
-  <h2>What stays, and what leaves</h2>
+<section class="privacy" id="privacy">
+  <h2 data-in>What stays, and what leaves</h2>
   <div class="two">
-    <div>
+    <div class="sheet" data-in>
       <h3>Stays on your computer</h3>
       <ul>
         <li>Every recording of your voice</li>
@@ -137,7 +136,7 @@ description: Say or type what you want. Glyphs looks at your screen, moves its o
         <li>Apps you mark as private, blacked out before a picture is taken</li>
       </ul>
     </div>
-    <div>
+    <div class="sheet" data-in>
       <h3>Goes to Anthropic, only during a task</h3>
       <ul>
         <li>What you asked for, as text</li>
@@ -149,26 +148,28 @@ description: Say or type what you want. Glyphs looks at your screen, moves its o
   </div>
 </section>
 
-<section class="start band" id="start">
-  <div>
-    <h2>Set up in three choices</h2>
-    <p>The installer does the rest, without administrator rights.</p>
-    <a class="primary" href="{{download}}">{{get}}</a>
-    <p class="small">{{getnote}}</p>
+<section class="start" id="start">
+  <div class="sheet" data-in>
+    <div class="get">
+      <h2>Set up in three choices</h2>
+      <p>The installer does the rest, without administrator rights.</p>
+      <a class="primary" href="{{download}}">{{get}}</a>
+      <p class="small">{{getnote}}</p>
+    </div>
+    <ol>
+      <li><h3>Your colour</h3><p>Purple is chosen already.</p></li>
+      <li><h3>Your key to talk</h3><p>Adds the speech model, a 504 MB download, once. You can skip it and type.</p></li>
+      <li><h3>Your Claude</h3><p>Adds Claude Code, 169 MB, once. You sign in on Anthropic’s own page. No key, and no cost on top of your plan.</p></li>
+    </ol>
   </div>
-  <ol>
-    <li><h3>Your colour</h3><p>Purple is chosen already.</p></li>
-    <li><h3>Your key to talk</h3><p>Adds the speech model, a 504 MB download, once. You can skip it and type.</p></li>
-    <li><h3>Your Claude</h3><p>Adds Claude Code, 169 MB, once. You sign in on Anthropic’s own page. No key, and no cost on top of your plan.</p></li>
-  </ol>
 </section>
 
-<section class="questions band" id="questions">
-  <div>
-    <h2>Before you rely on it</h2>
-    <p>Glyphs is young. This is what to know first. Anything else? <a href="{{github}}/issues">Ask on GitHub</a>.</p>
+<section class="questions" id="questions">
+  <div class="stay">
+    <h2 data-in>Before you rely on it</h2>
+    <p data-in>Glyphs is young. This is what to know first. Anything else? <a href="{{github}}/issues">Ask on GitHub</a>.</p>
   </div>
-  <div>
+  <div class="sheet" data-in>
     <details><summary>What does it cost?</summary><p>Glyphs is free. It uses your own Claude plan and counts towards that plan’s limit, the same one you use in the Claude app. At the limit it says until when and stops thinking until then.</p></details>
     <details><summary>How well does it work?</summary><p>It is early. On the practice desktop used for testing, most tasks took 2 to 5 seconds. In real apps it has had little testing, so start small and watch it near money, private messages or anything you cannot undo.</p></details>
     <details><summary>Does it watch my screen all the time?</summary><p>No. It takes a still picture after each step of a task and nothing between tasks. Coloured corners mark the screen while it is looking. Things that appear and vanish between two pictures are missed.</p></details>

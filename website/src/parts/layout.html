@@ -17,7 +17,7 @@
 <meta property="og:image" content="{{origin}}/assets/social.jpg">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
-<meta property="og:image:alt" content="An assistant that uses your computer with you. A cursor-shaped window opens onto mountains folded from blue paper.">
+<meta property="og:image:alt" content="An assistant that uses your computer with you. Glyphs’ cursor, made of glass, floats over flowing colours.">
 <meta name="twitter:card" content="summary_large_image">
 {{verification}}
 <link rel="icon" href="/favicon.ico" sizes="32x32">
@@ -27,11 +27,12 @@
 <link rel="preload" href="/assets/instrument-sans.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/assets/style.css">
 <noscript><link rel="stylesheet" href="/assets/plain.css"></noscript>
+<script defer src="/assets/glass.js"></script>
 <script defer src="/assets/site.js"></script>
 </head>
 <body class="{{page}}">
 <a class="skip" href="#main">Skip to content</a>
-<header class="nav rim">
+<header class="nav sheet">
   <a class="brand" href="/"><img src="/assets/icon.svg" alt="" width="26" height="26">Glyphs</a>
   <nav aria-label="Main">
     <a href="/#voice">Voice</a>
@@ -40,10 +41,13 @@
     <a href="/#questions">Questions</a>
     <a href="{{github}}">GitHub</a>
   </nav>
-  <a class="primary small" href="{{download}}">{{getshort}}</a>
+  <div class="ends">
+    <button class="motion" type="button" hidden><svg viewBox="0 0 20 20" aria-hidden="true"><path class="play" d="M7 4.600v10.800c0 .700.800 1.100 1.400.700l8-5.400a.850.850 0 0 0 0-1.400l-8-5.400c-.600-.400-1.400 0-1.400.700z"/><path class="pause" d="M7 5v10M13 5v10"/></svg></button>
+    <a class="primary small" href="{{download}}">{{getshort}}</a>
+  </div>
 </header>
 {{body}}
-<footer class="foot band">
+<footer class="foot">
   <p class="brand"><img src="/assets/icon.svg" alt="" width="26" height="26">Glyphs</p>
   <nav aria-label="Footer">
     <a href="{{github}}">Source code</a>

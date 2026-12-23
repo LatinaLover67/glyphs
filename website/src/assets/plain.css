@@ -1,4 +1,3 @@
-/* Without JavaScript: the introduction and the text, no portal. */
-.portal { height: auto; }
-.scene, .edge, .keywell, .heard, .colour, #open { display: none; }
-.stage { position: relative; }
+/* Without JavaScript: the text and a still cursor. */
+.demo, .key, #key-help, .heard, .colour, .hero .quiet { display: none; }
+.stand-in { display: block; position: absolute !important; right: var(--edge); bottom: 14vh; width: min(34vw, 420px); height: auto; }

@@ -47,7 +47,7 @@ want(contrast('#bcb9d0', '#0a0912') >= 4.5 && contrast('#bcb9d0', '#211c42') >= 
 
 // What a visitor downloads for the start page.
 let weight = 0;
-for (const f of ['index.html', ...['style.css', 'site.js', 'scene.svg', 'icon.svg', 'instrument-sans.woff2'].map((a) => join('assets', a))]) weight += (await stat(join(out, f))).size;
+for (const f of ['index.html', ...['style.css', 'site.js', 'glass.js', 'icon.svg', 'instrument-sans.woff2'].map((a) => join('assets', a))]) weight += (await stat(join(out, f))).size;
 want(weight < 150_000, `start page weighs ${weight} bytes`);
 for (const f of files) want((await stat(f)).size < 200_000, `${f} is too large`);
 

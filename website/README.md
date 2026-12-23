@@ -11,7 +11,7 @@ Plain HTML, CSS and JavaScript. No packages, no cookies, nothing loaded from oth
 - `src/` has the pages. `src/parts/layout.html` is around each of them.
 - `site.json`: `repo` ("owner/name") and `url` can stay empty on Vercel, which fills them in from the project. Set `url` after connecting your own domain only if Vercel picks the wrong one. `googleVerification` takes the code from Google Search Console.
 - `vercel.json` has the security headers.
-- `scene.mjs` draws the paper mountains.
+- `src/assets/glass.js` draws the flowing colours and the glass cursor, in WebGL.
 
 ## Putting it online
 

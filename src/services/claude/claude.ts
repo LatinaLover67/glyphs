@@ -232,7 +232,9 @@ export class Claude {
     this.stop();
     const p = this.program();
     if (p) await run(p.exe, [...p.args, 'auth', 'logout'], { env: environment(this.account), windowsHide: true, timeout: 20_000 }).catch(() => {});
-    for (const path of [this.folder, `${this.folder}.part`, this.account, this.archive, `${this.archive}.part`, join(this.o.dir, 'empty')]) rmSync(path, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+    for (const path of [this.folder, `${this.folder}.part`, this.account, this.archive, `${this.archive}.part`]) rmSync(path, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+    // Nothing is ever in this one. A program that is just closing can hold it a little longer, and then it may stay.
+    try { rmSync(join(this.o.dir, 'empty'), { recursive: true, force: true }); } catch { /* it is empty */ }
     Object.assign(this, { signedIn: false, plan: '', error: '', until: 0, heldFor: null, found: [], foundAt: 0 });
     this.show();
   }
