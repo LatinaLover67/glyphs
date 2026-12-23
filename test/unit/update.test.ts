@@ -45,7 +45,7 @@ test('a new version is fetched, waits for a calm moment, and is installed by its
   world.calm = false;
   u.start();
   await u.check();
-  assert.deepEqual(urls, ['https://github.com/someone/glyphs/releases/latest/download/latest.json', 'https://github.com/someone/glyphs/releases/latest/download/Glyphs-Setup.exe']);
+  assert.deepEqual(urls, ['https://github.com/someone/glyphs/releases/latest/download/latest.json', 'https://github.com/someone/glyphs/releases/latest/download/Glyphs.exe']);
   assert.equal(u.state.status, 'ready');
   await new Promise((r) => setTimeout(r, 60));
   assert.equal(ran.length, 0, 'not while Glyphs is in use');

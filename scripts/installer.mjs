@@ -1,11 +1,13 @@
 /**
- * Makes "Glyphs Setup.exe", the one file that other people run, out of the
+ * Makes "Glyphs.exe", the one file that other people download and run, out of the
  * packaged app. Everything it takes comes with Windows: the C# compiler of the
  * .NET Framework, which is also what the installer runs on, and the packing.
  *
- *   node scripts/installer.mjs [--app=folder] [--out=folder] [--without-app]
+ *   node scripts/installer.mjs [--app=folder] [--out=folder] [--remover=file]
  *
  * --without-app leaves the app out, to look at the window quickly.
+ * --only-remover makes nothing but "Uninstall Glyphs.exe", which lies beside the
+ * app. It has to be signed before it is packed; --remover then takes the signed one.
  */
 import { execFileSync } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
@@ -14,6 +16,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { makeIcons } from './icons.mjs';
 import { oneWeight } from './setup/font.mjs';
+import { policy } from './setup/policy.mjs';
 
 if (process.platform !== 'win32') throw new Error('The installer is made on Windows.');
 const root = join(dirname(fileURLToPath(import.meta.url)), '..'), from = join(root, 'scripts', 'setup');
@@ -41,35 +44,40 @@ try {
   <dependency><dependentAssembly><assemblyIdentity type="win32" name="Microsoft.Windows.Common-Controls" version="6.0.0.0" processorArchitecture="*" publicKeyToken="6595b64144ccf1df" language="*"/></dependentAssembly></dependency>
 </assembly>`);
 
+  writeFileSync(join(work, 'privacy.txt'), policy(root));
+
   const compile = (name, title, parcel) => {
     const info = join(work, 'Info.cs'), to = join(work, name);
     writeFileSync(info, `[assembly: System.Reflection.AssemblyTitle("${title}")] [assembly: System.Reflection.AssemblyVersion("${version}.0")] [assembly: System.Reflection.AssemblyFileVersion("${version}")]`);
     execFileSync(join(net, 'csc.exe'), ['/nologo', '/target:winexe', '/platform:x64', '/optimize+', '/codepage:65001', `/out:${to}`, `/win32icon:${join(work, 'icon.ico')}`, `/win32manifest:${join(work, 'app.manifest')}`,
       ...['System.Xaml.dll', 'WPF/PresentationCore.dll', 'WPF/PresentationFramework.dll', 'WPF/WindowsBase.dll', 'System.Core.dll', 'System.Drawing.dll', 'System.Windows.Forms.dll'].map((d) => `/reference:${join(net, d)}`),
-      `/resource:${join(work, 'fonts.resources')},${name.replace(/\.exe$/, '')}.g.resources`, `/resource:${join(from, 'window.xaml')},window.xaml`, `/resource:${join(work, 'icon.png')},icon.png`, `/resource:${join(work, 'icon.ico')},icon.ico`,
+      `/resource:${join(work, 'fonts.resources')},${name.replace(/\.exe$/, '')}.g.resources`, `/resource:${join(from, 'window.xaml')},window.xaml`, `/resource:${join(work, 'icon.png')},icon.png`, `/resource:${join(work, 'icon.ico')},icon.ico`, `/resource:${join(work, 'privacy.txt')},privacy.txt`,
       ...(parcel ? [`/resource:${parcel},parcel`] : []), ...['Setup.cs', 'Motion.cs', 'Line.cs', 'Job.cs', 'Glass.cs', 'Parcel.cs'].map((f) => join(from, f)), info], { stdio: ['ignore', 'inherit', 'inherit'] });
     return to;
   };
 
-  const remover = compile('Uninstall Glyphs.exe', 'Uninstall Glyphs');
-  const stage = join(work, 'app');
-  if (process.argv.includes('--without-app')) mkdirSync(stage);
-  else {
-    if (!existsSync(join(app, 'Glyphs.exe'))) throw new Error(`There is no packaged app in ${app}. Run "npm run package" first.`);
-    cpSync(app, stage, { recursive: true });
-  }
-  cpSync(remover, join(stage, 'Uninstall Glyphs.exe'));
-
-  // The packing is part of the installer's own code, so its compiler can run it, too.
-  writeFileSync(join(work, 'Pack.cs'), 'static class Pack { static void Main(string[] a) { Parcel.Pack(a[0], a[1], a[2]); } }');
-  execFileSync(join(net, 'csc.exe'), ['/nologo', '/platform:x64', '/optimize+', `/out:${join(work, 'pack.exe')}`, `/reference:${join(net, 'System.Core.dll')}`, join(work, 'Pack.cs'), join(from, 'Parcel.cs')], { stdio: ['ignore', 'inherit', 'inherit'] });
-  const parcel = join(work, 'parcel.bin');
-  execFileSync(join(work, 'pack.exe'), [stage, version, parcel], { stdio: ['ignore', 'inherit', 'inherit'] });
-
-  const made = compile('Glyphs Setup.exe', 'Glyphs Setup', parcel), to = join(out, 'Glyphs Setup.exe');
   mkdirSync(out, { recursive: true });
-  cpSync(made, to);
-  console.log(`Installer: ${to} (${(statSync(to).size / 2 ** 20).toFixed(0)} MB)`);
+  const ready = option('remover'), remover = ready ?? compile('Uninstall Glyphs.exe', 'Uninstall Glyphs');
+  if (process.argv.includes('--only-remover')) cpSync(remover, join(out, 'Uninstall Glyphs.exe'));
+  else {
+    const stage = join(work, 'app');
+    if (process.argv.includes('--without-app')) mkdirSync(stage);
+    else {
+      if (!existsSync(join(app, 'Glyphs.exe'))) throw new Error(`There is no packaged app in ${app}. Run "npm run package" first.`);
+      cpSync(app, stage, { recursive: true });
+    }
+    cpSync(remover, join(stage, 'Uninstall Glyphs.exe'));
+
+    // The packing is part of the installer's own code, so its compiler can run it, too.
+    writeFileSync(join(work, 'Pack.cs'), 'static class Pack { static void Main(string[] a) { Parcel.Pack(a[0], a[1], a[2]); } }');
+    execFileSync(join(net, 'csc.exe'), ['/nologo', '/platform:x64', '/optimize+', `/out:${join(work, 'pack.exe')}`, `/reference:${join(net, 'System.Core.dll')}`, join(work, 'Pack.cs'), join(from, 'Parcel.cs')], { stdio: ['ignore', 'inherit', 'inherit'] });
+    const parcel = join(work, 'parcel.bin');
+    execFileSync(join(work, 'pack.exe'), [stage, version, parcel], { stdio: ['ignore', 'inherit', 'inherit'] });
+
+    const made = compile('Glyphs.exe', 'Glyphs', parcel), to = join(out, 'Glyphs.exe');
+    cpSync(made, to);
+    console.log(`Installer: ${to} (${(statSync(to).size / 2 ** 20).toFixed(0)} MB)`);
+  }
 } finally {
   rmSync(work, { recursive: true, force: true });
 }

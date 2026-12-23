@@ -1,0 +1,39 @@
+<!--
+title: Code signing policy | Glyphs
+description: Who builds, approves and signs the Glyphs installer for Windows, what the signature covers, and how to check that your download is the real one.
+-->
+<main id="main" class="text band">
+<h1>Code signing policy</h1>
+<p class="small">Last changed {{updated}}</p>
+
+<p>{{signstate}}</p>
+
+<h2>Who signs</h2>
+<p>Free code signing provided by <a href="https://signpath.io">SignPath.io</a>, certificate by <a href="https://signpath.org">SignPath Foundation</a>. {{signpublisher}}</p>
+
+<h2>Who is responsible</h2>
+<ul>
+<li><strong>Committers and reviewers.</strong> <a href="{{owner}}">{{ownername}}</a>. Changes proposed by anybody else are reviewed before they go in.</li>
+<li><strong>Approvers.</strong> <a href="{{owner}}">{{ownername}}</a>. Every single signature needs this approval, by hand.</li>
+</ul>
+
+<h2>What the signature covers</h2>
+<ul>
+<li>Glyphs.exe, the installer you download</li>
+<li>Glyphs.exe, the app it installs</li>
+<li>Uninstall Glyphs.exe, which takes the app off again</li>
+</ul>
+<p>All three carry the product name Glyphs and the version number of the release. Libraries from other open source projects that come with the app, such as those of Electron, stay as their makers published them.</p>
+
+<h2>How a version is made</h2>
+<p>GitHub builds it from <a href="{{github}}">the public code</a>, on its own machines, following <a href="{{github}}/blob/main/.github/workflows/release.yml">instructions everybody can read</a>. Nothing built on a private computer is published. When a version is to be signed and the approval is missing, or a signature does not check out, that version is not published.</p>
+
+<h2>Privacy</h2>
+<p>What the app sends, to whom, and how to switch it off is in the <a href="/privacy">privacy policy</a>. The installer shows it, too, before it installs anything. It also names the services the app uses and links to their own policies: Anthropic, npm, Hugging Face and GitHub.</p>
+
+<h2>How to check your download</h2>
+<p>Each <a href="{{github}}/releases/latest">release</a> lists the SHA-256 fingerprint of its installer. In PowerShell, <code>Get-FileHash Glyphs.exe</code> shows the one of your file. They have to be the same. {{signcheck}}</p>
+
+<h2>If something is wrong</h2>
+<p>Does a signed file do something it should not, or is there a Glyphs that did not come from here? Please <a href="{{github}}/security/advisories/new">report it privately</a>.</p>
+</main>

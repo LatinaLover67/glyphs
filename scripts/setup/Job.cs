@@ -27,7 +27,7 @@ sealed class Job
     public string Folder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Programs", App);
     /// <summary>What Windows lists it as. Only tests use another name.</summary>
     public string Key = App;
-    public bool Desktop, Startup = true, Everything;
+    public bool Desktop, Startup = true, Updates = true, Everything;
     /// <summary>A copy for tests: leaves the Glyphs that is in use alone, and puts its links here.</summary>
     public string Apart;
     public Action<double, string> Report = delegate { };
@@ -120,10 +120,10 @@ sealed class Job
             Report(0.98, "Putting it in place");
             if (before) Keep(old, Folder, ours);
             Announce(parcel, links);
-            if (!Startup && !Known && Apart == null)
+            if (!(Startup && Updates) && !Known && Apart == null)
             {
                 Directory.CreateDirectory(Data);
-                File.WriteAllText(Path.Combine(Data, "settings.json"), "{ \"startup\": false }", new UTF8Encoding(false));
+                File.WriteAllText(Path.Combine(Data, "settings.json"), "{ \"startup\": " + (Startup ? "true" : "false") + ", \"autoUpdate\": " + (Updates ? "true" : "false") + " }", new UTF8Encoding(false));
             }
             try { Clear(old); } catch (Exception) { /* Something still reads in it. The next update takes it away. */ }
             Report(1, "Done");

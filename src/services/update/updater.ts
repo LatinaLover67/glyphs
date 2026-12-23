@@ -149,7 +149,7 @@ export class Updater {
     try {
       mkdirSync(this.o.dir, { recursive: true });
       this.tidy(to);
-      await download({ name: 'The update', url: `${this.base}/Glyphs-Setup.exe`, size, sha256 }, to, {
+      await download({ name: 'The update', url: `${this.base}/Glyphs.exe`, size, sha256 }, to, {
         fetch: this.o.fetch, signal: this.stopped.signal,
         onBytes: (done) => { if (Date.now() - shown > 250) { shown = Date.now(); this.show({ done }); } },
       });

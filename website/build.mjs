@@ -40,16 +40,28 @@ stamp['style.css'] = createHash('sha256').update(styles).digest('hex').slice(0, 
 
 const words = {
   origin, github,
-  // "installer" in site.json: is there a GitHub release with Glyphs-Setup.exe to download?
+  // "installer" in site.json: is there a GitHub release with Glyphs.exe to download?
   ...(site.installer ? {
     download: `${github}/releases/latest/download/Glyphs-Setup.exe`,
     get: 'Download for Windows', getshort: 'Download',
-    getnote: `About 114 MB. Windows may show a warning, because the installer is not code-signed yet. The <a href="${github}">source code</a> is public, so you can also build it yourself.`,
+    getnote: `About 114 MB. ${site.signed ? 'Signed by SignPath Foundation.' : 'Windows may show a warning, because the installer is not code-signed yet.'} The <a href="${github}">source code</a> is public. <a href="/code-signing">Code signing policy</a>`,
   } : {
     download: `${github}#start`,
     get: 'Get it on GitHub', getshort: 'Get Glyphs',
-    getnote: 'There is no ready-made download yet. The code is public, and three commands make the installer on your own computer.',
+    getnote: 'There is no ready-made download yet. The code is public, and three commands make the installer on your own computer. <a href="/code-signing">Code signing policy</a>',
   }),
+  // "signed" in site.json: is the newest release signed by SignPath Foundation? (docs/SIGNING.md)
+  ...(site.signed ? {
+    signstate: 'Glyphs is signed, so Windows can tell that a file is ours and that nobody changed it. This page says who does that, and how.',
+    signpublisher: 'That is why Windows names SignPath Foundation as the publisher.',
+    signcheck: 'You can also right-click the file and look under Properties, Digital Signatures: the signer is SignPath Foundation.',
+  } : {
+    signstate: '<strong>Glyphs is not signed yet.</strong> It is being prepared for the SignPath Foundation, which signs open source projects for free. This is the policy that applies as soon as they have accepted it. Until then Windows may show a warning, and the fingerprint below is the way to check your download.',
+    signpublisher: 'Windows will then name SignPath Foundation as the publisher.',
+    signcheck: '',
+  }),
+  ownername: (repo || 'owner/glyphs').split('/')[0],
+  owner: `https://github.com/${(repo || 'owner/glyphs').split('/')[0]}`,
   year: site.updated.slice(0, 4),
   updated: new Date(`${site.updated}T12:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' }),
   verification: site.googleVerification ? `<meta name="google-site-verification" content="${site.googleVerification}">` : '',

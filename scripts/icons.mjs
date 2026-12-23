@@ -21,8 +21,9 @@ const chunk = (type, data) => {
   out.writeUInt32BE(crc(body), 8 + data.length);
   return out;
 };
-function png(size, pixel) {
-  const raw = Buffer.alloc((size * 4 + 1) * size);
+/** Rows of red, green, blue and alpha. */
+function draw(size, pixel) {
+  const rows = Buffer.alloc(size * size * 4);
   const S = 4; // supersampling for smooth edges
   for (let y = 0; y < size; y++) {
     for (let x = 0; x < size; x++) {
@@ -31,14 +32,31 @@ function png(size, pixel) {
         const c = pixel((x + (i + 0.5) / S) / size, (y + (j + 0.5) / S) / size);
         r += c[0] * c[3]; g += c[1] * c[3]; b += c[2] * c[3]; a += c[3];
       }
-      const o = y * (size * 4 + 1) + 1 + x * 4;
-      if (a) { raw[o] = r / a; raw[o + 1] = g / a; raw[o + 2] = b / a; }
-      raw[o + 3] = (a / (S * S)) * 255;
+      const o = (y * size + x) * 4;
+      if (a) { rows[o] = r / a; rows[o + 1] = g / a; rows[o + 2] = b / a; }
+      rows[o + 3] = (a / (S * S)) * 255;
     }
   }
+  return rows;
+}
+function png(size, pixel) {
+  const rows = draw(size, pixel), raw = Buffer.alloc((size * 4 + 1) * size);
+  for (let y = 0; y < size; y++) rows.copy(raw, y * (size * 4 + 1) + 1, y * size * 4, (y + 1) * size * 4);
   const ihdr = Buffer.alloc(13);
   ihdr.writeUInt32BE(size, 0); ihdr.writeUInt32BE(size, 4); ihdr[8] = 8; ihdr[9] = 6;
   return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', ihdr), chunk('IDAT', deflateSync(raw, { level: 9 })), chunk('IEND', Buffer.alloc(0))]);
+}
+/** The older kind of picture in an .ico file: from the bottom up, blue first, and then one bit for each point that is empty. */
+function bitmap(size, pixel) {
+  const rows = draw(size, pixel), line = Math.ceil(size / 32) * 4;
+  const head = Buffer.alloc(40), body = Buffer.alloc(size * size * 4), empty = Buffer.alloc(line * size);
+  head.writeUInt32LE(40, 0); head.writeInt32LE(size, 4); head.writeInt32LE(size * 2, 8); head.writeUInt16LE(1, 12); head.writeUInt16LE(32, 14); head.writeUInt32LE(body.length + empty.length, 20);
+  for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+    const from = (y * size + x) * 4, to = ((size - 1 - y) * size + x) * 4;
+    body[to] = rows[from + 2]; body[to + 1] = rows[from + 1]; body[to + 2] = rows[from]; body[to + 3] = rows[from + 3];
+    if (!rows[from + 3]) empty[(size - 1 - y) * line + (x >> 3)] |= 128 >> (x & 7);
+  }
+  return Buffer.concat([head, body, empty]);
 }
 
 const clamp = (v) => Math.max(0, Math.min(1, v));
@@ -78,9 +96,11 @@ const appPixel = (size) => pixel((x, y) => {
 const templatePixel = pixel((x, y) => [0, 0, 0, y > x ? 1 : 0.55], 1.12);
 
 export async function makeIcons(dir) {
-  const sizes = [256, 128, 64, 48, 32, 16];
-  const images = sizes.map((s) => png(s, appPixel(s)));
-  // An .ico file is a small directory followed by PNG images.
+  const sizes = [256, 128, 96, 64, 48, 40, 32, 24, 20, 16];
+  const pngs = new Map([256, 128].map((s) => [s, png(s, appPixel(s))]));
+  // An .ico file is a small directory followed by images: PNG for the large ones,
+  // and plain bitmaps for the others, because not every program reads PNG there.
+  const images = sizes.map((s) => pngs.get(s) ?? bitmap(s, appPixel(s)));
   const head = Buffer.alloc(6 + 16 * sizes.length);
   head.writeUInt16LE(1, 2); head.writeUInt16LE(sizes.length, 4);
   let offset = head.length;
@@ -98,7 +118,7 @@ export async function makeIcons(dir) {
     h.write(type, 0, 'latin1'); h.writeUInt32BE(data.length + 8, 4);
     return Buffer.concat([h, data]);
   };
-  const icns = entry('icns', Buffer.concat([entry('ic09', large), entry('ic08', images[0]), entry('ic07', images[1])]));
+  const icns = entry('icns', Buffer.concat([entry('ic09', large), entry('ic08', pngs.get(256)), entry('ic07', pngs.get(128))]));
   await Promise.all([
     writeFile(join(dir, 'icon.ico'), Buffer.concat([head, ...images])),
     writeFile(join(dir, 'icon.icns'), icns),

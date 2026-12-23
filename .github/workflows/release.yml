@@ -1,6 +1,10 @@
 # A higher version number in package.json, pushed to main, becomes a release:
 # checked, built and published here, from exactly the code that everybody can read.
 # Every installed Glyphs finds it within four hours.
+#
+# With the variable SIGNPATH_ORGANIZATION_ID it is also signed (docs/SIGNING.md).
+# Then nothing is published unless a person approved it at SignPath, twice: first
+# the two programs of the app, then the installer they are packed into.
 name: Release
 
 on:
@@ -15,15 +19,24 @@ concurrency:
   group: release
   cancel-in-progress: false
 
+defaults:
+  run:
+    shell: pwsh
+
 jobs:
-  release:
+  # This part runs the project's code and the signing, so it may only read.
+  build:
     runs-on: windows-latest
-    timeout-minutes: 30
+    # Signing waits for the approvals.
+    timeout-minutes: ${{ vars.SIGNPATH_ORGANIZATION_ID != '' && 350 || 30 }}
     permissions:
-      contents: write
-    defaults:
-      run:
-        shell: pwsh
+      actions: read
+      contents: read
+    env:
+      SIGN: ${{ vars.SIGNPATH_ORGANIZATION_ID != '' && 'yes' || 'no' }}
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      new: ${{ steps.version.outputs.new }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
@@ -37,35 +50,144 @@ jobs:
           $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
           $there = gh release list --limit 200 --json tagName --jq '.[].tagName'
           if ($LASTEXITCODE) { exit 1 }
+          $new = if ($there -contains "v$version") { 'no' } else { 'yes' }
           "version=$version" >> $env:GITHUB_OUTPUT
-          "new=$(if ($there -contains "v$version") { 'no' } else { 'yes' })" >> $env:GITHUB_OUTPUT
+          "new=$new" >> $env:GITHUB_OUTPUT
+          "sign=$(if ($new -eq 'yes' -and $env:SIGN -eq 'yes') { 'yes' } else { 'no' })" >> $env:GITHUB_OUTPUT
 
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         if: steps.version.outputs.new == 'yes'
         with:
           node-version: 26
 
-      - name: Check and build
+      - name: Check and build the app
         if: steps.version.outputs.new == 'yes'
         run: |
           npm ci --no-audit --no-fund
           if ($LASTEXITCODE) { exit 1 }
-          node scripts/release.mjs --as-is
+          node scripts/release.mjs --as-is --step=programs
           if ($LASTEXITCODE) { exit 1 }
 
-      # The only step that may write, and it runs nothing but GitHub's own tool.
-      - name: Publish
+      # ---- Signing the programs of the app -------------------------------------------
+      - name: Hand in the programs
+        id: programs
+        if: steps.version.outputs.sign == 'yes'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: unsigned-programs
+          path: release/publish/making/programs
+          if-no-files-found: error
+          retention-days: 5
+
+      - name: Have the programs signed
+        if: steps.version.outputs.sign == 'yes'
+        uses: signpath/github-action-submit-signing-request@f6fab66967157cd0cb21458b70a4dcf0d0c273eb # v3.3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT || 'glyphs' }}
+          signing-policy-slug: ${{ vars.SIGNPATH_POLICY || 'release-signing' }}
+          artifact-configuration-slug: programs
+          github-artifact-id: ${{ steps.programs.outputs.artifact-id }}
+          wait-for-completion: true
+          wait-for-completion-timeout-in-seconds: 9000
+          output-artifact-directory: release/publish/making/signed-programs
+          parameters: |
+            version: ${{ toJSON(steps.version.outputs.version) }}
+
+      - name: Look at the signed programs
+        if: steps.version.outputs.sign == 'yes'
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: ./scripts/signed.ps1 -From release/publish/making/signed-programs -To release/publish/making/programs -Version $env:VERSION
+
+      - name: Build the installer
         if: steps.version.outputs.new == 'yes'
+        run: node scripts/release.mjs --as-is --step=installer
+
+      # ---- Signing the installer --------------------------------------------------------
+      - name: Hand in the installer
+        id: installer
+        if: steps.version.outputs.sign == 'yes'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: unsigned-installer
+          path: release/publish/making/installer
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 5
+
+      - name: Have the installer signed
+        if: steps.version.outputs.sign == 'yes'
+        uses: signpath/github-action-submit-signing-request@f6fab66967157cd0cb21458b70a4dcf0d0c273eb # v3.3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT || 'glyphs' }}
+          signing-policy-slug: ${{ vars.SIGNPATH_POLICY || 'release-signing' }}
+          artifact-configuration-slug: installer
+          github-artifact-id: ${{ steps.installer.outputs.artifact-id }}
+          wait-for-completion: true
+          wait-for-completion-timeout-in-seconds: 9000
+          output-artifact-directory: release/publish/making/signed-installer
+          parameters: |
+            version: ${{ toJSON(steps.version.outputs.version) }}
+
+      - name: Look at the signed installer
+        if: steps.version.outputs.sign == 'yes'
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: ./scripts/signed.ps1 -From release/publish/making/signed-installer -To release/publish/making/installer -Version $env:VERSION
+
+      # ---- Last, because signing changes the fingerprint -----------------------------------
+      - name: Finish
+        if: steps.version.outputs.new == 'yes'
+        run: node scripts/release.mjs --as-is --step=finish
+
+      - name: Pass it on
+        if: steps.version.outputs.new == 'yes'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release
+          path: release/publish
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 5
+
+  # The only part that may write, and it runs nothing but GitHub's own tools.
+  publish:
+    needs: build
+    if: needs.build.outputs.new == 'yes'
+    runs-on: windows-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release
+          path: release
+
+      - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}
-          VERSION: ${{ steps.version.outputs.version }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ needs.build.outputs.version }}
+          SITE: https://getglyphs.vercel.app
         run: |
-          $sum = (Get-FileHash release/publish/Glyphs-Setup.exe).Hash.ToLower()
+          $sum = (Get-FileHash release/Glyphs.exe).Hash.ToLower()
+          if ($sum -ne (Get-Content release/latest.json -Raw | ConvertFrom-Json).sha256) { throw 'latest.json does not fit the installer.' }
+          if ($sum -ne (Get-FileHash release/Glyphs-Setup.exe).Hash.ToLower()) { throw 'The two installers are not the same.' }
+          $signed = (Get-AuthenticodeSignature release/Glyphs.exe).Status -eq 'Valid'
+          $trust = if ($signed) { 'It is signed by SignPath Foundation. A new version can still bring up a warning until enough people have used it.' } else { 'Windows may warn you when you open it, because the installer is not code-signed yet.' }
           @"
-          **[Download Glyphs-Setup.exe](https://github.com/$env:GITHUB_REPOSITORY/releases/download/v$env:VERSION/Glyphs-Setup.exe)** for Windows 11. You need your own Claude plan.
+          **[Download Glyphs.exe](https://github.com/$env:GH_REPO/releases/download/v$env:VERSION/Glyphs.exe)** for Windows 11. You need your own Claude plan.
 
-          Windows may warn you when you open it, because the installer is not code-signed yet. It was built by GitHub from this code. Its SHA-256 is ``$sum``.
+          $trust It was built by GitHub from this code. Its SHA-256 is ``$sum``.
 
-          If Glyphs is installed already, it updates by itself. ``latest.json`` is for that.
+          If Glyphs is installed already, it updates by itself. ``latest.json`` is for that, and so is ``Glyphs-Setup.exe``, the same file under the name that older versions look for.
+
+          [Code signing policy]($env:SITE/code-signing) · [Privacy policy]($env:SITE/privacy)
           "@ | Set-Content notes.md
-          gh release create "v$env:VERSION" release/publish/Glyphs-Setup.exe release/publish/latest.json --title "Glyphs $env:VERSION" --notes-file notes.md --target $env:GITHUB_SHA
+          gh release create "v$env:VERSION" release/Glyphs.exe release/Glyphs-Setup.exe release/latest.json --title "Glyphs $env:VERSION" --notes-file notes.md --target $env:GITHUB_SHA
+          if ($LASTEXITCODE) { exit 1 }

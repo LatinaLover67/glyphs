@@ -32,6 +32,33 @@
       <Style x:Key="Quiet" TargetType="Button" BasedOn="{StaticResource Pill}"><Setter Property="Background" Value="{fill}"/><Setter Property="Foreground" Value="{text}"/><Setter Property="BorderBrush" Value="{fill}"/></Style>
       <!-- Close, minimise and back. What is drawn on them moves, too: see Setup.cs. -->
       <Style x:Key="Icon" TargetType="Button" BasedOn="{StaticResource Quiet}"><Setter Property="Width" Value="38"/><Setter Property="Height" Value="38"/><Setter Property="MinWidth" Value="0"/><Setter Property="Padding" Value="0"/><Setter Property="Background" Value="Transparent"/><Setter Property="Foreground" Value="{muted}"/><Style.Triggers><Trigger Property="IsMouseOver" Value="True"><Setter Property="Foreground" Value="{text}"/></Trigger></Style.Triggers></Style>
+      <!-- A way to somewhere else, in the middle of small words -->
+      <Style x:Key="Way" TargetType="Button">
+        <Setter Property="Foreground" Value="{text}"/><Setter Property="FontSize" Value="13"/><Setter Property="FocusVisualStyle"><Setter.Value><Style><Setter Property="Control.Template"><Setter.Value><ControlTemplate><Rectangle Margin="-5,-1" RadiusX="7" RadiusY="7" Stroke="{text}" StrokeThickness="1.5"/></ControlTemplate></Setter.Value></Setter></Style></Setter.Value></Setter>
+        <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Button">
+          <Grid Background="Transparent" Height="20"><ContentPresenter VerticalAlignment="Center"/><Border Height="1" VerticalAlignment="Bottom" Margin="0,0,0,1" Background="{text}" Opacity="0.35"/><Border x:Name="U" Height="1" VerticalAlignment="Bottom" Margin="0,0,0,1" Background="{text}" RenderTransformOrigin="0,0.5"><Border.RenderTransform><ScaleTransform x:Name="L" ScaleX="0"/></Border.RenderTransform></Border></Grid>
+          <ControlTemplate.Triggers><Trigger Property="IsMouseOver" Value="True">
+            <Trigger.EnterActions><BeginStoryboard><Storyboard><DoubleAnimation Storyboard.TargetName="L" Storyboard.TargetProperty="ScaleX" To="1" Duration="0:0:0.24"><DoubleAnimation.EasingFunction><CubicEase EasingMode="EaseOut"/></DoubleAnimation.EasingFunction></DoubleAnimation></Storyboard></BeginStoryboard></Trigger.EnterActions>
+            <Trigger.ExitActions><BeginStoryboard><Storyboard><DoubleAnimation Storyboard.TargetName="L" Storyboard.TargetProperty="ScaleX" To="0" Duration="0:0:0.2"/></Storyboard></BeginStoryboard></Trigger.ExitActions>
+          </Trigger></ControlTemplate.Triggers>
+        </ControlTemplate></Setter.Value></Setter>
+      </Style>
+      <!-- Text that is longer than the window. Its bar is only a thin line. -->
+      <Style x:Key="Long" TargetType="ScrollViewer">
+        <Setter Property="Focusable" Value="False"/>
+        <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ScrollViewer">
+          <Grid><ScrollContentPresenter Margin="{TemplateBinding Padding}"/>
+            <ScrollBar x:Name="PART_VerticalScrollBar" HorizontalAlignment="Right" Width="14" MinWidth="0" Maximum="{TemplateBinding ScrollableHeight}" ViewportSize="{TemplateBinding ViewportHeight}" Value="{Binding VerticalOffset, Mode=OneWay, RelativeSource={RelativeSource TemplatedParent}}" Visibility="{TemplateBinding ComputedVerticalScrollBarVisibility}">
+              <ScrollBar.Template><ControlTemplate TargetType="ScrollBar"><Grid Background="Transparent"><Track x:Name="PART_Track" IsDirectionReversed="True"><Track.Thumb><Thumb><Thumb.Template><ControlTemplate TargetType="Thumb">
+                <Grid Background="Transparent"><Border x:Name="B" Width="4" CornerRadius="2" Background="{track}"/><Border x:Name="H" Width="4" CornerRadius="2" Background="{muted}" Opacity="0"/></Grid>
+                <ControlTemplate.Triggers><Trigger Property="IsMouseOver" Value="True">
+                  <Trigger.EnterActions><BeginStoryboard><Storyboard><DoubleAnimation Storyboard.TargetName="H" Storyboard.TargetProperty="Opacity" To="0.8" Duration="0:0:0.15"/></Storyboard></BeginStoryboard></Trigger.EnterActions>
+                  <Trigger.ExitActions><BeginStoryboard><Storyboard><DoubleAnimation Storyboard.TargetName="H" Storyboard.TargetProperty="Opacity" To="0" Duration="0:0:0.2"/></Storyboard></BeginStoryboard></Trigger.ExitActions>
+                </Trigger></ControlTemplate.Triggers>
+              </ControlTemplate></Thumb.Template></Thumb></Track.Thumb></Track></Grid></ControlTemplate></ScrollBar.Template>
+            </ScrollBar></Grid>
+        </ControlTemplate></Setter.Value></Setter>
+      </Style>
       <Style x:Key="Drawn" TargetType="Path"><Setter Property="Width" Value="20"/><Setter Property="Height" Value="20"/><Setter Property="StrokeThickness" Value="1.6"/><Setter Property="StrokeStartLineCap" Value="Round"/><Setter Property="StrokeEndLineCap" Value="Round"/><Setter Property="StrokeLineJoin" Value="Round"/><Setter Property="Stroke" Value="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/><Setter Property="RenderTransformOrigin" Value="0.5,0.5"/></Style>
       <Style TargetType="CheckBox">
         <Setter Property="FocusVisualStyle" Value="{StaticResource Focus}"/>
@@ -162,7 +189,7 @@
         <StackPanel VerticalAlignment="Bottom" Margin="28,0,28,24">
           <DockPanel x:Name="Extra" Margin="0,0,0,24" Visibility="Collapsed" LastChildFill="True"><CheckBox x:Name="ExtraOn" DockPanel.Dock="Right" VerticalAlignment="Center" AutomationProperties.LabeledBy="{Binding ElementName=ExtraLabel}"/><StackPanel Margin="0,0,16,0"><TextBlock x:Name="ExtraLabel" Style="{StaticResource Label}"/><TextBlock x:Name="ExtraWords" Style="{StaticResource Small}"/></StackPanel></DockPanel>
           <StackPanel x:Name="Buttons" Orientation="Horizontal" HorizontalAlignment="Center"><Button x:Name="Second" Style="{StaticResource Quiet}" Margin="5,0"/><Button x:Name="First" Style="{StaticResource Pill}" Margin="5,0" IsDefault="True"/></StackPanel>
-          <TextBlock x:Name="Foot" Style="{StaticResource Small}" TextAlignment="Center" Margin="0,16,0,0" MinHeight="18"/>
+          <DockPanel x:Name="FootRow" HorizontalAlignment="Center" Margin="0,14,0,0" MinHeight="20"><Button x:Name="Policy" DockPanel.Dock="Right" Style="{StaticResource Way}" VerticalAlignment="Top" Margin="7,0,0,0" Visibility="Collapsed">Privacy policy</Button><TextBlock x:Name="Foot" Style="{StaticResource Small}" TextAlignment="Center"/></DockPanel>
         </StackPanel>
       </Grid>
 
@@ -175,9 +202,21 @@
           <StackPanel><Border Height="1" Background="{line}" Margin="0,15,0,15"/>
             <DockPanel><CheckBox x:Name="Desk" DockPanel.Dock="Right" VerticalAlignment="Center" AutomationProperties.LabeledBy="{Binding ElementName=DeskLabel}"/><TextBlock x:Name="DeskLabel" Text="Shortcut on the desktop" Style="{StaticResource Label}" VerticalAlignment="Center"/></DockPanel></StackPanel>
           <StackPanel x:Name="StartRow"><Border Height="1" Background="{line}" Margin="0,15,0,13"/>
-            <DockPanel><CheckBox x:Name="Start" IsChecked="True" DockPanel.Dock="Right" VerticalAlignment="Center" AutomationProperties.LabeledBy="{Binding ElementName=StartLabel}"/><StackPanel Margin="0,0,16,0"><TextBlock x:Name="StartLabel" Text="Start with the computer" Style="{StaticResource Label}"/><TextBlock Text="It waits beside the clock." Style="{StaticResource Small}"/></StackPanel></DockPanel></StackPanel>
+            <DockPanel><CheckBox x:Name="Start" IsChecked="True" DockPanel.Dock="Right" VerticalAlignment="Center" AutomationProperties.LabeledBy="{Binding ElementName=StartLabel}"/><StackPanel Margin="0,0,16,0"><TextBlock x:Name="StartLabel" Text="Start with the computer" Style="{StaticResource Label}"/><TextBlock Text="It waits beside the clock." Style="{StaticResource Small}"/></StackPanel></DockPanel>
+            <Border Height="1" Background="{line}" Margin="0,13,0,13"/>
+            <DockPanel><CheckBox x:Name="Fresh" IsChecked="True" DockPanel.Dock="Right" VerticalAlignment="Center" AutomationProperties.LabeledBy="{Binding ElementName=FreshLabel}"/><StackPanel Margin="0,0,16,0"><TextBlock x:Name="FreshLabel" Text="Update automatically" Style="{StaticResource Label}"/><TextBlock Text="It looks on GitHub for new versions." Style="{StaticResource Small}"/></StackPanel></DockPanel></StackPanel>
         </StackPanel>
         <Button x:Name="Good" Style="{StaticResource Pill}" VerticalAlignment="Bottom" HorizontalAlignment="Center" Margin="0,0,0,58">Done</Button>
+      </Grid>
+
+      <!-- The privacy policy -->
+      <Grid x:Name="Read" Visibility="Collapsed">
+        <TextBlock x:Name="ReadTitle" Text="Privacy policy" Style="{StaticResource Label}" FontSize="16" HorizontalAlignment="Center" VerticalAlignment="Top" Margin="0,23,0,0"/>
+        <ScrollViewer x:Name="ReadAll" Style="{StaticResource Long}" Margin="28,60,10,86" Padding="0,0,22,0" VerticalScrollBarVisibility="Auto">
+          <ScrollViewer.OpacityMask><LinearGradientBrush StartPoint="0,0" EndPoint="0,1"><GradientStop Color="#FF000000" Offset="0"/><GradientStop Color="#FF000000" Offset="0.080"/><GradientStop Color="#FF000000" Offset="0.900"/><GradientStop Color="#00000000" Offset="1"/></LinearGradientBrush></ScrollViewer.OpacityMask>
+          <StackPanel x:Name="ReadLines" Margin="0,0,0,8"/>
+        </ScrollViewer>
+        <StackPanel x:Name="ReadButtons" Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="0,0,0,28"><Button x:Name="Web" Style="{StaticResource Quiet}" Margin="5,0">On the website</Button><Button x:Name="Fine" Style="{StaticResource Pill}" Margin="5,0">Done</Button></StackPanel>
       </Grid>
 
       <!-- How far one is -->

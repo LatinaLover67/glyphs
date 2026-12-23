@@ -149,6 +149,10 @@ sealed class Pane : Forms.Form
 sealed class Page
 {
     public string Name, Stage = "Logo", Title = "", Words = "", Middle, Yes, No, Foot;
+    /// <summary>Which sheet it is written on: the usual one, "Choose" (the options) or "Read" (the privacy policy).</summary>
+    public string Sheet = "Say";
+    /// <summary>The way to the privacy policy is beside the foot.</summary>
+    public bool Policy;
     public Action OnYes = delegate { }, OnNo = delegate { }, OnBack;
     /// <summary>Which of the three steps after installing.</summary>
     public int Step = -1;
@@ -277,6 +281,12 @@ sealed class Screens
         Press("Good").Click += delegate { if (!turning) page.OnYes(); };
         Press("Back").Click += delegate { if (!turning && page.OnBack != null) page.OnBack(); };
         Press("Browse").Click += delegate { Browse(); };
+        Press("Policy").Click += delegate { if (!turning) Policy(); };
+        Press("Fine").Click += delegate { if (!turning) page.OnYes(); };
+        Press("Web").Click += delegate { Process.Start(new ProcessStartInfo("https://getglyphs.vercel.app/privacy") { UseShellExecute = true }); };
+        ScrollViewer read = Find<ScrollViewer>("ReadAll");
+        read.PreviewMouseWheel += delegate(object o, MouseWheelEventArgs e) { Glide(-e.Delta * 0.8); e.Handled = true; };
+        read.ScrollChanged += delegate { Fade(read); };
         Find<TextBox>("Where").TextChanged += delegate { Text("WhereWords").Text = Look(); };
         foreach (RadioButton r in Find<Panel>("Inks").Children) { RadioButton one = r; one.Checked += delegate { Picked(((SolidColorBrush)one.Background).Color); }; }
         foreach (RadioButton r in Find<Panel>("Keys").Children) { RadioButton one = r; one.Checked += delegate { Hold((string)one.Tag); }; }
@@ -291,6 +301,11 @@ sealed class Screens
             // Not out of the middle of setting it up.
             if (page.OnBack != null) page.OnBack(); else if (page.Step < 0) Close();
             e.Handled = true;
+        }
+        else if (page.Sheet == "Read")
+        {
+            double by = key == Key.Down ? 60 : key == Key.Up ? -60 : key == Key.PageDown ? 260 : key == Key.PageUp ? -260 : key == Key.End ? 1e5 : key == Key.Home ? -1e5 : 0;
+            if (by != 0) { Glide(by); e.Handled = true; }
         }
         else if (page.Name == "options") { if (key == Key.Enter && Keyboard.FocusedElement is TextBox) { page.OnYes(); e.Handled = true; } }
         else if (page.Name == "key" && !(key == Key.F4 && (Keyboard.Modifiers & ModifierKeys.Alt) != 0))
@@ -311,7 +326,8 @@ sealed class Screens
 
     IEnumerable<FrameworkElement> Blocks(Page p)
     {
-        if (p.Name != "options") return new[] { "SayTitle", "SayWords", "Middle", "Extra", "Buttons", "Foot" }.Select(Part);
+        if (p.Sheet == "Read") return new[] { "ReadTitle", "ReadAll", "ReadButtons" }.Select(Part);
+        if (p.Sheet == "Say") return new[] { "SayTitle", "SayWords", "Middle", "Extra", "Buttons", "FootRow" }.Select(Part);
         return Find<Panel>("ChooseRows").Children.Cast<FrameworkElement>().Concat(new[] { Part("Good") });
     }
 
@@ -336,9 +352,8 @@ sealed class Screens
 
     void Fill()
     {
-        bool choosing = page.Name == "options";
-        Part("Say").Visibility = choosing ? Visibility.Collapsed : Visibility.Visible;
-        Part("Choose").Visibility = choosing ? Visibility.Visible : Visibility.Collapsed;
+        foreach (string s in new[] { "Say", "Choose", "Read" }) Part(s).Visibility = page.Sheet == s ? Visibility.Visible : Visibility.Collapsed;
+        Press("Policy").Visibility = page.Policy ? Visibility.Visible : Visibility.Collapsed;
         foreach (string m in new[] { "Inks", "Keys", "Load" }) Part(m).Visibility = page.Middle == m ? Visibility.Visible : Visibility.Collapsed;
         Part("Extra").Visibility = page.Middle == "Extra" ? Visibility.Visible : Visibility.Collapsed;
         Press("First").Content = page.Yes; Press("Second").Content = page.No;
@@ -349,15 +364,15 @@ sealed class Screens
     void Arrive()
     {
         int i = 0;
-        if (page.Name == "options") foreach (FrameworkElement e in Blocks(page)) Motion.BlockIn(e, 40 * i++);
+        if (page.Sheet != "Say") foreach (FrameworkElement e in Blocks(page)) Motion.BlockIn(e, 40 * i++);
         else
         {
             Motion.Words(Text("SayTitle"), page.Title, 34, 20);
             Motion.Words(Text("SayWords"), page.Words, 12, 90);
             Text("Foot").Text = page.Foot ?? "";
-            foreach (string n in new[] { "Middle", "Extra", "Buttons", "Foot" }) Motion.BlockIn(Part(n), 130 + 55 * i++);
+            foreach (string n in new[] { "Middle", "Extra", "Buttons", "FootRow" }) Motion.BlockIn(Part(n), 130 + 55 * i++);
         }
-        Button main = Press(page.Name == "options" ? "Good" : page.Yes == null ? "Second" : "First");
+        Button main = Press(page.Sheet == "Choose" ? "Good" : page.Sheet == "Read" ? "Fine" : page.Yes == null ? "Second" : "First");
         if (main.Visibility == Visibility.Visible) main.Focus();
     }
 
@@ -417,9 +432,52 @@ sealed class Screens
     void Welcome()
     {
         string size = (parcel.Size >> 20) + " MB", now = parcel.Version;
-        if (present == null) Show(new Page { Name = "welcome", Title = "Glyphs", Words = "It sees your screen and does things for you, with your own mouse and keyboard.", Yes = "Install", OnYes = Install, No = "Options", OnNo = Options, Foot = "Version " + now + ", " + size });
-        else if (Newer(now, present)) Show(new Page { Name = "welcome", Title = "Update Glyphs", Words = "This brings you from version " + present + " to " + now + ". Your settings stay as they are.", Yes = "Update", OnYes = Install, No = "Uninstall", OnNo = Removal, Foot = "Updating also repairs broken files." });
-        else Show(new Page { Name = "welcome", Title = "Glyphs is installed", Words = present == now ? "Repair checks every file and replaces the broken ones. Your settings stay as they are." : "You have version " + present + ", this installer has " + now + ". Repair goes back to " + now + ". Your settings stay as they are.", Yes = "Repair", OnYes = Fix, No = "Uninstall", OnNo = Removal, Foot = "Version " + present });
+        if (present == null) Show(new Page { Name = "welcome", Title = "Glyphs", Words = "It sees your screen and does things for you, with your own mouse and keyboard." + (job.Startup && !Job.Known ? "\nIt starts with the computer, see Options." : ""), Yes = "Install", OnYes = Install, No = "Options", OnNo = Options, Policy = true, Foot = "Version " + now + ", " + size });
+        else if (Newer(now, present)) Show(new Page { Name = "welcome", Title = "Update Glyphs", Words = "This brings you from version " + present + " to " + now + ". Your settings stay as they are.", Yes = "Update", OnYes = Install, No = "Uninstall", OnNo = Removal, Policy = true, Foot = "Updating also repairs broken files." });
+        else Show(new Page { Name = "welcome", Title = "Glyphs is installed", Words = present == now ? "Repair checks every file and replaces the broken ones. Your settings stay as they are." : "You have version " + present + ", this installer has " + now + ". Repair goes back to " + now + ". Your settings stay as they are.", Yes = "Repair", OnYes = Fix, No = "Uninstall", OnNo = Removal, Policy = true, Foot = "Version " + present });
+    }
+
+    // ---- The privacy policy ------------------------------------------------------------------
+
+    /// <summary>The same text as on the website. It is packed into this file, so it can be read without a connection.</summary>
+    void Policy()
+    {
+        StackPanel all = Find<StackPanel>("ReadLines");
+        if (all.Children.Count == 0)
+        {
+            string[] lines;
+            using (StreamReader r = new StreamReader(Program.Resource("privacy.txt"), Encoding.UTF8)) lines = r.ReadToEnd().Split('\n');
+            foreach (string l in lines)
+            {
+                bool head = l.StartsWith("# "), point = l.StartsWith("- ");
+                TextBlock t = new TextBlock { Text = head || point ? l.Substring(2) : l, Style = (Style)Root.FindResource(head ? "Label" : "Small"), Margin = new Thickness(point ? 14 : 0, head ? 16 : point ? 5 : 7, 0, 0) };
+                if (!point) { all.Children.Add(t); continue; }
+                Grid g = new Grid();
+                g.Children.Add(new System.Windows.Shapes.Ellipse { Width = 4, Height = 4, Fill = t.Foreground, HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(2, 13, 0, 0) });
+                g.Children.Add(t);
+                all.Children.Add(g);
+            }
+        }
+        glide = null;
+        Find<ScrollViewer>("ReadAll").ScrollToTop();
+        Show(new Page { Name = "privacy", Sheet = "Read", Stage = null, OnYes = Welcome, OnBack = Welcome });
+    }
+
+    /// <summary>Where the text is on its way to, while the wheel or a key moves it.</summary>
+    double? glide;
+    void Glide(double by)
+    {
+        ScrollViewer s = Find<ScrollViewer>("ReadAll");
+        double to = Math.Max(0, Math.Min(s.ScrollableHeight, (glide ?? s.VerticalOffset) + by));
+        if (Motion.Still) s.ScrollToVerticalOffset(to); else glide = to;
+    }
+    /// <summary>The text fades out where there is more of it.</summary>
+    void Fade(ScrollViewer s)
+    {
+        GradientStopCollection g = ((LinearGradientBrush)s.OpacityMask).GradientStops;
+        byte top = (byte)(255 - Math.Min(255, s.VerticalOffset * 10)), end = (byte)(255 - Math.Min(255, (s.ScrollableHeight - s.VerticalOffset) * 10));
+        g[0].Color = Color.FromArgb(top, 0, 0, 0);
+        g[3].Color = Color.FromArgb(end, 0, 0, 0);
     }
 
     void Options()
@@ -431,9 +489,10 @@ sealed class Screens
         where.Dispatcher.BeginInvoke(new Action(delegate { where.ScrollToHorizontalOffset(double.MaxValue); }), DispatcherPriority.Loaded);
         Find<CheckBox>("Desk").IsChecked = job.Desktop;
         Find<CheckBox>("Start").IsChecked = job.Startup;
+        Find<CheckBox>("Fresh").IsChecked = job.Updates;
         // With settings of its own, the app knows already whether it should.
         Part("StartRow").Visibility = Job.Known ? Visibility.Collapsed : Visibility.Visible;
-        Show(new Page { Name = "options", Stage = null, OnYes = Chosen, OnBack = Chosen });
+        Show(new Page { Name = "options", Sheet = "Choose", Stage = null, OnYes = Chosen, OnBack = Chosen });
     }
     string Look()
     {
@@ -447,6 +506,7 @@ sealed class Screens
         catch (Trouble e) { Text("WhereWords").Text = e.Message; Motion.Shake(where); where.Focus(); return; }
         job.Desktop = Find<CheckBox>("Desk").IsChecked == true;
         job.Startup = Find<CheckBox>("Start").IsChecked == true;
+        job.Updates = Find<CheckBox>("Fresh").IsChecked == true;
         Welcome();
     }
     sealed class Holder : Forms.IWin32Window { public IntPtr Handle { get; set; } }
@@ -700,6 +760,13 @@ sealed class Screens
         sway += ((lit ? 1 : 0) - sway) * 0.05;
         if (!Motion.Still && stage == "Logo") { Find<TranslateTransform>("LogoMove").Y = Math.Sin(t * 2.4) * 5 * sway; Find<RotateTransform>("LogoTurn").Angle = Math.Sin(t * 1.7) * 4 * sway; }
         if (stage == "Show") { shown = (shown + passed) % 3.6; Demo(shown); }
+        if (glide != null)
+        {
+            ScrollViewer s = Find<ScrollViewer>("ReadAll");
+            double at = s.VerticalOffset + (glide.Value - s.VerticalOffset) * (1 - Math.Pow(0.82, passed * 60));
+            if (Math.Abs(glide.Value - at) < 0.5) { at = glide.Value; glide = null; }
+            s.ScrollToVerticalOffset(at);
+        }
         if (page.Middle != "Load") return;
         bar += (wanted - bar) * (1 - Math.Pow(0.86, passed * 60));
         if (Math.Abs(wanted - bar) < 0.004) bar = wanted;
@@ -752,7 +819,7 @@ sealed class Screens
         int w = (int)Math.Round(Width * k), h = (int)Math.Round(Height * k), edge = (int)Math.Round(Margin * k);
         System.Drawing.Rectangle area = Forms.Screen.FromPoint(Forms.Cursor.Position).WorkingArea;
         quietly = seconds != null;
-        pane = new Pane { Text = removing ? "Remove Glyphs" : "Glyphs Setup", FormBorderStyle = Forms.FormBorderStyle.None, StartPosition = Forms.FormStartPosition.Manual, AutoScaleMode = Forms.AutoScaleMode.None, Quietly = quietly, Icon = new System.Drawing.Icon(Program.Resource("icon.ico")) };
+        pane = new Pane { Text = removing ? "Remove Glyphs" : "Glyphs", FormBorderStyle = Forms.FormBorderStyle.None, StartPosition = Forms.FormStartPosition.Manual, AutoScaleMode = Forms.AutoScaleMode.None, Quietly = quietly, Icon = new System.Drawing.Icon(Program.Resource("icon.ico")) };
         pane.Bounds = new System.Drawing.Rectangle(area.X + (area.Width - w) / 2, area.Y + (area.Height - h) / 2, w, h);
         if (at != null) pane.Location = new System.Drawing.Point(int.Parse(at.Split(',')[0]), int.Parse(at.Split(',')[1]));
         glass = Glass.For(pane.Handle);
@@ -877,6 +944,7 @@ sealed class Screens
         present = was;
         Welcome(); take("welcome");
         Options(); Part("StartRow").Visibility = Visibility.Visible; take("options");
+        Policy(); take("privacy"); Find<ScrollViewer>("ReadAll").ScrollToVerticalOffset(210); take("privacy-further"); Find<ScrollViewer>("ReadAll").ScrollToEnd(); take("privacy-end");
         doing = "Unpacking"; wanted = bar = 0.62; Show(new Page { Name = "work", Title = "Installing", Words = doing, Middle = "Load", Busy = true }); take("work");
         line = new Line();
         Tint(); shown = 0.95; take("colour");

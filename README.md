@@ -6,7 +6,7 @@ It thinks with Claude, through your own Claude plan: no key and no extra cost. Y
 
 ## Start
 
-**[Download Glyphs-Setup.exe](https://github.com/LatinaLover67/glyphs/releases/latest/download/Glyphs-Setup.exe)** for Windows 11, or see the [website](https://getglyphs.vercel.app). You need your own Claude plan. Windows may warn you when you open it, because the installer is not code-signed yet.
+**[Download Glyphs.exe](https://github.com/LatinaLover67/glyphs/releases/latest/download/Glyphs-Setup.exe)** for Windows 11, or see the [website](https://getglyphs.vercel.app). You need your own Claude plan. Windows may warn you when you open it, because the installer is not code-signed yet: see the [code signing policy](#code-signing-policy).
 
 Run it and press *Install*. Then it sets everything up with you:
 
@@ -18,7 +18,7 @@ After that Glyphs is ready. What you skip can be done later in its settings.
 
 The installer needs no administrator rights, brings an older Glyphs up to date, and keeps your settings. If Claude is connected already, it asks nothing after an update; *Change setup* goes through the steps again. *Options* has the folder and a desktop shortcut.
 
-If Glyphs is installed already, `Glyphs-Setup.exe` offers two things:
+If Glyphs is installed already, `Glyphs.exe` offers two things:
 
 - **Repair** checks every file, replaces the broken ones and renews the shortcuts. Your settings stay.
 - **Uninstall** takes Glyphs off the computer. Your settings stay unless you switch on *Remove my settings, too*. The list of installed apps in Windows does the same.
@@ -34,7 +34,7 @@ The installed Glyphs looks for a new version when it starts and every four hours
 
 Code pushed without a higher number updates nobody. In a copy of this repository, put its name into `package.json` first, as `"updates": "owner/repository"`: that is where the app looks.
 
-**To build it yourself**, with [Node](https://nodejs.org) 24 or newer on Windows 11, these make `release\Glyphs Setup.exe`:
+**To build it yourself**, with [Node](https://nodejs.org) 24 or newer on Windows 11, these make `release\Glyphs.exe`:
 
 ```powershell
 npm install
@@ -146,7 +146,7 @@ $env:Path = "$PWD\.tools\node;$env:Path"
 | `npm test` | Unit tests, no screen needed |
 | `npm run test:e2e` | Drives a real window with the real mouse and keyboard. Covers the main screen for about a minute |
 | `npm run package` | Makes the standalone app in `release\` |
-| `npm run installer` | Makes `release\Glyphs Setup.exe` out of the packaged app, on Windows |
+| `npm run installer` | Makes `release\Glyphs.exe` out of the packaged app, on Windows |
 | `npm run release` | Makes the next version, ready to publish in `release\publish`. `npm run release -- 1.0.0` sets the number |
 | `Glyphs.exe --self-check` | Checks each part on this computer and quits |
 
@@ -156,6 +156,18 @@ $env:Path = "$PWD\.tools\node;$env:Path"
 - [docs/PLAN.md](docs/PLAN.md): plan, status and next steps
 
 The website is in [website/](website/README.md).
+
+## Code signing policy
+
+Glyphs is not signed yet. It is being prepared for the SignPath Foundation, and this applies as soon as they have accepted it:
+
+Free code signing provided by [SignPath.io](https://signpath.io), certificate by [SignPath Foundation](https://signpath.org).
+
+- Committers and reviewers: [LatinaLover67](https://github.com/LatinaLover67)
+- Approvers: [LatinaLover67](https://github.com/LatinaLover67)
+- Privacy policy: [getglyphs.vercel.app/privacy](https://getglyphs.vercel.app/privacy). It says what goes to Anthropic during a task, which other services the app connects to, and how to switch that off.
+
+The whole policy is on [the website](https://getglyphs.vercel.app/code-signing), and how it is set up is in [docs/SIGNING.md](docs/SIGNING.md).
 
 ## Licence
 
