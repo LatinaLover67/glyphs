@@ -1,17 +1,18 @@
 /**
  * Makes a new version that every installed Glyphs updates to.
  *
- *   node scripts/release.mjs [1.2.3] [--no-open]
+ *   node scripts/release.mjs [1.2.3]
  *
  * It raises the version (the last number, unless one is given), runs the checks,
  * builds the app and the installer, and puts two files into release/publish. Then
- * it opens that folder and the page on GitHub: drag both files there and press
- * "Publish release". Glyphs finds them there within four hours.
+ * commit and push: GitHub does the same once more and publishes the result
+ * (.github/workflows/release.yml, which calls this with --as-is to keep the number).
+ * Glyphs finds it there within four hours.
  *
  * The place on GitHub is "updates" in package.json, as "owner/repository". That
  * repository has to be public, and needs nothing in it but these releases.
  */
-import { execFileSync, spawn } from 'node:child_process';
+import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -21,10 +22,11 @@ const root = join(dirname(fileURLToPath(import.meta.url)), '..'), manifest = joi
 const before = readFileSync(manifest, 'utf8'), { version: old, updates: repo } = JSON.parse(before);
 if (!/^[\w.-]+\/[\w.-]+$/.test(repo ?? '')) throw new Error('Write the place on GitHub into package.json first: "updates": "owner/repository".');
 
+const asIs = process.argv.includes('--as-is');
 const parts = old.split('.').map(Number);
-const version = process.argv.slice(2).find((a) => !a.startsWith('--')) ?? `${parts[0]}.${parts[1]}.${parts[2] + 1}`;
+const version = asIs ? old : process.argv.slice(2).find((a) => !a.startsWith('--')) ?? `${parts[0]}.${parts[1]}.${parts[2] + 1}`;
 const wanted = version.split('.').map(Number), first = wanted.findIndex((n, i) => n !== parts[i]);
-if (!/^\d+\.\d+\.\d+$/.test(version) || first < 0 || wanted[first] < parts[first]) throw new Error(`The new version has to be higher than ${old}, for example ${parts[0]}.${parts[1] + 1}.0.`);
+if (!asIs && (!/^\d+\.\d+\.\d+$/.test(version) || first < 0 || wanted[first] < parts[first])) throw new Error(`The new version has to be higher than ${old}, for example ${parts[0]}.${parts[1] + 1}.0.`);
 
 const run = (...args) => execFileSync(process.execPath, args, { cwd: root, stdio: 'inherit' });
 const work = join(root, 'release', 'publish'), making = join(work, '.making');
@@ -47,6 +49,5 @@ rmSync(making, { recursive: true, force: true });
 const data = readFileSync(file);
 writeFileSync(join(work, 'latest.json'), `${JSON.stringify({ version, size: data.length, sha256: createHash('sha256').update(data).digest('hex') }, null, 2)}\n`);
 
-const page = `https://github.com/${repo}/releases/new?tag=v${version}&title=Glyphs%20${version}`;
-console.log(`\nGlyphs ${version} is ready in ${work}\n\nDrag both files, Glyphs-Setup.exe and latest.json, onto this page and press "Publish release":\n${page}\n`);
-if (!process.argv.includes('--no-open')) for (const what of [work, page]) spawn('explorer.exe', [what], { detached: true, stdio: 'ignore' }).unref();
+console.log(`\nGlyphs ${version} is ready in ${work}`);
+if (!asIs) console.log(`\nCommit and push it, and GitHub builds and publishes it for everybody:\nhttps://github.com/${repo}/actions\n`);

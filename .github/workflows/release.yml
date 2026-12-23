@@ -1,0 +1,71 @@
+# A higher version number in package.json, pushed to main, becomes a release:
+# checked, built and published here, from exactly the code that everybody can read.
+# Every installed Glyphs finds it within four hours.
+name: Release
+
+on:
+  push:
+    branches: [main]
+    paths: [package.json, .github/workflows/release.yml]
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+
+      - name: Is this version new?
+        id: version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
+          $there = gh release list --limit 200 --json tagName --jq '.[].tagName'
+          if ($LASTEXITCODE) { exit 1 }
+          "version=$version" >> $env:GITHUB_OUTPUT
+          "new=$(if ($there -contains "v$version") { 'no' } else { 'yes' })" >> $env:GITHUB_OUTPUT
+
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        if: steps.version.outputs.new == 'yes'
+        with:
+          node-version: 26
+
+      - name: Check and build
+        if: steps.version.outputs.new == 'yes'
+        run: |
+          npm ci --no-audit --no-fund
+          if ($LASTEXITCODE) { exit 1 }
+          node scripts/release.mjs --as-is
+          if ($LASTEXITCODE) { exit 1 }
+
+      # The only step that may write, and it runs nothing but GitHub's own tool.
+      - name: Publish
+        if: steps.version.outputs.new == 'yes'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          $sum = (Get-FileHash release/publish/Glyphs-Setup.exe).Hash.ToLower()
+          @"
+          **[Download Glyphs-Setup.exe](https://github.com/$env:GITHUB_REPOSITORY/releases/download/v$env:VERSION/Glyphs-Setup.exe)** for Windows 11. You need your own Claude plan.
+
+          Windows may warn you when you open it, because the installer is not code-signed yet. It was built by GitHub from this code. Its SHA-256 is ``$sum``.
+
+          If Glyphs is installed already, it updates by itself. ``latest.json`` is for that.
+          "@ | Set-Content notes.md
+          gh release create "v$env:VERSION" release/publish/Glyphs-Setup.exe release/publish/latest.json --title "Glyphs $env:VERSION" --notes-file notes.md --target $env:GITHUB_SHA

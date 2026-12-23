@@ -6,15 +6,9 @@ It thinks with Claude, through your own Claude plan: no key and no extra cost. Y
 
 ## Start
 
-There is no ready-made download yet. With [Node](https://nodejs.org) 24 or newer on Windows 11, these make `release\Glyphs Setup.exe`:
+**[Download Glyphs-Setup.exe](https://github.com/LatinaLover67/glyphs/releases/latest/download/Glyphs-Setup.exe)** for Windows 11, or see the [website](https://getglyphs.vercel.app). You need your own Claude plan. Windows may warn you when you open it, because the installer is not code-signed yet.
 
-```powershell
-npm install
-npm run package
-npm run installer
-```
-
-Run `Glyphs Setup.exe` and press *Install*. Then it sets everything up with you:
+Run it and press *Install*. Then it sets everything up with you:
 
 1. **Your colour**, for the cursor and the light. Purple is chosen already.
 2. **The key you hold to talk.** Click one or press it. *Next* also downloads the voice, 504 MB, once. It writes down what you say, on this computer. *Without voice* leaves it out.
@@ -24,7 +18,7 @@ After that Glyphs is ready. What you skip can be done later in its settings.
 
 The installer needs no administrator rights, brings an older Glyphs up to date, and keeps your settings. If Claude is connected already, it asks nothing after an update; *Change setup* goes through the steps again. *Options* has the folder and a desktop shortcut.
 
-If Glyphs is installed already, `Glyphs Setup.exe` offers two things:
+If Glyphs is installed already, `Glyphs-Setup.exe` offers two things:
 
 - **Repair** checks every file, replaces the broken ones and renews the shortcuts. Your settings stay.
 - **Uninstall** takes Glyphs off the computer. Your settings stay unless you switch on *Remove my settings, too*. The list of installed apps in Windows does the same.
@@ -33,13 +27,20 @@ If Glyphs is installed already, `Glyphs Setup.exe` offers two things:
 
 The installed Glyphs looks for a new version when it starts and every four hours, and installs it while you are not using it: no task, no voice, panel and Settings closed. It is gone for a few seconds and comes back in the system tray. If that does not work, a dot appears on the gear, and Settings, App has *Update now* and says what went wrong. *Update automatically* switches it off there.
 
-**To publish a new version** you need a public GitHub repository. Its name goes into `package.json` once, as `"updates": "owner/repository"`; copies built before that do not know where to look and need the new installer by hand once. After that:
+**To publish a new version:**
 
-1. Run `npm run release`. It raises the version, runs the checks, builds the installer, and opens a folder and a page on GitHub.
-2. Drag `Glyphs-Setup.exe` and `latest.json` from the folder onto the page.
-3. Press *Publish release*.
+1. Run `npm run release`. It raises the version in `package.json`, runs the checks and builds the installer into `release\publish`, to try it.
+2. Commit and push to `main`. GitHub sees the higher number, runs the same checks, builds the installer from that code and publishes the release (`.github/workflows/release.yml`).
 
-Changing code on GitHub alone updates nobody. Only a published release does.
+Code pushed without a higher number updates nobody. In a copy of this repository, put its name into `package.json` first, as `"updates": "owner/repository"`: that is where the app looks.
+
+**To build it yourself**, with [Node](https://nodejs.org) 24 or newer on Windows 11, these make `release\Glyphs Setup.exe`:
+
+```powershell
+npm install
+npm run package
+npm run installer
+```
 
 `release\Glyphs-win32-x64\Glyphs.exe` runs as it is, too, without being installed. Then *Connect* is on the panel, and the voice under Settings, Voice.
 
