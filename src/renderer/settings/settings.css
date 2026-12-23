@@ -1,0 +1,93 @@
+@import '@fontsource-variable/instrument-sans/index.css';
+@import '../tokens.css';
+@import '../motion.css';
+@import '../menu.css';
+
+/* The blur behind this window comes from the system; see createSettingsWindow. */
+body { background: light-dark(rgb(248 250 252 / 0.62), rgb(14 18 24 / 0.55)); }
+body.opaque { background: var(--opaque); }
+@media (prefers-reduced-transparency: reduce) { body { background: var(--opaque); } }
+html, body { overflow: hidden; }
+#root { height: 100vh; display: grid; grid-template: auto minmax(0, 1fr) / minmax(0, 1fr); }
+
+header { -webkit-app-region: drag; padding: 46px 26px 10px; }
+nav { display: flex; gap: 2px; overflow-x: auto; scrollbar-width: none; }
+nav button {
+  -webkit-app-region: no-drag;
+  flex: none; height: 30px; padding: 0 11px; border-radius: 15px;
+  color: var(--muted); font-size: 13.5px; font-weight: 550;
+  transition: background 0.22s, color 0.22s;
+}
+nav button:hover { color: var(--text); }
+nav button[aria-current] { color: var(--text); background: var(--fill-strong); }
+
+/* Something new waits there. */
+nav .news { display: inline-block; width: 7px; height: 7px; margin-left: 6px; border-radius: 50%; background: var(--ink); vertical-align: 2px; }
+#updates { scroll-margin-top: 20px; }
+#updates + .field { border-top: 1px solid var(--line); }
+
+main { overflow-y: auto; padding: 0 36px 44px; mask-image: linear-gradient(transparent, #000 18px); }
+section { padding: 24px 0 14px; }
+h2 { margin: 0 0 6px; font-size: 21px; line-height: 1.25; font-weight: 620; letter-spacing: -0.01em; }
+.lead { margin: 0 0 8px; max-width: 58ch; color: var(--muted); text-wrap: pretty; }
+
+.field { display: flex; align-items: center; justify-content: space-between; gap: 24px; min-height: 52px; padding: 9px 0; }
+.field + .field, .field + .fold, .fold + .fold, .fold + .field { border-top: 1px solid var(--line); }
+.field > div:first-child { min-width: 0; flex: 1 1 46%; }
+.field label, .field strong { font-weight: 550; }
+.field p { margin: 1px 0 0; max-width: 46ch; color: var(--muted); font-size: 13px; line-height: 1.4; text-wrap: pretty; }
+.control { flex: 0 1 auto; min-width: 0; display: flex; align-items: center; justify-content: flex-end; gap: 8px; }
+.fixed { color: var(--muted); font-size: 13px; }
+
+/* A row that opens. What is in it stands a little to the right, so that one sees where it ends. */
+.fold { scroll-margin-top: 20px; }
+.fold > button { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 52px; padding: 9px 2px 9px 0; text-align: left; border-radius: 12px; outline-offset: -2px; }
+.fold > button strong { flex: 1; font-weight: 550; }
+.fold > button .now { color: var(--muted); font-size: 13px; }
+.fold > button svg { flex: none; color: var(--muted); transition: transform 0.32s var(--settle); }
+.fold > button:hover svg { color: var(--text); }
+.fold > button[aria-expanded='true'] svg { transform: rotate(180deg); }
+.fold > button[aria-expanded='true'] .now { opacity: 0; }
+.folded { display: grid; grid-template-rows: 0fr; opacity: 0; transition: grid-template-rows 0.2s var(--away), opacity 0.12s; }
+.fold > button[aria-expanded='true'] + .folded { grid-template-rows: 1fr; opacity: 1; transition: grid-template-rows 0.32s var(--out), opacity 0.3s 0.04s; }
+.folded > div { min-height: 0; overflow: clip; overflow-clip-margin: 5px; padding-left: 16px; }
+.folded[inert] > div { overflow-clip-margin: 0px; }
+.folded > div::after { content: ''; display: block; height: 10px; }
+.folded .lead { margin-top: 8px; font-size: 13px; }
+.dot { display: block; width: 20px; height: 20px; border-radius: 50%; box-shadow: inset 0 1px 1px rgb(255 255 255 / 0.45), inset 0 0 0 1px rgb(0 0 0 / 0.12); }
+
+input {
+  height: 36px; width: 270px; min-width: 0; padding: 0 16px;
+  border: 0; border-radius: 18px; background: var(--fill); outline-offset: 1px;
+  user-select: text; transition: background 0.15s, box-shadow 0.2s;
+}
+input:hover { background: var(--fill-strong); }
+input::placeholder { color: var(--muted); opacity: 1; }
+
+.fetch .bar { height: 6px; margin: 10px 0 4px; border-radius: 3px; background: var(--fill-strong); overflow: hidden; }
+.fetch .bar i { display: block; height: 100%; border-radius: 3px; background: var(--solid); transform-origin: 0 50%; transition: transform 0.3s linear; }
+.fetch p.bad { color: var(--bad); }
+
+.lesson strong { overflow-wrap: anywhere; }
+.teach { display: flex; align-items: flex-end; gap: 8px; padding: 12px 0 4px; }
+.teach > div { flex: 1 1 0; min-width: 0; display: grid; gap: 6px; }
+.teach > div + div { flex-grow: 1.5; }
+.teach label { font-weight: 550; }
+.teach input { width: 100%; height: 40px; border-radius: 20px; padding: 0 18px; }
+.teach button { height: 40px; border-radius: 20px; }
+.good { color: var(--good); }
+.bad { color: var(--bad); }
+
+.switch { width: 42px; height: 26px; border-radius: 13px; padding: 3px; background: light-dark(rgb(16 24 34 / 0.24), rgb(255 255 255 / 0.22)); transition: background 0.2s; }
+.switch i { display: block; width: 20px; height: 20px; border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgb(0 0 0 / 0.3); transition: transform 0.32s var(--settle), background 0.2s; }
+.switch[aria-checked='true'] { background: var(--solid); }
+.switch[aria-checked='true'] i { transform: translateX(16px); background: var(--on-solid); }
+
+.inks { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 4px 4px 0; }
+.inks .same { width: auto; height: 28px; padding: 0 13px; border-radius: 14px; font-size: 13px; background: var(--fill); box-shadow: none; }
+.hue { appearance: none; display: block; width: 100%; max-width: 368px; height: 10px; margin: 16px 0 6px; border-radius: 5px; box-shadow: inset 0 0 0 1px rgb(0 0 0 / 0.12);
+  background: linear-gradient(90deg, #f82020, #f8f820 16.7%, #20f820 33.3%, #20f8f8 50%, #2020f8 66.7%, #f820f8 83.3%, #f82020); }
+.hue::-webkit-slider-thumb { appearance: none; width: 22px; height: 22px; border-radius: 50%; background: var(--thumb); border: 3px solid #fff; box-shadow: 0 1px 4px rgb(0 0 0 / 0.4); }
+.inks button { width: 26px; height: 26px; border-radius: 50%; box-shadow: inset 0 1px 1px rgb(255 255 255 / 0.45), inset 0 0 0 1px rgb(0 0 0 / 0.12); transition: transform 0.2s var(--settle); }
+.inks button:hover { transform: scale(1.1); }
+.inks button[aria-checked='true'] { outline: 2px solid var(--text); outline-offset: 3px; }

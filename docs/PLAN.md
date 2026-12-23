@@ -1,0 +1,164 @@
+# Plan and status
+
+## The plan
+
+| Stage | What it delivers | Status |
+|---|---|---|
+| 1. Hands | Mouse and keyboard control in its own process, with the kill switch built in | Done on Windows. Written for macOS, never run |
+| 2. Eyes | Screen stills, control names and positions, private apps, screen selection | Done on Windows. Written for macOS, never run |
+| 3. Thinking | Claude through the user's own plan | Done on Windows, tried with the real Claude on a practice desktop |
+| 4. Judgement | Approvals, takeover, interruption, noticing when it goes in circles | Done |
+| 5. Voice | Hold a key to talk, "Hey Glyphs, wake up" in the tray, live captions, transcription on this computer, spoken replies | Done with sound files and the real speech model. With the real microphone only the time it takes to open was measured |
+| 6. Opening and teaching | Websites, apps, folders and settings without the model; phrases the user teaches | Done |
+| 7. Interface | Glass panel, cursor, drawings, settings, animations, light and dark | Done on Windows 11. Solid instead of glass elsewhere |
+| 8. Packaging | Standalone Windows app, installer, self-check | Done, unsigned |
+
+Version 0.14.0 updates itself, and its installer can repair and uninstall. Version 0.13.0 sets everything up in the installer: colour, key to talk, voice and Claude. The installer moves like the app, and purple is the colour from the start. Version 0.12.0 is much quicker, and has an installer that looks like the app. Version 0.11.0 puts the choice of model on the panel, finds the models of the plan by itself, connects Claude right from the panel, and has a gear that looks like one. Version 0.10.0 brings back "Hey Glyphs, wake up", but only while it is in the system tray. It thinks only with Claude: the small model on this computer is gone. Settings show less at once, and what is seldom needed opens with a click. Version 0.9.0 listens while a key is held. The listening for its name while the panel is open, described below, went with it: it lost too much of what was said. Version 0.8.1 starts with Windows, in the system tray. Version 0.8.0 takes files and pictures, and fixes a panel that could no longer be clicked. Version 0.7.3 listens for "Glyphs" anywhere in a sentence and ignores all other talk; 0.7.2 took any speech for a request while the panel was open, which was too much. Since 0.7.2 three seconds of silence switch voice off. Version 0.7.1 made the panel follow the accent colour and understands "Hey Glyphs, wake up". Version 0.7.0 added "Hey Glyphs", the noise filter and more colours, and the cross now leads to the system tray. Version 0.6.0 added a button to close Glyphs and made the panel easy to drag. Version 0.5.0 added the choice of model and effort. Version 0.4.0 added Claude. Version 0.3.0 removed every online model. Up to 0.2.0 Glyphs could also use models at OpenRouter.
+
+## What was tested
+
+**Speed, 23 December 2026.** The real Claude Opus 5.6 with medium effort on the practice desktop, 0.11.0 against 0.12.0. One run each, so take the numbers as rough. All of them came out right.
+
+| Task | 0.11.0 | 0.12.0 |
+|---|---|---|
+| Close Notepad | 4.0 s | 0.07 s, without Claude |
+| What is on my list? | 2.5 s | 1.6 s |
+| Twice as many people, change the number | 4.2 s | 2.2 s |
+| Turn on dark mode | 10.5 s | 3.4 s |
+| 18% of 240 in Calculator | 5.5 s | 3.5 s |
+| The bright white windows hurt my eyes | 10.7 s | 3.9 s |
+| Add something and save | 5.9 s | 5.2 s |
+| Put the list in order | 9.6 s | 9.0 s |
+
+What Glyphs itself needs before the first question fell from 1.4 to 0.5 s, on the real screen. Claude's answer, about a second, is now most of what is left.
+
+**The installer, 23 December 2026.** A copy under another name and in a folder of its own was installed, brought up to date while it ran, and removed. All files arrived bit for bit, a file of somebody else's in the folder stayed, a damaged installer was noticed and left the old version alone, and a folder with other things in it was refused. The buttons were pressed through Windows' accessibility interface. Not tried: another computer, Windows 10, a scaled screen, dragging it with a real mouse, and the *Browse* dialog.
+
+**Repairing, uninstalling and updating, 23 December 2026.** In a folder of its own, one file was changed, one cut short and `Glyphs.exe` deleted: *Repair* found all three, and afterwards every file was bit for bit the original. It also worked with the note of what was installed missing, and replaced nothing when nothing was broken. *Uninstall* from the installer took everything but a file of somebody else's. For updates, `npm run release` was run in a copy of the project and made a 0.14.1. An installed 0.14.0 found it, fetched it, waited for a quiet moment, installed it and came back in the tray as 0.14.1. A damaged installer left the old version alone and started it again. GitHub was played by a folder on the same computer, and the running app by the development build, so **an update from a real GitHub release was not tried yet**. In one of six full runs the installer's window closed by itself on the last page, after everything was installed and set up. The cause was not found: Windows logged no crash, and 38 repetitions of that moment did not show it again.
+
+**Setting up in the installer, 23 December 2026.** The whole way of somebody new was gone through off the screen with the real buttons and the real app: installing, another colour, another key, back and forth, minimising, Claude, a sign-in that was broken off and one that worked, the voice arriving, and opening Glyphs. Claude and both downloads were small stand-ins, so the real downloads and the real sign-in from inside the installer were not tried; the app's own code for them is the one in use since 0.4.0 and 0.10.0. Pressing keys on the page for the key was checked with made-up key events.
+
+**Claude, 22 December 2026.** The code of 0.4.0 with the real Claude Sonnet 5.6, on the practice desktop, a drawn copy of Windows. Every task was run three times.
+
+| Task | Right | Time | Steps |
+|---|---|---|---|
+| How many lemons are on my shopping list? | 3 of 3 | 1 s | 1 |
+| What is the last thing on my shopping list? | 3 of 3 | 1 s | 1 |
+| Turn on dark mode in Settings, small window | 3 of 3 | 10 to 11 s | 5 |
+| The same with the window filling the wide screen | 3 of 3 | 10 to 12 s | 5 to 6 |
+| Add "coffee" to the shopping list and save it, small window | 3 of 3 | 5 s | 3 |
+| The same with the window filling the wide screen | 3 of 3 | 5 to 9 s | 3 to 4 |
+| Close Notepad | 3 of 3 | 3 s | 2 |
+| Work out 18% of 240 in Calculator | 3 of 3 | 4 to 5 s | 3 |
+| Put my shopping list in alphabetical order | 3 of 3 | 5 to 12 s | 3 to 4 |
+| I am cooking for twice as many people, change the number of lemons to fit | 3 of 3 | 4 to 5 s | 2 to 3 |
+| The bright white windows hurt my eyes at night, can you fix that? | 3 of 3 | 11 to 13 s | 5 to 6 |
+
+An answer usually takes about a second. These tasks were also used to improve the instructions, so expect new ones to go wrong more often.
+
+**Other models and more effort, 22 December 2026.** One run each, only to see that every choice works. This is too little to say which is better.
+
+| Choice | Task | Time | Steps | Longest answer |
+|---|---|---|---|---|
+| Haiku, low | Add "coffee" and save | 10 s | 3 | 3.0 s |
+| Opus, low | The same | 8 s | 4 | 1.8 s |
+| Sonnet, high | The bright white windows hurt my eyes | 14 s | 6 | 1.9 s |
+| Opus, max | The same | 22 s | 5 | 5.2 s |
+
+**The real speech model.** Seven recorded clips, made with the Windows voice, went through the app's own code. All five sentences came back right.
+
+| Sound | Time to text |
+|---|---|
+| A short sentence, 1 to 4 s | 0.1 to 0.5 s, and about 1 s more after a pause in use |
+| A long sentence, 7 s | 1 s |
+| Half a minute | 5 s |
+| A minute | 9 s |
+
+From silence this model makes up sentences, so recordings without any real sound no longer reach it. It refuses more than 35 seconds at once, so longer ones are cut where the speaker pauses.
+
+**The phrase in the tray, 23 December 2026.** Sound files took the place of the microphone; the rest was the real app with the real speech model. Other talk, a sentence with "glyphs" in it and typing noise did nothing. "Hey Glyphs, wake up." after that brought it 0.6 s after the last word. "Hey Glyphs, wake up. Open YouTube." brought it and opened YouTube, although the voice takes a breath in between. Then the microphone was closed, open again once it was back in the tray, and closed with the switch off. Of 30 recordings of the phrase with computer voices 30 were understood, and none of 96 other sentences was taken for it. One spelling was added because of these recordings, so expect a little less with real voices.
+
+**Hold to talk, 23 December 2026.** A real key was held (F24, which no app uses), a sound file took the place of the microphone, the rest was the real app with the real speech model. A touch of the key did nothing. "Open YouTube", spoken 0.15 s after the microphone opened, was done 0.6 s after letting go. A request of 24 s with pauses of up to 2.5 s, one sentence eight times and one four times quieter than the others, and typing noise came back complete: 54 of 54 words, 4 s after letting go. Noise without speech (hiss, a fan, typing, a hum, a tune; 60 recordings) never gave any words. The microphone of this computer delivers sound 40 to 90 ms after it is asked to.
+
+Not tried: real voices, accents, a real room, and right Ctrl itself, because pressing it for the user could have got in the way of what they were doing.
+
+**Spoken, from start to end.** A sound file took the place of the microphone; the rest was the real app with the real speech model, and what it would open was only written down. "Open Google Docs in my browser" led to docs.google.com 0.4 s after the end of the sentence, or 1.5 s when the speech model still had to load. "When I say homework, open Google Classroom" was learned, and "Homework" then opened it.
+
+**Opening things.** "Open google docs in my browser" and ten more requests were tried against the real list of apps on this computer, without opening anything. Each was understood within 2 milliseconds. Unit tests cover many more.
+
+**Unit tests** (155 of 155) cover the engine, reading files, risk rules, how Claude is spoken to, its limit, sign-in and breakdowns, opening, teaching, sound, waiting for the phrase, coordinates, keys and spoken commands.
+
+**Pages.** Settings and the panel were checked with real mouse and key events in hidden windows: 101 checks, light and dark, every state of Claude and of the download, the choice of model and effort, what opens with a click, dragging, closing, dropping, pasting and choosing files, colours, voice settings, teaching and forgetting, menus, and the smallest window size.
+
+**Self-check** (`Glyphs.exe --self-check`) starts every part of the packaged app once and reports. It passed for 0.14.0.
+
+**Files and pictures.** A note, a picture with words and a shape, a one-page PDF and a list of 1,500 lines, each with a question, a follow-up question, or the order to type a part of it into a form. Claude got 7 of 7 right, in 0.9 to 1.7 s each. One note told it to open Paint, and it did not.
+
+**The panel that could not be clicked.** The check reports no mouse movements to the panel and asks Windows whether it takes clicks. The code of 0.7.3 failed it for good, which is what the user had described. That Windows had stopped reporting on the user's computer as well is the likely cause, not a proven one. 0.8.0 passes, also after hiding, after being busy for 2.5 s, after the agent clicked underneath, and after its page broke down or hung.
+
+**End to end.** The live test takes over the real mouse and keyboard for about a minute, with a separate window as the target and a stand-in for the model, so Claude has no part in it. **It passed for 0.4.0, 21 of 21, on 22 December 2026.** It was not repeated since. Dragging, the whole of listening, the way moves are made while the answer arrives, and the stand-in itself have changed, so its voice part says nothing about today, and the new test is only type-checked. A key press locked the input within 16 ms, and Esc twice had stopped the task after 0.4 s. It ran twice for 0.3.0, on 21 December 2026. **The second run passed, 21 of 21**, on the finished version. The first passed 19 of 21. Its two failures:
+
+- *Private apps.* A faint line, one pixel high, stayed visible at the lower edge of a blacked-out window. When a picture is shrunk, an edge can fall between two rows of pixels, and the black covered that row only partly. Fixed: the black now takes whole pixels and two more on every side. Checked with real screen capture: before the fix 5,712 pixels were not quite black, now none.
+- *First run.* The test compared the wrong value. The app was right: it does not watch the screen to open a website. The test is corrected, and the same was checked separately.
+
+While preparing it, one more mistake turned up: Alt+F4 on the panel closed it for good, until Glyphs was restarted. Now that only puts the panel away, and the live test checks it.
+
+What the second run showed:
+
+| Area | What was shown |
+|---|---|
+| Seeing | Clicks an unnamed shape from the picture alone, right on its centre |
+| Own windows | Do not appear in what the model sees. Lets clicks through its panel when the panel covers the target |
+| Acting | Fills in a form by control name, scrolls, uses shortcuts |
+| Approval | *Send* waits, input is locked meanwhile, *Allow* sends once, *Don't allow* never sends |
+| Passwords | Refuses to type into a password field |
+| Your mouse and keyboard | A nudge makes it wait. A key press locks it mid-word, *Hand back* resumes. Esc twice stops it: "Stopped" appeared 0.4 s later, and nothing more was typed |
+| Redirecting | A new instruction cuts off a slow reply |
+| Private apps | Are blacked out completely before the model gets the picture |
+| Voice | Hears a recorded sentence, shows captions, acts on it |
+| Drawing | Boxes, circles and pointers with labels |
+
+## What was not tested
+
+- **Dropping a file from the real Explorer with a real mouse.** The page was tested with made-up drops, and the panel with a made-up mouse position.
+- **Pressing *Connect* on a computer without Claude Code.** Fetching, checking, unpacking and signing in were tested with stand-ins only. The real sign-in was done by hand before this was built.
+- **Claude's limit being reached for real.** Tested with a stand-in.
+- **Fable.** Whether it appears on plans that include it was tested with a stand-in, because the plan at hand is Pro. There, the real list named it and Glyphs left it out.
+- **The older models.** They were found on the real account, but none was asked anything.
+- **Claude in real apps.** So far it has only been measured on the practice desktop, which is simpler than real Windows and never surprises it.
+- **A real microphone and speakers**, for the phrase and for the key, including whether spoken replies are picked up as speech, and languages other than English.
+- **Anything on macOS.**
+- **More than one screen**, or a screen scaled to anything but 100%. The coordinate conversion has unit tests only.
+- **Windows that run as administrator.**
+- **Long tasks.** The longest one was 13 steps.
+
+## What it needs from outside
+
+| For | You need |
+|---|---|
+| Thinking | A Claude plan, and a one-time download of 169 MB |
+| Voice | A one-time download of 504 MB. No key and no account |
+| Running on a Mac | A Mac to build it on, and the Screen Recording, Accessibility, Input Monitoring and Microphone permissions |
+| Giving it to other people | A code-signing certificate, plus an Apple Developer account for macOS |
+
+## Can it be trained?
+
+Claude cannot be trained from here. What helps instead:
+
+- **Teaching.** Phrases and facts are stored as text and used from then on.
+- **Rules for the sure things.** What can be understood with certainty is done without the model. New websites and phrases are one line each in `src/services/apps/places.ts`.
+- **Another model or more effort** for tricky tasks, under Settings, Claude.
+
+## How it differs from Skydive
+
+- **Stills instead of a live feed.** The model gets one picture per step. It cannot react to something while it is moving.
+- **Speech in stages.** Speech becomes text, then a reply, then speech. That is slower than a model that listens and speaks directly.
+- **Somebody else's brain.** Skydive is built around OpenAI's own model. Glyphs borrows Claude, as it is.
+
+## Next steps, in order
+
+1. Try ten everyday tasks in real apps. Expect to adjust the instructions in `claude/talk.ts`.
+2. Try voice with a real microphone and speakers.
+3. Try it with two screens at different scaling.
+4. Build and run it on a Mac, one permission at a time.
+5. Sign it, and sign the updates with a key that is not on GitHub.

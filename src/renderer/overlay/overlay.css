@@ -1,0 +1,64 @@
+@import '@fontsource-variable/instrument-sans/index.css';
+@import '../tokens.css';
+@import '../motion.css';
+
+/*
+ * This layer lies over other people's windows and cannot blur them, so its
+ * surfaces are smoked glass: dark enough to read anywhere, with the same rim.
+ */
+:root { --smoke: linear-gradient(rgb(255 255 255 / 0.1), transparent 60%), rgb(16 21 28 / 0.86); }
+
+html, body { background: transparent; overflow: hidden; pointer-events: none; }
+#trail, #drawings { position: fixed; inset: 0; width: 100vw; height: 100vh; }
+
+/* Corner marks: this screen is being watched. */
+.corner { position: fixed; width: 34px; height: 34px; opacity: 0; border: 0 solid var(--ink); transition: opacity 0.35s, transform 0.5s var(--out); filter: drop-shadow(0 0 1px rgb(0 0 0 / 0.5)) drop-shadow(0 0 7px color-mix(in srgb, var(--ink) 55%, transparent)); }
+.corner:nth-child(1) { left: 9px; top: 9px; border-width: 2px 0 0 2px; border-top-left-radius: 17px; transform: translate(12px, 12px); }
+.corner:nth-child(2) { right: 9px; top: 9px; border-width: 2px 2px 0 0; border-top-right-radius: 17px; transform: translate(-12px, 12px); }
+.corner:nth-child(3) { right: 9px; bottom: 9px; border-width: 0 2px 2px 0; border-bottom-right-radius: 17px; transform: translate(-12px, -12px); }
+.corner:nth-child(4) { left: 9px; bottom: 9px; border-width: 0 0 2px 2px; border-bottom-left-radius: 17px; transform: translate(12px, -12px); }
+body:is([data-mode='working'], [data-mode='asking'], [data-mode='yielding']) .corner { opacity: 1; transform: none; }
+body[data-mode='yielding'] .corner { opacity: 0.35; }
+
+/* Cursor: the origin is the exact hotspot. */
+#cursor { position: fixed; left: 0; top: 0; opacity: 0; transition: opacity 0.25s; will-change: transform; }
+#cursor.shown { opacity: 1; }
+body[data-mode='yielding'] #cursor.shown { opacity: 0.4; }
+/* Large enough to stay visible around the system pointer, which sits on top of it. */
+#cursor svg { position: absolute; left: -3px; top: -3px; width: 44px; height: 44px; transform-origin: 3px 3px; filter: drop-shadow(0 2px 5px rgb(0 0 0 / 0.36)); }
+#cursor .body { fill: var(--ink); stroke: #fff; stroke-width: 2; stroke-linejoin: round; }
+#cursor .shine { fill: url(#shine); }
+#cursor.press svg { animation: press 0.3s var(--settle); }
+@keyframes press { 35% { transform: scale(0.8); } }
+
+#label, .note { background: var(--smoke); color: #f5f8fb; box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.18), inset 0 1px 0 rgb(255 255 255 / 0.16), 0 4px 14px rgb(0 0 0 / 0.26); }
+#label {
+  position: absolute; left: 33px; top: 33px;
+  max-width: 250px; padding: 5px 12px;
+  border-radius: 5px 15px 15px 15px;
+  font-size: 13px; font-weight: 550; line-height: 1.35;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  transition: opacity 0.18s;
+}
+#cursor.flip #label { left: auto; right: 10px; border-radius: 15px 5px 15px 15px; }
+#cursor.above #label { top: auto; bottom: 10px; }
+#label.typing::after { content: ''; display: inline-block; width: 2px; height: 1em; margin-left: 2px; vertical-align: -2px; background: var(--ink); animation: blink 0.9s steps(2) infinite; }
+@keyframes blink { 50% { opacity: 0; } }
+
+.ripple { position: fixed; width: 0; height: 0; border-radius: 50%; animation: ripple 0.46s var(--out) both; }
+@keyframes ripple { from { box-shadow: 0 0 0 3px var(--ink), 0 0 0 4px #fff; opacity: 1; } to { box-shadow: 0 0 0 24px color-mix(in srgb, var(--ink) 10%, transparent), 0 0 0 25px transparent; opacity: 0; } }
+
+#target { position: fixed; border: 2.5px solid var(--ink); border-radius: 11px; box-shadow: 0 0 0 1.5px rgb(255 255 255 / 0.85), inset 0 0 0 1.5px rgb(255 255 255 / 0.85); animation: attention 1.3s ease-in-out infinite; }
+@keyframes attention { 50% { outline: 7px solid color-mix(in srgb, var(--ink) 24%, transparent); } }
+#target[hidden] { display: none; }
+
+#drawings path { fill: none; stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 1; stroke-dashoffset: 1; animation: ink 0.5s var(--out) forwards; }
+#drawings .halo { stroke: rgb(255 255 255 / 0.9); stroke-width: 7; }
+#drawings .stroke { stroke: var(--ink); stroke-width: 3.5; }
+@keyframes ink { to { stroke-dashoffset: 0; } }
+
+.note {
+  position: fixed; max-width: 300px; padding: 7px 14px; border-radius: 16px;
+  font-size: 14px; font-weight: 520; text-wrap: balance;
+  animation: block-in 0.34s var(--out) backwards;
+}

@@ -1,0 +1,531 @@
+/**
+ * End-to-end test. Runs the real app against a real native window: real screen
+ * capture, real accessibility tree, real mouse and keyboard, real microphone
+ * path (fed from a sound file). Only Claude and the speech model are stand-ins, and what the
+ * app would open is written down instead of opened.
+ *
+ * Takes over the primary screen for well under a minute. Run: npm run test:e2e
+ */
+import { app, nativeImage, screen, type BrowserWindow } from 'electron';
+import koffi from 'koffi';
+import assert from 'node:assert/strict';
+import { spawn, type ChildProcess } from 'node:child_process';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { registerScheme, startApp, type RunningApp } from '../../src/main/app.ts';
+import type { CaptureCalls } from '../../src/services/capture/protocol.ts';
+import type { UiElement } from '../../src/services/ui-tree/types.ts';
+import { StandIn, type Seen } from './mock-model.ts';
+
+const root = join(__dirname, '..');
+const shots = join(root, 'test', 'e2e', 'output');
+const wav = process.env.E2E_VOICE_FILE;
+const only = process.env.E2E_ONLY;
+
+app.setName('Glyphs E2E');
+app.setPath('userData', mkdtempSync(join(tmpdir(), 'glyphs-e2e-')));
+if (wav) {
+  app.commandLine.appendSwitch('use-fake-device-for-media-stream');
+  app.commandLine.appendSwitch('use-file-for-fake-audio-capture', `${wav}%noloop`);
+}
+registerScheme();
+
+const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
+async function until<T>(what: string, probe: () => T | Promise<T>, ms = 8000): Promise<NonNullable<T>> {
+  const end = Date.now() + ms;
+  for (;;) {
+    const v = await probe();
+    if (v) return v as NonNullable<T>;
+    if (Date.now() > end) throw new Error(`Timed out waiting for: ${what}`);
+    await sleep(15);
+  }
+}
+
+// ---- The window under test ------------------------------------------------------------
+
+class Bench {
+  readonly events: { event: string; data: any; at: number }[] = [];
+  private child!: ChildProcess;
+
+  async open(): Promise<{ pid: number; dotX: number; dotY: number }> {
+    const script = readFileSync(join(root, 'test', 'e2e', 'target.ps1'), 'utf8');
+    this.child = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-STA', '-Command', script], { windowsHide: true });
+    let buffer = '';
+    this.child.stdout!.on('data', (d: Buffer) => {
+      buffer += d.toString();
+      const lines = buffer.split(/\r?\n/);
+      buffer = lines.pop()!;
+      for (const l of lines) if (l.startsWith('{')) this.events.push({ ...JSON.parse(l), at: Date.now() });
+    });
+    this.child.stderr!.on('data', (d: Buffer) => console.error('bench:', d.toString().trim()));
+    return (await until('test bench', () => this.last('ready'), 20_000)).data;
+  }
+
+  last(event: string): { data: any; at: number } | undefined {
+    return this.events.findLast((e) => e.event === event);
+  }
+  count(event: string, data?: string): number {
+    return this.events.filter((e) => e.event === event && (data === undefined || e.data === data)).length;
+  }
+  close(): void {
+    this.child?.kill();
+  }
+}
+
+/** Plays the part of the person at the desk: input that does not carry the agent's marker. */
+function person() {
+  const user32 = koffi.load('user32.dll');
+  const mouse = user32.func('void __stdcall mouse_event(uint32 f, int32 dx, int32 dy, uint32 d, uint64 x)');
+  const key = user32.func('void __stdcall keybd_event(uint8 vk, uint8 scan, uint32 f, uint64 x)');
+  const press = (vk: number): void => { key(vk, 0, 0, 0); key(vk, 0, 2, 0); };
+  return {
+    nudge: () => { for (let i = 0; i < 4; i++) mouse(1, 14, 6, 0, 0); },
+    harmlessKey: () => press(0x87), // F24: does nothing, but it is a key press
+    escape: () => press(0x1b),
+  };
+}
+
+/** Finds the magenta square in a screenshot, which is all Claude has to go on. */
+function findDot(dataUrl: string): { x: number; y: number; width: number; height: number } {
+  const img = nativeImage.createFromDataURL(dataUrl);
+  const { width, height } = img.getSize();
+  const px = img.toBitmap();
+  let sx = 0, sy = 0, n = 0;
+  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+    const i = (y * width + x) * 4;
+    if (px[i + 2]! > 185 && px[i + 1]! < 60 && px[i]! > 115 && px[i]! < 180) { sx += x; sy += y; n++; }
+  }
+  if (n < 20) throw new Error(`The square is not visible in the screenshot (${n} px)`);
+  return { x: Math.round(sx / n), y: Math.round(sy / n), width, height };
+}
+
+function clickDot(s: Seen): { text: string; calls: [string, object][] } {
+  const at = findDot(s.image);
+  return { text: 'Click the magenta square', calls: [['click', { x: (at.x / at.width) * 1000, y: (at.y / at.height) * 1000 }]] };
+}
+
+// ---- Runner ------------------------------------------------------------------------------
+
+const results: { name: string; ok: boolean; ms: number; note?: string; error?: string }[] = [];
+let abortAll = false;
+
+async function check(name: string, run: () => Promise<string | void>): Promise<void> {
+  if (abortAll || (only && !name.includes(only))) return;
+  const t = Date.now();
+  try {
+    const note = await run();
+    results.push({ name, ok: true, ms: Date.now() - t, note: note || undefined });
+    console.log(`ok    ${name}${note ? `  (${note})` : ''}`);
+  } catch (err) {
+    results.push({ name, ok: false, ms: Date.now() - t, error: (err as Error).message });
+    console.log(`FAIL  ${name}\n      ${(err as Error).message.split('\n').slice(0, 14).join('\n      ')}`);
+  }
+}
+
+async function main(): Promise<void> {
+  mkdirSync(shots, { recursive: true });
+  const mock = new StandIn();
+  const opened: string[] = [];
+  const note = async (what: string): Promise<void> => { opened.push(what); };
+  const f: RunningApp = await startApp({
+    dist: __dirname, dataDir: app.getPath('userData'), registerShortcut: false,
+    launch: { openUrl: note, openFolder: note, start: (_exe, args) => { opened.push(args.join(' ')); } },
+  });
+  const bench = new Bench();
+  const user = person();
+  const phase = (): string => f.store.get().phase;
+  const js = <T>(win: BrowserWindow, code: string): Promise<T> => win.webContents.executeJavaScript(code) as Promise<T>;
+  const save = async (win: BrowserWindow, name: string): Promise<void> => {
+    // Content protection works: even Electron's own page capture is refused until it is lifted.
+    const hidden = win === f.panel.win && !f.settings.get().privacy.visibleInRecordings;
+    if (hidden) win.setContentProtection(false);
+    try {
+      writeFileSync(join(shots, `${name}.png`), (await win.webContents.capturePage()).toPNG());
+    } catch (err) {
+      console.log(`      (no picture of ${name}: ${(err as Error).message})`);
+    } finally {
+      if (hidden) win.setContentProtection(true);
+    }
+  };
+  const idle = (): Promise<unknown> => until('the task to finish', () => !f.engine.isRunning, 20_000);
+  const lastText = (): string => f.store.get().messages.at(-1)?.text ?? '';
+  const task = async (text: string, ...steps: StandIn['steps']): Promise<void> => {
+    mock.steps = steps;
+    f.engine.send(text);
+  };
+  /** Id of a control in what the app saw last. */
+  const find = (role: string, name: string): string => {
+    const { elements } = (f.engine as unknown as { observation: { elements: Map<string, UiElement> } }).observation;
+    const id = [...elements].find(([, e]) => e.role === role && e.name === name)?.[0];
+    if (!id) throw new Error(`No ${role} "${name}" in ${[...elements.values()].map((e) => `${e.role} "${e.name}"`).join(', ')}`);
+    return id;
+  };
+  const clickInPanel = (label: string): Promise<boolean> => until(`the ${label} button`, () =>
+    js<boolean>(f.panel.win,`(() => { const b = [...document.querySelectorAll('button')].find(b => !b.closest('[inert]') && b.textContent.trim() === ${JSON.stringify(label)}); b?.click(); return !!b; })()`), 1500);
+
+  // ---- Setup without the agent ----------------------------------------------------------
+  await until('the panel', () => !f.panel.win.webContents.isLoading() && f.panel.win.isVisible());
+  await sleep(400);
+
+  await check('first run: it asks for Claude, and opens things even before that', async () => {
+    const hint = await js<string>(f.panel.win, `document.querySelector('textarea').placeholder`);
+    assert.match(hint, /Connect Claude to start/);
+    assert.equal(f.store.get().claude.status, 'absent');
+    assert.equal(f.store.get().local.status, 'absent');
+    assert.ok(f.store.get().glass, 'the system blur behind the panel did not start');
+    await save(f.panel.win, 'panel-first-run');
+    f.engine.send('open google docs in my browser');
+    await idle();
+    assert.deepEqual(opened, ['https://docs.google.com/document/']);
+    assert.equal(lastText(), 'Opened Google Docs.');
+    assert.equal(f.store.get().watching.active, false, 'the screen was watched for that');
+    await f.engine.newConversation();
+  });
+
+  // From here on both are "there".
+  Object.assign(f.claude, { next: mock.next, wake: () => {}, rest: () => {} });
+  Object.assign(f.local, { transcribe: mock.transcribe, wake: () => {} });
+  f.store.update({
+    claude: { status: 'ready', plan: 'pro', done: 0, total: 1, error: '', until: 0, models: [], model: 'sonnet' },
+    local: { status: 'ready', hears: true, done: 1, total: 504_000_000, error: '' },
+  });
+
+  await check('what is taught in Settings or in the chat is used', async () => {
+    f.openSettings('teach');
+    const win = await until('settings', f.getSettingsWindow);
+    await until('settings page', () => js<boolean>(win, `!!document.querySelector('#then')`).catch(() => false));
+    await js(win, `(() => {
+      const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
+      for (const [id, v] of [['when', 'homework'], ['then', 'open Google Classroom']]) { const i = document.getElementById(id); set.call(i, v); i.dispatchEvent(new Event('input', { bubbles: true })); }
+    })()`);
+    await sleep(80);
+    await js(win, `document.querySelector('form.teach').requestSubmit()`);
+    await until('the lesson', () => f.settings.get().lessons.length === 1);
+    assert.deepEqual(f.settings.get().lessons, [{ when: 'homework', then: 'open Google Classroom' }]);
+    f.engine.send('Homework!');
+    await idle();
+    assert.equal(opened.at(-1), 'https://classroom.google.com/');
+    f.engine.send('When I say music, open Spotify in my browser');
+    await idle();
+    assert.equal(f.settings.get().lessons.length, 2);
+    await save(f.panel.win, 'panel-taught');
+    await f.engine.newConversation();
+  });
+
+  await check('windows can only make the calls meant for them', async () => {
+    const attempt = (win: BrowserWindow, channel: string, args = '[]'): Promise<string> => js(win, `window.bridge.call(${JSON.stringify(channel)}, ...${args}).then(() => 'allowed', e => e.message)`);
+    assert.match(await attempt(f.panel.win, 'local:remove'), /Not allowed/);
+    assert.match(await attempt(f.panel.win, 'constructor'), /Not allowed/);
+    assert.match(await attempt(f.getSettingsWindow()!, 'agent:approve', '["1",true]'), /Not allowed/);
+    assert.equal(await js(f.panel.win, `typeof require + typeof process`), 'undefinedundefined');
+  });
+
+  await check('closing the panel (Alt+F4) only puts it away', async () => {
+    f.panel.win.close();
+    await until('it to be gone', () => !f.panel.win.isVisible());
+    f.panel.show(false);
+    await until('it to be back', () => f.panel.win.isVisible());
+    await sleep(300);
+  });
+
+  const win = f.getSettingsWindow();
+  if (win) {
+    for (const id of ['model', 'teach', 'voice', 'control', 'privacy']) {
+      await js(win, `document.getElementById('${id}').scrollIntoView({ block: 'start', behavior: 'instant' })`);
+      await sleep(200);
+      await save(win, `settings-${id}`);
+    }
+    await js(win, `document.querySelector('nav button').click()`);
+    win.close();
+  }
+
+  // ---- With the bench on screen -------------------------------------------------------------
+  const ready = await bench.open();
+  await sleep(300);
+  const dotDip = f.desktop.rectFromNative({ x: ready.dotX, y: ready.dotY, width: 1, height: 1 });
+  f.settings.set({ ink: '#ff4f00', control: { cursorSpeed: 'natural' } }); // a colour that is nowhere else on the screen
+
+  let reactions: number[] = [];
+  await check('sees and clicks something that has no name, by looking only', async () => {
+    let width = 0;
+    await task('Click the magenta square',
+      (s) => {
+        width = nativeImage.createFromDataURL(s.image).getSize().width;
+        assert.match(s.told, /Glyphs test bench/);
+        return clickDot(s);
+      },
+      () => ({ text: 'Clicked the square.' }));
+    await idle();
+    assert.equal(lastText(), 'Clicked the square.');
+    const hit = bench.last('dot');
+    assert.ok(hit, 'the square was not clicked');
+    const off = Math.hypot(hit.data.x - 20, hit.data.y - 20);
+    assert.ok(off <= 3, `clicked ${off.toFixed(1)} px from the centre`);
+    return `picture ${width} px wide, landed ${off.toFixed(1)} px from centre`;
+  });
+
+  await check('its own windows are invisible to the model', async () => {
+    // The dark cursor label and the orange corner marks must not be in the picture, though both were on screen.
+    const img = nativeImage.createFromDataURL(mock.chats.at(-1)!.image);
+    const { width, height } = img.getSize();
+    const px = img.toBitmap();
+    let orange = 0;
+    for (let i = 0; i < width * height * 4; i += 4) if (px[i + 2]! > 230 && px[i + 1]! > 50 && px[i + 1]! < 110 && px[i]! < 50) orange++;
+    writeFileSync(join(shots, 'what-the-model-sees.jpg'), img.toJPEG(85));
+    assert.ok(orange < 12, `${orange} orange pixels found`);
+    assert.doesNotMatch(mock.chats.at(-1)!.told, /Glyphs E2E/);
+  });
+
+  const message = 'Hello from Glyphs! ñ é 漢字 🎉 "quotes" & <tags>';
+  await check('fills a form using control names, in one batch', async () => {
+    const before = mock.chats.length;
+    await task('Write to Dana',
+      () => ({ text: 'Fill in the form.', calls: [
+        ['click', { element: find('textbox', 'To'), why: 'Address it' }], ['type_text', { text: 'dana@example.com', why: 'Type the address' }],
+        ['click', { element: find('textbox', 'Message body'), why: 'Go to the message' }], ['type_text', { text: message, why: 'Write the message' }],
+      ] }),
+      () => ({ text: 'The message is ready.' }));
+    await idle();
+    assert.equal(lastText(), 'The message is ready.');
+    assert.equal(bench.last('to')?.data, 'dana@example.com');
+    assert.equal(bench.last('body')?.data, message);
+    assert.equal(mock.chats.length - before, 2);
+  });
+
+  await check('sending stops for approval; nothing can be clicked meanwhile; Allow sends once', async () => {
+    await task('Send it', () => ({ calls: [['click', { element: find('button', 'Send message'), why: 'Send the message' }]] }), () => ({ text: 'Sent.' }));
+    await until('approval', () => phase() === 'approval');
+    await sleep(350);
+    await save(f.panel.win, 'panel-approval');
+    const forced = await f.input.perform({ kind: 'click', at: dotDip, button: 'left', count: 1, modifiers: [] }, 'forced', new AbortController().signal);
+    assert.equal(forced.ok, false, 'input was not locked');
+    assert.equal(bench.count('button', 'Send message'), 0);
+    assert.ok(await clickInPanel('Allow'));
+    await idle();
+    assert.equal(bench.count('button', 'Send message'), 1);
+  });
+
+  await check('Don’t allow means it never happens', async () => {
+    await task('Delete it', () => ({ calls: [['click', { element: find('button', 'Delete') }]] }), (s) => {
+      assert.match(s.told, /declined/);
+      return { text: 'I left it alone.' };
+    });
+    await until('approval', () => phase() === 'approval');
+    assert.ok(await clickInPanel('Don’t allow'));
+    await idle();
+    assert.equal(bench.count('button', 'Delete'), 0);
+    assert.equal(lastText(), 'I left it alone.');
+  });
+
+  await check('refuses to type into a password field', async () => {
+    await task('Enter my PIN',
+      () => ({ calls: [['click', { element: find('textbox', 'PIN') }], ['type_text', { text: '1234' }]] }),
+      (s) => ({ text: /password field/.test(s.told) ? 'Please type the PIN yourself.' : 'WRONG' }));
+    await idle();
+    assert.equal(bench.last('pin'), undefined);
+    assert.equal(lastText(), 'Please type the PIN yourself.');
+  });
+
+  await check('scrolls and uses shortcuts', async () => {
+    await task('Look through the list',
+      (s) => {
+        // The list is 200 native pixels below the square.
+        const at = findDot(s.image), { view } = (f.engine as unknown as { observation: { view: { width: number } } }).observation;
+        const scale = at.width / (view.width * screen.getPrimaryDisplay().scaleFactor);
+        return { text: 'Scroll down.', calls: [['scroll', { x: ((at.x - 300 * scale) / at.width) * 1000, y: ((at.y + 200 * scale) / at.height) * 1000, direction: 'down', amount: 6 }]] };
+      },
+      () => ({ calls: [['click', { element: find('textbox', 'To') }], ['press_keys', { keys: ['ctrl+a', 'delete'] }]] }),
+      () => ({ text: 'Done.' }));
+    await idle();
+    assert.ok((bench.last('scrolled')?.data ?? 0) > 5, 'the list did not scroll');
+    assert.equal(bench.last('to')?.data, '');
+  });
+
+  await check('a nudge of the mouse makes it wait, then it carries on', async () => {
+    const before = bench.count('dot');
+    await task('Click the square again',
+      clickDot,
+      (s) => { assert.match(s.told, /moved the mouse|moving the mouse/); return clickDot(s); },
+      () => ({ text: 'Got it.' }));
+    await until('it to act', () => phase() === 'acting');
+    user.nudge();
+    await until('it to give way', () => phase() === 'yielding' || mock.steps.length <= 1);
+    await idle();
+    assert.equal(lastText(), 'Got it.');
+    assert.equal(bench.count('dot'), before + 1);
+  });
+
+  await check('a key press takes control at once, mid-word; Hand back resumes', async () => {
+    const start = bench.count('body');
+    f.settings.set({ control: { typingDelayMs: 20 } });
+    await task('Write a long text',
+      () => ({ calls: [['click', { element: find('textbox', 'Message body') }], ['press_keys', { keys: ['ctrl+end'] }], ['type_text', { text: 'abcdefghij'.repeat(40) }]] }),
+      (s) => { assert.match(s.told, /handed control back/); return { text: 'You stopped me part way.' }; });
+    await until('typing', () => bench.count('body') > start + 25);
+    const t = Date.now();
+    user.harmlessKey();
+    await until('user control', () => phase() === 'user');
+    const reacted = Date.now() - t;
+    reactions.push(reacted);
+    const at = bench.count('body');
+    await sleep(350);
+    assert.ok(bench.count('body') - at <= 2, `${bench.count('body') - at} more characters arrived`);
+    await save(f.panel.win, 'panel-you-have-control');
+    assert.ok(await clickInPanel('Hand back'));
+    await idle();
+    f.settings.set({ control: { typingDelayMs: 6 } });
+    return `locked and shown within ${reacted} ms`;
+  });
+
+  await check('Esc twice stops everything', async () => {
+    await task('Type forever', () => ({ calls: [['click', { element: find('textbox', 'Message body') }], ['type_text', { text: 'xyz '.repeat(400) }]] }));
+    const start = bench.count('body');
+    await until('typing', () => bench.count('body') > start + 20);
+    const t = Date.now();
+    user.escape();
+    await sleep(60);
+    user.escape();
+    await idle();
+    const took = Date.now() - t - 60;
+    reactions.push(took);
+    const at = bench.count('body');
+    await sleep(300);
+    assert.equal(bench.count('body'), at);
+    assert.equal(lastText(), 'Stopped');
+    return `idle ${took} ms after the second press`;
+  });
+
+  await check('a new instruction cuts off a slow reply', async () => {
+    const aborted = mock.aborted;
+    await task('Press Save draft', () => ({ text: 'Think about that for a while.', stall: true }),
+      (s) => { assert.match(s.told, /the square instead/); return clickDot(s); }, () => ({ text: 'Square it is.' }));
+    await until('the next move to show', () => /for a while/.test(f.store.get().status));
+    const before = bench.count('dot');
+    f.engine.send('No, click the square instead');
+    await idle();
+    assert.equal(lastText(), 'Square it is.');
+    assert.equal(bench.count('dot'), before + 1);
+    assert.equal(bench.count('button', 'Save draft'), 0);
+    assert.ok(mock.aborted > aborted, 'the old request was left running');
+  });
+
+  await check('survives a crash of Claude', async () => {
+    await task('Say hi', () => ({ broken: true }), () => ({ text: 'Hi, still here.' }));
+    await idle();
+    assert.equal(lastText(), 'Hi, still here.');
+  });
+
+  await check('clicks through its own panel when it is in the way', async () => {
+    const home = f.panel.win.getPosition();
+    const r = f.panel.rects[0]!;
+    f.panel.move(dotDip.x - (r.x + r.width / 2), dotDip.y - (r.y + r.height / 2));
+    await sleep(150);
+    const now = f.panel.rects[0]!;
+    assert.ok(dotDip.x > now.x && dotDip.x < now.x + now.width && dotDip.y > now.y && dotDip.y < now.y + now.height, 'the panel is not covering the square');
+    const before = bench.count('dot');
+    await task('Click the square under you', clickDot, () => ({ text: 'Done.' }));
+    await idle();
+    f.panel.win.setPosition(home[0]!, home[1]!);
+    assert.equal(bench.count('dot'), before + 1);
+  });
+
+  await check('blacks out private apps before the picture is sent', async () => {
+    f.settings.set({ privacy: { hiddenApps: ['Glyphs test bench'] } });
+    let seen: Seen | null = null;
+    await task('What is on screen?', (s) => { seen = s; return { text: 'It is hidden.' }; });
+    await idle();
+    f.settings.set({ privacy: { hiddenApps: [] } });
+    const img = nativeImage.createFromDataURL(seen!.image);
+    const px = img.toBitmap();
+    let lit = 0;
+    for (let i = 0; i < px.length; i += 4) if (px[i]! + px[i + 1]! + px[i + 2]! > 30) lit++;
+    assert.equal(lit, 0, `${lit} pixels were not black`);
+    assert.doesNotMatch(seen!.told, /Send message|Names of the controls/);
+  });
+
+  // ---- Voice --------------------------------------------------------------------------------------
+  if (wav) await check('hears speech, shows captions, and acts on it', async () => {
+    mock.clips = [];
+    mock.transcripts = ['Click the magenta square.'];
+    mock.steps = [clickDot, () => ({ text: 'Clicked it for you.' })];
+    const before = bench.count('dot');
+    let caption = '';
+    const watch = setInterval(() => { caption ||= f.store.get().voice.caption; }, 10);
+    f.voice.toggle();
+    await until('the microphone', () => f.store.get().voice.status === 'listening', 9000);
+    await sleep(4000);
+    await save(f.panel.win, 'panel-listening');
+    f.voice.toggle();
+    await until('the click', () => bench.count('dot') > before, 14_000);
+    await idle();
+    clearInterval(watch);
+    f.voice.stop();
+    assert.ok(f.store.get().messages.some((m) => m.role === 'user' && m.text === 'Click the magenta square.'));
+    const clip = mock.clips.at(-1)!;
+    assert.ok(clip.seconds > 0.6 && clip.seconds < 12 && clip.peak > 1500, JSON.stringify(clip));
+    assert.ok(caption, 'no live caption appeared');
+    return `${mock.clips.length} clips, final ${clip.seconds.toFixed(1)} s`;
+  });
+
+  // ---- Pictures for design review ---------------------------------------------------------------------
+  await check('draws on the screen to teach', async () => {
+    f.settings.set({ privacy: { visibleInRecordings: true } });
+    await task('Show me how to send this',
+      () => ({ text: 'Show where to send it.', calls: [
+        ['set_plan', { steps: [{ title: 'Add who it goes to', status: 'done' }, { title: 'Write the message', status: 'doing' }, { title: 'Press Send message', status: 'todo' }] }],
+        ['draw', { shapes: [
+          { kind: 'box', element: find('textbox', 'To'), label: 'Who it goes to' },
+          { kind: 'circle', element: find('button', 'Send message'), label: 'Press this when you are ready' },
+        ] }],
+        ['move', { element: find('button', 'Save draft'), why: 'Point at Save draft' }],
+        ['wait', { seconds: 2 }],
+      ] }), () => ({ text: 'Want me to send it for you?' }));
+    await until('the drawing', () => phase() === 'acting' && /Wait|Point/.test(f.store.get().status));
+    await sleep(1300);
+    const worker = await f.worker<CaptureCalls>('capture');
+    const { jpeg } = await worker.grab({ region: { x: 0, y: 0, width: 1, height: 1 }, frame: screen.getPrimaryDisplay().size, quality: 0.92, hide: [] });
+    writeFileSync(join(shots, 'desktop-teaching.jpg'), jpeg);
+    await save(f.panel.win, 'panel-working');
+    await idle();
+    await sleep(300);
+    await save(f.panel.win, 'panel-finished');
+  });
+
+  await check('light appearance', async () => {
+    f.settings.set({ theme: 'light' });
+    f.engine.newConversation();
+    f.openSettings('app');
+    const win = await until('settings', f.getSettingsWindow);
+    await until('settings page', () => js<boolean>(win, `!!document.querySelector('#app')`).catch(() => false));
+    await sleep(900);
+    assert.equal(await js(win, `document.querySelector('nav [aria-current]').textContent`), 'App');
+    await save(win, 'light-settings');
+    await save(f.panel.win, 'light-panel-empty');
+    win.close();
+    await task('Send it', () => ({ text: 'Send the message.', calls: [['click', { element: find('button', 'Send message') }]] }));
+    await until('approval', () => phase() === 'approval');
+    await sleep(400);
+    await save(f.panel.win, 'light-panel-approval');
+    f.engine.stop();
+    await idle();
+    assert.equal(bench.count('button', 'Send message'), only ? 0 : 1);
+  });
+
+  // ---- Report ----------------------------------------------------------------------------------------------
+  bench.close();
+  const failed = results.filter((r) => !r.ok);
+  const latency = `reactions ${reactions.join(', ')} ms`;
+  console.log(`\n${results.length - failed.length} of ${results.length} passed; ${latency}`);
+  writeFileSync(join(shots, 'results.json'), JSON.stringify({ at: new Date().toISOString(), results }, null, 2));
+  app.exit(failed.length ? 1 : 0);
+}
+
+app.on('window-all-closed', () => {});
+const deadline = setTimeout(() => { console.log('FAIL  the run took too long'); app.exit(2); }, 100_000);
+deadline.unref();
+app.whenReady().then(main).catch((err: Error) => { console.error(err); app.exit(1); });
+app.on('quit', () => {
+  const dir = app.getPath('userData');
+  if (/glyphs-e2e-/.test(dir) && readdirSync(dir).length) try { rmSync(dir, { recursive: true, force: true }); } catch { /* still in use; it is in the temp folder */ }
+});

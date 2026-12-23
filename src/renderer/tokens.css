@@ -1,0 +1,77 @@
+/*
+ * Clear glass, black and white controls, and one living colour. --ink is the
+ * user's choice in Settings and only ever means "the agent": its cursor, its
+ * drawings, its glow, an open microphone.
+ */
+:root {
+  color-scheme: light dark;
+  --ink: #8b3dff;
+  --on-ink: #ffffff;
+
+  /* Text stays readable with pure white or pure black behind the glass. */
+  --tint: light-dark(rgb(248 250 252 / 0.72), rgb(14 18 24 / 0.72));
+  --opaque: light-dark(#f4f6f9, #151a21);
+  --text: light-dark(#10161d, #f5f8fb);
+  --muted: light-dark(#36424e, #d5dce3);
+  --fill: light-dark(rgb(16 24 34 / 0.07), rgb(255 255 255 / 0.09));
+  --fill-strong: light-dark(rgb(16 24 34 / 0.12), rgb(255 255 255 / 0.16));
+  --line: light-dark(rgb(16 24 34 / 0.1), rgb(255 255 255 / 0.1));
+  --solid: light-dark(#10161d, #ffffff);
+  --on-solid: light-dark(#ffffff, #10161d);
+  --good: light-dark(#0a7350, #5fd9aa);
+  --on-good: light-dark(#ffffff, #06281b);
+  --bad: light-dark(#a51d16, #ffa396);
+
+  /* Light catches the top edge of the glass and, faintly, the opposite corner. */
+  --sheen: linear-gradient(light-dark(rgb(255 255 255 / 0.5), rgb(255 255 255 / 0.07)), transparent 72px);
+  --rim: linear-gradient(160deg,
+    light-dark(rgb(255 255 255 / 0.95), rgb(255 255 255 / 0.5)),
+    light-dark(rgb(255 255 255 / 0.4), rgb(255 255 255 / 0.12)) 34%,
+    light-dark(rgb(16 24 34 / 0.12), rgb(255 255 255 / 0.08)) 70%,
+    light-dark(rgb(255 255 255 / 0.7), rgb(255 255 255 / 0.28)));
+
+  --font: 'Instrument Sans Variable', 'Segoe UI', system-ui, sans-serif;
+  --out: cubic-bezier(0.22, 1, 0.36, 1);
+  --away: cubic-bezier(0.5, 0, 0.9, 0.5);
+  --settle: cubic-bezier(0.3, 1.36, 0.5, 1);
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+
+html, body { margin: 0; height: 100%; }
+
+body {
+  font: 14px/1.45 var(--font);
+  color: var(--text);
+  -webkit-font-smoothing: antialiased;
+  user-select: none;
+  cursor: default;
+}
+
+button, input, select, textarea { font: inherit; color: inherit; }
+button { border: 0; background: none; padding: 0; }
+svg { display: block; }
+
+:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
+
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+/* A hairline that is brighter where light would catch it. */
+.rim::after {
+  content: ''; position: absolute; inset: 0; border-radius: inherit; padding: 1px; pointer-events: none;
+  background: var(--rim);
+  mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+}
+
+.primary, .quiet { height: 36px; padding: 0 17px; border-radius: 18px; font-weight: 600; white-space: nowrap; transition: background 0.15s, opacity 0.15s, transform 0.12s; }
+.primary { background: var(--solid); color: var(--on-solid); }
+.primary:hover:not(:disabled) { opacity: 0.88; }
+.quiet { background: var(--fill); }
+.quiet:hover:not(:disabled) { background: var(--fill-strong); }
+.primary:active, .quiet:active { transform: scale(0.97); }
+button:disabled { opacity: 0.55; }
+
+.link { color: var(--text); text-decoration: underline; text-decoration-color: var(--muted); text-underline-offset: 3px; }
+
+::-webkit-scrollbar { width: 10px; }
+::-webkit-scrollbar-thumb { background: var(--fill-strong); border: 3px solid transparent; background-clip: padding-box; border-radius: 8px; }

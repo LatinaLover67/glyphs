@@ -1,0 +1,211 @@
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { z } from 'zod';
+import type { UpdateState } from '../../shared/state.ts';
+import { download, DownloadError } from '../local/download.ts';
+
+/** What scripts/release.mjs writes beside the installer. */
+const latest = z.object({
+  version: z.string().regex(/^\d{1,5}\.\d{1,5}\.\d{1,5}$/),
+  size: z.number().int().min(1).max(2e9),
+  sha256: z.string().regex(/^[0-9a-f]{64}$/),
+});
+type Latest = z.infer<typeof latest>;
+
+export interface UpdaterOptions {
+  /** "owner/repository" on GitHub. Empty: this copy does not update itself. */
+  repo: string;
+  /** The version that is running. */
+  version: string;
+  dir: string;
+  fetch: typeof fetch;
+  onState: (s: UpdateState) => void;
+  /** The user wants it to happen by itself. */
+  auto: () => boolean;
+  /** Nothing would be interrupted. */
+  free: () => boolean;
+  /** Nobody would even notice. */
+  calm: () => boolean;
+  /** Runs the installer, which closes this app. Only when that fails, it comes back, with what went wrong. */
+  run: (installer: string, o: { shown: boolean; log: string }) => Promise<void>;
+  /** How often it looks for a new version, and whether it is a good moment. */
+  every?: number;
+  watch?: number;
+  first?: number;
+}
+
+const HOUR = 3_600_000;
+const FAILED = 'The update did not work. Press Update now to try again.';
+
+export function newer(a: string, b: string): boolean {
+  const [x, y] = [a, b].map((v) => v.split('.').map(Number)) as [number[], number[]];
+  for (let i = 0; i < 3; i++) if ((x[i] ?? 0) !== (y[i] ?? 0)) return (x[i] ?? 0) > (y[i] ?? 0);
+  return false;
+}
+
+/**
+ * Keeps Glyphs up to date. It looks for a new version on GitHub, fetches the
+ * installer, checks its fingerprint, and runs it without a window while Glyphs is
+ * not in use. When that fails once, it leaves that version to the user, who has a
+ * button for it in Settings.
+ */
+export class Updater {
+  private readonly o: UpdaterOptions;
+  private state_: UpdateState;
+  private next: Latest | null = null;
+  /** Did not work by itself. It is not tried again unless the user asks. */
+  private failed = '';
+  /** The user pressed the button. */
+  private asked = false;
+  private busy = false;
+  private stopped = new AbortController();
+  private timers: NodeJS.Timeout[] = [];
+
+  constructor(options: UpdaterOptions) {
+    this.o = options;
+    const on = /^[\w.-]+\/[\w.-]+$/.test(options.repo);
+    this.state_ = { status: on ? 'idle' : 'off', version: options.version, next: '', done: 0, total: 0, error: '', checked: 0 };
+    if (on) this.lookBack();
+  }
+
+  get state(): UpdateState { return this.state_; }
+
+  start(): void {
+    if (this.state_.status === 'off') return;
+    const { first = 15_000, every = 4 * HOUR, watch = 10_000 } = this.o;
+    this.timers = [setTimeout(() => void this.check(), first), setInterval(() => void this.check(), every), setInterval(() => void this.settle(), watch)];
+    for (const t of this.timers) t.unref();
+  }
+
+  stop(): void {
+    for (const t of this.timers) clearTimeout(t);
+    this.stopped.abort();
+  }
+
+  /** `asked` when the user pressed the button. Otherwise it says nothing when it cannot look. */
+  async check(asked = false): Promise<void> {
+    if (this.busy || this.state_.status === 'off') return;
+    this.busy = true;
+    const before = this.state_;
+    if (asked) this.show({ status: 'checking', error: '' });
+    try {
+      const found = await this.ask();
+      if (!newer(found.version, this.o.version)) {
+        this.next = null;
+        this.tidy();
+        this.show({ status: 'idle', next: '', error: '', checked: Date.now() });
+      } else if (before.status === 'ready' && before.next === found.version) this.show({ ...before, checked: Date.now() });
+      else {
+        this.next = found;
+        this.show({ status: 'found', next: found.version, done: 0, total: found.size, error: this.failed === found.version ? before.error || FAILED : '', checked: Date.now() });
+        if (this.willful()) await this.get();
+      }
+    } catch (err) {
+      if (!this.stopped.signal.aborted) this.show({ ...before, error: asked ? (err instanceof DownloadError ? err.message : 'GitHub cannot be reached. Check your connection.') : before.error });
+    } finally {
+      this.busy = false;
+    }
+  }
+
+  /** The user's button: fetches it if need be, and installs it as soon as no task is running. */
+  async install(): Promise<void> {
+    if (!this.next || this.state_.status === 'installing') return;
+    this.asked = true;
+    this.show({ error: '' });
+    if (!this.busy && this.state_.status === 'found') {
+      this.busy = true;
+      try { await this.get(); } finally { this.busy = false; }
+    }
+    await this.settle();
+  }
+
+  /** The switch in Settings was used. */
+  async changed(): Promise<void> {
+    if (this.busy || this.state_.status !== 'found' || !this.willful()) return;
+    this.busy = true;
+    try { await this.get(); } finally { this.busy = false; }
+  }
+
+  private willful(): boolean { return this.asked || (this.o.auto() && this.failed !== this.next?.version); }
+  private file(v: string): string { return join(this.o.dir, `Glyphs-Setup-${v}.exe`); }
+  private get note(): string { return join(this.o.dir, 'pending.json'); }
+  private get log(): string { return join(this.o.dir, 'error.txt'); }
+
+  private async ask(): Promise<Latest> {
+    const res = await this.o.fetch(`${this.base}/latest.json`, { cache: 'no-store', signal: AbortSignal.any([this.stopped.signal, AbortSignal.timeout(20_000)]) });
+    if (res.status === 404) throw new DownloadError('No version has been published yet.');
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const read = latest.safeParse(await res.json().catch(() => null));
+    if (!read.success) throw new DownloadError('What was published there is not a version of Glyphs.');
+    return read.data;
+  }
+  private get base(): string { return `https://github.com/${this.o.repo}/releases/latest/download`; }
+
+  private async get(): Promise<void> {
+    const { version, size, sha256 } = this.next!;
+    const to = this.file(version);
+    let shown = 0;
+    this.show({ status: 'loading', done: 0, total: size, error: '' });
+    try {
+      mkdirSync(this.o.dir, { recursive: true });
+      this.tidy(to);
+      await download({ name: 'The update', url: `${this.base}/Glyphs-Setup.exe`, size, sha256 }, to, {
+        fetch: this.o.fetch, signal: this.stopped.signal,
+        onBytes: (done) => { if (Date.now() - shown > 250) { shown = Date.now(); this.show({ done }); } },
+      });
+      this.show({ status: 'ready', done: size });
+    } catch (err) {
+      this.asked = false;
+      if (!this.stopped.signal.aborted) this.show({ status: 'found', error: err instanceof DownloadError ? err.message : 'The update could not be downloaded.' });
+    }
+  }
+
+  /** Installs what is ready, if this is a good moment. */
+  private async settle(): Promise<void> {
+    const { status, next } = this.state_;
+    if (status !== 'ready' || !(this.asked ? this.o.free() : this.willful() && this.o.calm())) return;
+    const shown = this.asked;
+    this.show({ status: 'installing', error: '' });
+    let problem = FAILED;
+    try {
+      rmSync(this.log, { force: true });
+      // Read at the next start, to know whether it worked.
+      writeFileSync(this.note, JSON.stringify({ version: next }));
+      await this.o.run(this.file(next), { shown, log: this.log });
+    } catch { /* said below */ }
+    if (this.stopped.signal.aborted) return;
+    // Still here, so it did not work.
+    problem = this.reason() || problem;
+    this.asked = false;
+    this.failed = next;
+    this.show({ status: 'ready', error: problem });
+  }
+
+  private reason(): string {
+    try { return readFileSync(this.log, 'utf8').split(/\r?\n/)[0]!.replace(/^\uFEFF/, '').slice(0, 200); } catch { return ''; }
+  }
+
+  /** What became of the last update. */
+  private lookBack(): void {
+    let version = '';
+    try { version = latest.shape.version.parse(JSON.parse(readFileSync(this.note, 'utf8')).version); } catch { return; }
+    if (newer(version, this.o.version)) {
+      this.failed = version;
+      this.state_ = { ...this.state_, error: this.reason() || FAILED };
+    } else this.tidy();
+  }
+
+  /** Installers that are done with. */
+  private tidy(except = ''): void {
+    if (!existsSync(this.o.dir)) return;
+    for (const f of readdirSync(this.o.dir)) {
+      const path = join(this.o.dir, f);
+      if (/^(Glyphs-Setup-[\d.]+\.exe(\.part)?|pending\.json|error\.txt)$/.test(f) && !(except && path.startsWith(except))) try { rmSync(path); } catch { /* next time */ }
+    }
+  }
+
+  private show(change: Partial<UpdateState>): void {
+    this.state_ = { ...this.state_, ...change };
+    this.o.onState(this.state_);
+  }
+}

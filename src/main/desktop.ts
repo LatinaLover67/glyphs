@@ -1,0 +1,45 @@
+import { screen, type Display } from 'electron';
+import type { Point } from '../services/input/driver.ts';
+import type { Rect } from '../services/input/protocol.ts';
+
+/**
+ * The one place that converts between display-independent coordinates (used by
+ * Electron, the overlay and the agent) and native ones (used by the OS input
+ * and accessibility APIs). They differ on Windows whenever scaling is not 100%.
+ */
+export class Desktop {
+  private readonly win = process.platform === 'win32';
+
+  toNative(p: Point): Point {
+    if (!this.win) return p;
+    return screen.dipToScreenPoint({ x: Math.round(p.x), y: Math.round(p.y) });
+  }
+
+  rectToNative(r: Rect): Rect {
+    if (!this.win) return r;
+    return screen.dipToScreenRect(null, { x: Math.round(r.x), y: Math.round(r.y), width: Math.round(r.width), height: Math.round(r.height) });
+  }
+
+  rectFromNative(r: Rect): Rect {
+    if (!this.win) return r;
+    return screen.screenToDipRect(null, { x: Math.round(r.x), y: Math.round(r.y), width: Math.round(r.width), height: Math.round(r.height) });
+  }
+
+  cursor(): Point {
+    return screen.getCursorScreenPoint();
+  }
+
+  displays(): Display[] {
+    const primary = screen.getPrimaryDisplay().id;
+    return screen.getAllDisplays().sort((a, b) => Number(b.id === primary) - Number(a.id === primary) || a.bounds.x - b.bounds.x);
+  }
+
+  label(d: Display): string {
+    const size = `${Math.round(d.size.width * d.scaleFactor)} × ${Math.round(d.size.height * d.scaleFactor)}`;
+    return d.label ? `${d.label}, ${size}` : size;
+  }
+
+  displayAt(p: Point): Display {
+    return screen.getDisplayNearestPoint({ x: Math.round(p.x), y: Math.round(p.y) });
+  }
+}

@@ -1,0 +1,4 @@
+/* Without JavaScript: the introduction and the text, no portal. */
+.portal { height: auto; }
+.scene, .edge, .keywell, .heard, .colour, #open { display: none; }
+.stage { position: relative; }

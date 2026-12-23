@@ -1,0 +1,60 @@
+# Dependencies
+
+Everything Glyphs takes from outside. Versions are pinned in `package.json`.
+
+## Shipped in the app
+
+| Package | Version | Licence | Why |
+|---|---|---|---|
+| Electron | 45.8.2 | MIT | Windows, screen capture, tray. Includes Chromium and Node |
+| koffi | 3.5.1 | MIT | Calls the system's own mouse, keyboard, window and accessibility functions from TypeScript, so there is no C++ to compile |
+| React, React DOM | 19.3.1 | MIT | Panel and settings |
+| zod | 4.6.7 | MIT | Checks settings and everything a model sends before it is used |
+| Instrument Sans | 5.3.1 | OFL-1.1 | The typeface, bundled so nothing loads from the web |
+
+The packaged app lists these licences in `resources\THIRD-PARTY-LICENSES.txt`. Electron's and Chromium's own licences sit next to `Glyphs.exe`.
+
+## Downloaded when you press Connect
+
+| File | Size | Licence | From |
+|---|---|---|---|
+| Claude Code 2.1.356 | 169 MB, 328 MB unpacked | Anthropic's own terms, not open source | registry.npmjs.org, published by Anthropic |
+
+It is pinned to one version and its SHA-512 fingerprint in `src/services/claude/spec.ts`, used unchanged, and does not update itself. On Windows it is kept in `%LOCALAPPDATA%\Glyphs\claude`. It is not part of the packaged app.
+
+## Downloaded when you press Download voice
+
+Each file is pinned to one version and one SHA-256 fingerprint in `src/services/local/spec.ts`. On Windows they are kept in `%LOCALAPPDATA%\Glyphs\models`.
+
+| File | Size | Licence | From |
+|---|---|---|---|
+| Cohere Transcribe 2.0 Nano, 8-bit (`cohere-transcribe-2.0-nano-Q8_0.gguf`) | 0.09 GB | Apache-2.0 | Cohere, converted by ggml-org, huggingface.co |
+| Its sound reader (`mmproj-cohere-transcribe-2.0-nano-Q8_0.gguf`) | 0.38 GB | Apache-2.0 | Same |
+| llama.cpp b13590, Vulkan build | 31 MB | MIT | github.com/ggml-org/llama.cpp |
+
+## Used only to build
+
+| Package | Version | Licence | Why |
+|---|---|---|---|
+| esbuild | 0.28.2 | MIT | Bundles the code |
+| TypeScript | 7.1.2 | Apache-2.0 | Type checking |
+| @electron/packager | 20.3.1 | BSD-2-Clause | Makes the standalone app |
+| @electron/fuses | 2.1.3 | MIT | Switches off Electron features the finished app must not expose |
+| Type packages for Node, React | see `package.json` | MIT | Type checking |
+| Node.js | 26.15.1 | MIT | Runs the build. Portable copy from nodejs.org in `.tools\node`, checked against the published SHA-256. Not needed to run the app |
+
+## Services
+
+| Service | Needed for | Credential |
+|---|---|---|
+| Claude plan (Pro or higher) | Thinking. Without it, Glyphs only opens things and learns phrases | You sign in on Anthropic's page. No key. Counts towards the plan's limit |
+| Apple Developer account | Signing for macOS. Without it, macOS asks for permissions again after each build | Paid, optional |
+| Code-signing certificate | Avoiding the SmartScreen warning on Windows | Paid, optional |
+
+Writing down speech needs no service. There is no server of our own, no analytics, and no crash reporting. New versions come from the releases of a GitHub repository, which is asked for `latest.json` at each start and every four hours. Nothing about you or your computer is sent with it, but GitHub sees your IP address, as with any page.
+
+## System functions
+
+**Windows:** SendInput, low-level mouse and keyboard hooks, UI Automation, window listing, Windows.UI.Composition for the glass (Windows 11).
+
+**macOS:** CGEvent, event taps, AXUIElement, CGWindowList. Needs the Screen Recording, Accessibility, Input Monitoring and Microphone permissions, which only you can grant.

@@ -1,0 +1,57 @@
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import type { CaptureCalls } from '../services/capture/protocol.ts';
+import { FRAME } from '../services/claude/talk.ts';
+import { startApp } from './app.ts';
+
+/**
+ * `Glyphs --self-check` starts every part once, prints what works and quits.
+ * It moves nothing, sends nothing and saves no picture. Used after packaging,
+ * and handy when something is off on a particular computer.
+ */
+export async function selfCheck(dist: string): Promise<boolean> {
+  const results: Record<string, string> = {};
+  let ok = true;
+  const step = async (name: string, run: () => Promise<string>): Promise<void> => {
+    try {
+      results[name] = await run();
+    } catch (err) {
+      ok = false;
+      results[name] = `FAILED: ${(err as Error).message}`;
+    }
+  };
+
+  const f = await startApp({ dist, dataDir: mkdtempSync(join(tmpdir(), 'glyphs-check-')), registerShortcut: false });
+  await step('interface', async () => {
+    for (let i = 0; i < 100; i++) {
+      if (await f.panel.win.webContents.executeJavaScript(`!!document.querySelector('textarea')`).catch(() => false)) return 'ready';
+      await new Promise((r) => setTimeout(r, 50));
+    }
+    throw new Error('the panel did not appear');
+  });
+  await step('glass', async () => (f.store.get().glass ? 'real blur behind the panel' : 'not available on this system, the panel is solid instead'));
+  await step('input control', async () => {
+    const windows = await f.input.windows();
+    if (!windows.length) throw new Error('no windows were listed');
+    return `ready, ${windows.length} windows`;
+  });
+  await step('screen capture', async () => {
+    const signal = new AbortController().signal;
+    const o = await f.perception.observe({ frame: FRAME }, signal);
+    await (await f.worker<CaptureCalls>('capture')).stop();
+    return `ready, ${o.image.width}x${o.image.height}, ${o.elements.size} controls in front`;
+  });
+  await step('voice window', async () => {
+    await f.worker('voice');
+    return 'ready';
+  });
+  await step('speech', async () => {
+    const { local } = f.store.get();
+    if (local.status === 'unsupported') throw new Error('there is no version of it for this computer');
+    return `available, ${Math.round(local.total / 1e6)} MB to download`;
+  });
+  f.perception.stop();
+  console.log(JSON.stringify({ ok, ...results }, null, 2));
+  return ok;
+}

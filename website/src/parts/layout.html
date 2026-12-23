@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>{{title}}</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="description" content="{{description}}">
+<meta name="robots" content="{{robots}}">
+<link rel="canonical" href="{{canonical}}">
+<meta name="theme-color" content="#8b3dff">
+<meta name="color-scheme" content="dark">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Glyphs">
+<meta property="og:title" content="{{title}}">
+<meta property="og:description" content="{{description}}">
+<meta property="og:url" content="{{canonical}}">
+<meta property="og:image" content="{{origin}}/assets/social.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="An assistant that uses your computer with you. A cursor-shaped window opens onto mountains folded from blue paper.">
+<meta name="twitter:card" content="summary_large_image">
+{{verification}}
+<link rel="icon" href="/favicon.ico" sizes="32x32">
+<link rel="icon" href="/assets/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/assets/apple-touch-icon.png">
+<link rel="manifest" href="/site.webmanifest">
+<link rel="preload" href="/assets/instrument-sans.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/assets/style.css">
+<noscript><link rel="stylesheet" href="/assets/plain.css"></noscript>
+<script defer src="/assets/site.js"></script>
+{{analytics}}
+</head>
+<body class="{{page}}">
+<a class="skip" href="#main">Skip to content</a>
+<header class="nav rim">
+  <a class="brand" href="/"><img src="/assets/icon.svg" alt="" width="26" height="26">Glyphs</a>
+  <nav aria-label="Main">
+    <a href="/#voice">Voice</a>
+    <a href="/#control">Control</a>
+    <a href="/#privacy">Privacy</a>
+    <a href="/#questions">Questions</a>
+    <a href="{{github}}">GitHub</a>
+  </nav>
+  <a class="primary small" href="{{download}}">{{getshort}}</a>
+</header>
+{{body}}
+<footer class="foot band">
+  <p class="brand"><img src="/assets/icon.svg" alt="" width="26" height="26">Glyphs</p>
+  <nav aria-label="Footer">
+    <a href="{{github}}">Source code</a>
+    <a href="{{github}}/issues">Report a problem</a>
+    <a href="/privacy">Privacy policy</a>
+    <a href="/terms">Terms</a>
+  </nav>
+  <p class="fine">An independent open source project, inspired by OpenAI’s Skydive. Not affiliated with OpenAI or Anthropic. Claude is a trademark of Anthropic, Windows of Microsoft. © {{year}} The Glyphs contributors.</p>
+</footer>
+</body>
+</html>

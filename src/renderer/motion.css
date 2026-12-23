@@ -1,0 +1,82 @@
+/* Arriving is soft, leaving is about twice as fast. Used with motion.tsx. */
+
+.swap { position: relative; min-width: 0; }
+.swap > .out { position: absolute; pointer-events: none; }
+.as-text > .out { left: 0; top: 0; max-width: 100%; }
+.as-icon > .out { right: 0; top: 0; }
+.as-block > .out { left: 0; right: 0; bottom: 0; }
+
+.as-text > .in { animation: text-in 0.24s 0.07s var(--out) backwards; }
+.as-text > .out { animation: text-out 0.12s var(--away) forwards; }
+@keyframes text-in { from { opacity: 0; filter: blur(5px); transform: translateY(4px); } }
+@keyframes text-out { to { opacity: 0; filter: blur(5px); transform: translateY(-4px); } }
+
+.as-icon > .in { animation: icon-in 0.26s 0.05s var(--settle) backwards; }
+.as-icon > .out { animation: icon-out 0.13s var(--away) forwards; }
+@keyframes icon-in { from { opacity: 0; filter: blur(4px); transform: scale(0.7); } }
+@keyframes icon-out { to { opacity: 0; filter: blur(4px); transform: scale(0.7); } }
+
+.as-block > .in { animation: block-in 0.32s 0.04s var(--out) backwards; }
+/* Large blocks clear out at once, before their neighbours slide into the same place. */
+.as-block > .out { animation: block-out 0.11s ease-out forwards; }
+@keyframes block-in { from { opacity: 0; filter: blur(8px); transform: translateY(8px); } }
+@keyframes block-out { to { opacity: 0; filter: blur(6px); transform: translateY(4px); } }
+
+/* Digits roll: the old one leaves upwards, the new one comes from below. */
+.digits { white-space: pre; font-variant-numeric: tabular-nums; }
+.digits > span:last-child { display: inline-flex; }
+.digit { display: inline-block; }
+.digit .swap > .in, .digit.fresh .swap > div { animation: digit-in 0.24s calc(var(--n) * 28ms) var(--settle) backwards; }
+.digit .swap > .out { animation: digit-out 0.16s calc(var(--n) * 28ms) var(--away) both; }
+@keyframes digit-in { from { opacity: 0; filter: blur(3px); transform: translateY(70%); } }
+@keyframes digit-out { to { opacity: 0; filter: blur(3px); transform: translateY(-70%); } }
+
+.word { display: inline-block; animation: word 0.34s var(--out) backwards; }
+.word.long { display: inline; }
+@keyframes word { from { opacity: 0; filter: blur(5px); transform: translateY(3px); } }
+
+.ghost > span { display: inline-block; animation: dissolve 0.26s var(--away) both; }
+@keyframes dissolve { to { opacity: 0; filter: blur(6px); transform: translateY(9px); } }
+
+/* One soft-edged highlight sweeping through the letters. */
+.shimmer {
+  color: transparent;
+  background: linear-gradient(100deg, var(--muted) 38%, var(--text) 50%, var(--muted) 62%) 100% 0 / 260% 100%;
+  background-clip: text;
+  -webkit-background-clip: text;
+  animation: shimmer 1.7s linear infinite;
+}
+@keyframes shimmer { from { background-position: 100% 0; } to { background-position: 0 0; } }
+
+/* Edge glow: a sharp rim and a soft bloom, both windows onto one turning sheet of colour. */
+.glow { position: absolute; inset: 0; border-radius: inherit; pointer-events: none; opacity: 0; transition: opacity 0.45s; }
+.glow.on { opacity: 1; animation: glow-in 0.6s var(--out); }
+@keyframes glow-in { from { opacity: 0; } }
+.glow i {
+  position: absolute; inset: 0; border-radius: inherit; overflow: hidden; padding: 1.5px;
+  mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+}
+/* The blur sits outside the mask, otherwise the mask would cut its soft side off. */
+.glow > b { position: absolute; inset: 0; border-radius: inherit; filter: blur(7px); opacity: 0.9; }
+.glow > b > i { padding: 7px; }
+.glow i::before {
+  content: ''; position: absolute; left: 50%; top: 50%; width: 150%; aspect-ratio: 1;
+  background: conic-gradient(
+    transparent 0 8%, oklch(from var(--ink) l c calc(h - 48)) 20%, var(--ink) 30%, oklch(from var(--ink) calc(l + 0.08) c calc(h + 42)) 39%, transparent 52%,
+    transparent 70%, oklch(from var(--ink) l calc(c * 0.7) calc(h - 80) / 0.6) 82%, transparent 94%);
+  translate: -50% -50%;
+  animation: turn 3.8s linear infinite;
+}
+@keyframes turn { to { rotate: 1turn; } }
+
+.tick path { stroke-dasharray: 1; animation: tick 0.3s 0.12s var(--out) backwards; }
+@keyframes tick { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
+
+/* Arrives out of a heavy blur, slightly from below. */
+.seal { display: inline-grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; background: var(--good); color: var(--on-good); animation: seal 0.4s var(--settle) backwards; }
+@keyframes seal { from { opacity: 0; filter: blur(9px); transform: translateY(9px) scale(0.8); } }
+.seal .tick path { animation-delay: 0.2s; }
+
+/* Set by still.ts from the user's choice in Settings. */
+html.still *, html.still *::before, html.still *::after { animation-duration: 1ms !important; animation-delay: 0ms !important; animation-iteration-count: 1 !important; transition-duration: 1ms !important; }
+html.still .shimmer { color: var(--text); background: none; }

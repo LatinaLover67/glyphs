@@ -1,0 +1,181 @@
+<!--
+title: Glyphs: an AI assistant that uses your Windows PC with you
+description: Say or type what you want. Glyphs looks at your screen, moves its own cursor and does it while you watch. Free, open source, for Windows 11.
+-->
+<script type="application/ld+json">
+{"@context":"https://schema.org","@type":"SoftwareApplication","name":"Glyphs","url":"{{origin}}/","image":"{{origin}}/assets/icon-512.png","description":"A desktop assistant that sees your screen and works alongside you with its own cursor.","applicationCategory":"UtilitiesApplication","operatingSystem":"Windows 11","softwareRequirements":"A Claude plan","downloadUrl":"{{download}}","license":"{{github}}/blob/main/LICENSE","isAccessibleForFree":true,"offers":{"@type":"Offer","price":"0","priceCurrency":"USD"}}
+</script>
+<main id="main">
+
+<section class="portal" id="top" aria-label="Introduction">
+  <div class="stage">
+    <div class="intro">
+      <h1>An assistant that uses your computer with you</h1>
+      <p>Say or type what you want. Glyphs looks at your screen, moves its own cursor and does it while you watch. Touch the mouse and it waits.</p>
+      <div class="row">
+        <a class="primary" href="{{download}}">{{get}}</a>
+        <a class="quiet" href="#demo" id="open">Watch it work</a>
+      </div>
+      <p class="small">Free and open source. Needs Windows 11 and your own Claude plan.</p>
+    </div>
+
+    <div class="scene" id="scene">
+      <img class="wall" src="/assets/scene.svg" alt="" width="1600" height="1000" fetchpriority="high">
+      <div class="dusk"></div>
+      <div class="desk" id="desk" role="group" aria-label="Demo of Glyphs on a drawn desktop">
+        <div class="space" id="space">
+
+          <div class="window rim" data-window="dark">
+            <p class="bar-top">Settings</p>
+            <div class="looks">
+              <div class="look day"><i></i><span>Light</span></div>
+              <div class="look dim" data-at="dark"><i></i><span>Dark</span></div>
+            </div>
+            <p class="line">Mode for windows and apps</p>
+          </div>
+
+          <div class="window rim" data-window="mail" hidden>
+            <p class="bar-top">New message</p>
+            <dl class="mail">
+              <div><dt>To</dt><dd data-type="to"></dd></div>
+              <div><dt>Subject</dt><dd data-type="subject"></dd></div>
+            </dl>
+            <p class="letter" data-type="letter"></p>
+            <span class="sendit" data-at="send">Send</span>
+          </div>
+
+          <div class="window rim files" data-window="show" hidden>
+            <p class="bar-top">Files</p>
+            <ul class="side"><li>Home</li><li>Desktop</li><li data-at="downloads">Downloads</li><li>Documents</li><li>Pictures</li></ul>
+            <ul class="sheet"><li><i></i>Trip</li><li><i></i>School</li><li><i></i>Music</li><li><i></i>Photos</li><li><i></i>Work</li><li><i></i>Recipes</li></ul>
+          </div>
+
+          <svg class="ink" aria-hidden="true"><path class="halo" pathLength="1"/><path class="stroke" pathLength="1"/></svg>
+          <p class="note" id="note" hidden></p>
+        </div>
+
+        <div class="panel rim" id="panel">
+          <div class="glow" id="glow" aria-hidden="true"><b><i></i></b><i></i></div>
+          <div class="said" id="said" hidden></div>
+          <div class="ask" id="ask" hidden>
+            <h2>Send this email to Dana?</h2>
+            <p>Sending always waits for your OK.</p>
+            <div class="row"><button class="primary" id="allow">Allow</button><button class="quiet" id="deny">Don’t allow</button></div>
+          </div>
+          <div class="status" id="status" aria-live="polite" hidden></div>
+          <div class="chips" id="chips">
+            <button class="quiet" data-task="dark"><span class="wide">Turn on dark mode</span><span class="slim">Dark mode</span></button>
+            <button class="quiet" data-task="mail"><span class="wide">Email Dana the notes</span><span class="slim">Email Dana</span></button>
+            <button class="quiet" data-task="show"><span class="wide">Show me my downloads</span><span class="slim">Downloads</span></button>
+          </div>
+          <div class="bar">
+            <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 2.500a2.600 2.600 0 0 0-2.600 2.600v4.400a2.600 2.600 0 0 0 5.200 0V5.100A2.600 2.600 0 0 0 10 2.500ZM4.800 9.200a5.200 5.200 0 0 0 10.400 0M10 14.400v3.100"/></svg>
+            <span id="hint">What should I do?</span>
+            <button class="stop" id="stop" hidden><i></i>Stop</button>
+          </div>
+        </div>
+
+        <div class="pointer" id="pointer" aria-hidden="true">
+          <svg viewBox="0 0 512 512"><path d="M90.500 44.200L452.500 178.200A36 36 0 0 1 455.600 244.400L313 313L244.400 455.600A36 36 0 0 1 178.200 452.500L44.200 90.500A36 36 0 0 1 90.500 44.200Z"/></svg>
+          <span id="label"></span>
+        </div>
+      </div>
+      <p class="drawn">A drawn demo. The app does this in your real windows.</p>
+    </div>
+    <svg class="edge" id="edge" aria-hidden="true"><path/></svg>
+  </div>
+  <span id="demo" class="mark"></span>
+</section>
+
+<section class="voice band" id="voice">
+  <div class="keywell">
+    <button class="key" id="key" aria-describedby="key-help"><span>Right Ctrl</span></button>
+    <p id="key-help">Hold the key, here or on your keyboard. This page does not use your microphone.</p>
+  </div>
+  <div class="words">
+    <h2>Hold a key. Talk. Let go.</h2>
+    <p>It works in any app, with whichever key you choose. Pauses and quiet words count too, because nothing is cut off until you let go.</p>
+    <div class="heard rim" id="heard" aria-live="polite">
+      <svg class="wave" viewBox="0 0 120 28" aria-hidden="true"></svg>
+      <p id="caption">What you say appears here</p>
+    </div>
+    <p>Out of sight in the system tray? Say “Hey Glyphs, wake up” and it comes back. Your recordings never leave your computer. A small speech model there writes them down.</p>
+  </div>
+</section>
+
+<section class="control band" id="control">
+  <h2>You stay in charge</h2>
+  <dl class="moves">
+    <div><dt>Move the mouse</dt><dd>It waits until your hand is still, looks again and carries on.</dd></div>
+    <div><dt>Click or type in another window</dt><dd>It lets go at once and waits until you press Hand back.</dd></div>
+    <div><dt>Press Esc twice</dt><dd>The task ends. The Stop button does the same.</dd></div>
+    <div><dt>Say something new</dt><dd>It drops what it was doing and follows you.</dd></div>
+  </dl>
+  <div class="asks">
+    <p class="lead">It asks before it sends, buys, shares, deletes, installs or runs a command.</p>
+    <p>You press Allow with your own mouse. A spoken yes does not count. Purchases and card details always ask, and it refuses to type into password fields.</p>
+  </div>
+</section>
+
+<section class="colour" id="colour">
+  <div class="band">
+    <h2>Make it your colour</h2>
+    <p>Its cursor, its drawings and its light all follow. So does this page.</p>
+    <div class="inks" id="inks" role="radiogroup" aria-label="Accent colour"></div>
+  </div>
+</section>
+
+<section class="privacy band" id="privacy">
+  <h2>What stays, and what leaves</h2>
+  <div class="two">
+    <div>
+      <h3>Stays on your computer</h3>
+      <ul>
+        <li>Every recording of your voice</li>
+        <li>What you teach it about your words</li>
+        <li>Your history, which is off until you turn it on</li>
+        <li>Apps you mark as private, blacked out before a picture is taken</li>
+      </ul>
+    </div>
+    <div>
+      <h3>Goes to Anthropic, only during a task</h3>
+      <ul>
+        <li>What you asked for, as text</li>
+        <li>A picture of the window in use after each step</li>
+        <li>Files and pictures you handed it</li>
+      </ul>
+      <p>Claude does the thinking, through your own plan. Anything visible in that window is in the picture, so close what Anthropic should not see.</p>
+    </div>
+  </div>
+</section>
+
+<section class="start band" id="start">
+  <div>
+    <h2>Set up in three choices</h2>
+    <p>The installer does the rest, without administrator rights.</p>
+    <a class="primary" href="{{download}}">{{get}}</a>
+    <p class="small">{{getnote}}</p>
+  </div>
+  <ol>
+    <li><h3>Your colour</h3><p>Purple is chosen already.</p></li>
+    <li><h3>Your key to talk</h3><p>Adds the speech model, a 504 MB download, once. You can skip it and type.</p></li>
+    <li><h3>Your Claude</h3><p>Adds Claude Code, 169 MB, once. You sign in on Anthropic’s own page. No key, and no cost on top of your plan.</p></li>
+  </ol>
+</section>
+
+<section class="questions band" id="questions">
+  <div>
+    <h2>Before you rely on it</h2>
+    <p>Glyphs is young. This is what to know first. Anything else? <a href="{{github}}/issues">Ask on GitHub</a>.</p>
+  </div>
+  <div>
+    <details><summary>What does it cost?</summary><p>Glyphs is free. It uses your own Claude plan and counts towards that plan’s limit, the same one you use in the Claude app. At the limit it says until when and stops thinking until then.</p></details>
+    <details><summary>How well does it work?</summary><p>It is early. On the practice desktop used for testing, most tasks took 2 to 5 seconds. In real apps it has had little testing, so start small and watch it near money, private messages or anything you cannot undo.</p></details>
+    <details><summary>Does it watch my screen all the time?</summary><p>No. It takes a still picture after each step of a task and nothing between tasks. Coloured corners mark the screen while it is looking. Things that appear and vanish between two pictures are missed.</p></details>
+    <details><summary>Does it work on a Mac?</summary><p>Not yet. The macOS code is written but has never been run. Help is welcome on <a href="{{github}}">GitHub</a>.</p></details>
+    <details><summary>Can a web page trick it?</summary><p>Text on a page can try to give it orders. It is told to ignore that, and anything with consequences still needs your OK, but no model resists every trick.</p></details>
+    <details><summary>How do I remove it?</summary><p>Open the installer again and choose Uninstall, or use the list of installed apps in Windows. Repair is in the same place.</p></details>
+  </div>
+</section>
+
+</main>

@@ -1,0 +1,44 @@
+/** A file from somewhere else. It is only ever used when it is exactly this one. */
+export interface RemoteFile {
+  name: string;
+  url: string;
+  size: number;
+  /** In hex, or the way npm gives it: "sha512-" and base64. */
+  sha256: string;
+}
+
+export interface ModelFiles {
+  speech: RemoteFile;
+  ears: RemoteFile;
+  runner: RemoteFile | undefined;
+}
+
+const HUB = 'https://huggingface.co/ggml-org';
+const COHERE = `${HUB}/cohere-transcribe-2.0-nano-GGUF/resolve/b136349f147af4160b079e667e00601eda37a4a8`;
+const file = (at: string, name: string, size: number, sha256: string): RemoteFile => ({ name, url: `${at}/${name}`, size, sha256 });
+
+const BUILD = 'b13590';
+const RELEASE = `https://github.com/ggml-org/llama.cpp/releases/download/${BUILD}`;
+
+/** llama.cpp (MIT) runs the model. */
+const RUNNERS: Record<string, RemoteFile> = {
+  'win32-x64': file(RELEASE, `llama-${BUILD}-bin-win-vulkan-x64.zip`, 31_131_519, '9e1bf188ad916d7968794ff4db9ff5e980a570c6f80bdcb327534c23945c96bd'),
+  'win32-arm64': file(RELEASE, `llama-${BUILD}-bin-win-vulkan-arm64.zip`, 20_256_503, '0821915e924373c7a7dfb2dc5eb476b4ce0b5ce5106f9d73298027383cb26882'),
+  'darwin-arm64': file(RELEASE, `llama-${BUILD}-bin-macos-arm64.tar.gz`, 17_894_984, '9810bfdd8289ab0c82d3f80668d4752e41359c024182748bc872c064f3e7688c'),
+};
+
+/** Everything that is downloaded, converted by the makers of llama.cpp and pinned to one version. */
+export const filesFor = (platform: string, arch: string): ModelFiles => ({
+  // Cohere Transcribe 2.0 Nano, 450 million parameters, writes down speech in 14 languages (Apache 2.0).
+  speech: file(COHERE, 'cohere-transcribe-2.0-nano-Q8_0.gguf', 89_564_544, 'f74c2d3aad7fd4d21a35d4f073c52f773174f23f08e45714310defbc5ca711b7'),
+  ears: file(COHERE, 'mmproj-cohere-transcribe-2.0-nano-Q8_0.gguf', 383_457_888, '8d63b09ac86cea21f190e35a3e7dabd0a1357499590fa9c7984c6e72c51ef90c'),
+  runner: RUNNERS[`${platform}-${arch}`],
+});
+
+/** On the processor: it is quick enough there, and the graphics card is left to the user's games. */
+export const HEARING_ARGS = [
+  '--parallel', '1', '--cache-ram', '0', '--no-ui',
+  // Should Glyphs ever crash, the memory is freed all the same.
+  '--sleep-idle-seconds', '900',
+  '--ctx-size', '2048', '--n-gpu-layers', '0', '--no-mmproj-offload', '--device', 'none',
+];

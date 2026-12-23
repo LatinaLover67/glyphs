@@ -1,0 +1,496 @@
+import { app, globalShortcut, ipcMain, Menu, nativeImage, nativeTheme, net, protocol, session, shell, Tray, type BrowserWindow } from 'electron';
+import { mkdirSync } from 'node:fs';
+import { join, normalize, sep } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import type { Api, Pushes } from '../shared/ipc.ts';
+import { canThink, type ChatMessage } from '../shared/state.ts';
+import { talkKey } from '../shared/talk.ts';
+import { APP_ID, APP_NAME } from '../shared/brand.ts';
+import { AgentEngine } from '../services/agent/engine.ts';
+import { learn } from '../services/agent/lessons.ts';
+import { AppLauncher, type LauncherDeps } from '../services/apps/launcher.ts';
+import { PerceptionService } from '../services/capture/perception.ts';
+import type { CaptureCalls } from '../services/capture/protocol.ts';
+import { Claude, type ClaudeOptions } from '../services/claude/claude.ts';
+import { InputController } from '../services/input/controller.ts';
+import { LocalModel, type LocalModelOptions } from '../services/local/model.ts';
+import { Journal } from '../services/security/journal.ts';
+import { listPermissions, missingForControl, requestPermission } from '../services/security/permissions.ts';
+import { UiTreeService } from '../services/ui-tree/service.ts';
+import { Updater, type UpdaterOptions } from '../services/update/updater.ts';
+import { VoiceService, type VoiceCalls, type VoiceEvent } from '../services/voice/service.ts';
+import { Attachments } from './attachments.ts';
+import { Desktop } from './desktop.ts';
+import { createRpc } from './rpc.ts';
+import { Setup } from './setup.ts';
+import { SettingsStore } from './settings-store.ts';
+import { Store } from './store.ts';
+import { keyNumber, systemKeys, TalkKey } from './talk-key.ts';
+import { createSettingsWindow, createWorkerWindow, ORIGIN, Overlays, PanelWindow, Roles, titleBar, type Role } from './windows.ts';
+
+export interface AppOptions {
+  /** Folder that holds the built files. */
+  dist: string;
+  dataDir?: string;
+  /** Stay in the tray until the user calls. */
+  hidden?: boolean;
+  /** Where the installer listens, when it is still setting things up. */
+  installer?: string | null;
+  /** Whether to start with the computer. `asked` when the user has just used the switch. */
+  onStartup?: (on: boolean, asked: boolean) => void;
+  /** Only the installed app can update itself. */
+  update?: Pick<UpdaterOptions, 'repo' | 'run'> & Partial<UpdaterOptions>;
+  /** Only tests pass these. */
+  registerShortcut?: boolean;
+  local?: Partial<LocalModelOptions>;
+  claude?: Partial<ClaudeOptions>;
+  launch?: Partial<LauncherDeps>;
+}
+
+/** Which window may call what. Anything not listed is refused. */
+const ALLOWED: Record<Role, RegExp> = {
+  panel: /^(app:state|agent:|voice:|panel:|files:|settings:(open|get|set)$|claude:(connect|cancel)$)/,
+  settings: /^(app:(state|quit)$|settings:(get|set)$|local:|claude:|update:|permissions:|displays:|history:)/,
+  overlay: /^settings:get$/,
+  capture: /^$/,
+  voice: /^$/,
+};
+
+export function registerScheme(): void {
+  protocol.registerSchemesAsPrivileged([{ scheme: 'app', privileges: { standard: true, secure: true, supportFetchAPI: true, codeCache: true } }]);
+}
+
+export type RunningApp = Awaited<ReturnType<typeof startApp>>;
+
+/** Wires the services together. Call after app.whenReady(). */
+export async function startApp(options: AppOptions) {
+  const { dist } = options;
+  const dataDir = options.dataDir ?? app.getPath('userData');
+  mkdirSync(dataDir, { recursive: true });
+  app.setAppUserModelId(APP_ID);
+
+  // ---- Serving our own pages, and nothing else ---------------------------------
+  const root = join(dist, 'renderer');
+  protocol.handle('app', (req) => {
+    const path = normalize(join(root, decodeURIComponent(new URL(req.url).pathname)));
+    if (!path.startsWith(root + sep)) return new Response(null, { status: 403 });
+    return net.fetch(pathToFileURL(path).toString());
+  });
+  const roles = new Roles();
+  const trusted = (contents: Electron.WebContents | null, ...allowed: Role[]): boolean => {
+    const role = contents && roles.of(contents.id);
+    return Boolean(role && allowed.includes(role) && contents.getURL().startsWith(`${ORIGIN}/`));
+  };
+  // The screen goes to the capture window only, the microphone to the voice window (and its name to Settings).
+  const mayUse = (contents: Electron.WebContents | null, permission: string): boolean =>
+    (permission === 'display-capture' && trusted(contents, 'capture')) || (permission === 'media' && trusted(contents, 'voice', 'settings'));
+  session.defaultSession.setPermissionRequestHandler((contents, permission, done) => done(mayUse(contents, permission)));
+  session.defaultSession.setPermissionCheckHandler((contents, permission) => mayUse(contents, permission));
+  app.on('web-contents-created', (_e, contents) => {
+    contents.setWindowOpenHandler(() => ({ action: 'deny' }));
+    contents.on('will-navigate', (e) => e.preventDefault());
+    contents.on('will-attach-webview', (e) => e.preventDefault());
+  });
+
+  // ---- Services --------------------------------------------------------------------
+  const settings = new SettingsStore(dataDir);
+  const journal = new Journal(dataDir, settings.get);
+  journal.prune();
+  const desktop = new Desktop();
+  const paths = { uiPreload: join(dist, 'preload-ui.cjs'), workerPreload: join(dist, 'preload-worker.cjs') };
+
+  // Electron's fetch follows the system proxy settings.
+  const systemFetch = ((input: string, init: RequestInit) => net.fetch(input, init)) as typeof fetch;
+  // Gigabytes do not belong in the part of the profile that Windows copies between computers.
+  const heavy = options.dataDir || process.platform !== 'win32' || !process.env.LOCALAPPDATA ? dataDir : join(process.env.LOCALAPPDATA, APP_NAME);
+  const local = new LocalModel({
+    dir: join(heavy, 'models'),
+    fetch: systemFetch,
+    onState: (s) => {
+      const { hears } = store.get().local;
+      store.update({ local: s });
+      if (s.hears !== hears) voice.refresh();
+    },
+    ...options.local,
+  });
+  const claude = new Claude({
+    dir: join(heavy, 'claude'),
+    fetch: systemFetch,
+    onState: (s) => {
+      const { status } = store.get().claude;
+      store.update({ claude: s });
+      // The user was in the browser until now.
+      if (status === 'signing-in' && s.status === 'ready' && !setup) panel.show(false);
+    },
+    choice: () => settings.get().claude,
+    online: () => net.isOnline(),
+    ...options.claude,
+  });
+  /** Gets Claude ready while the user is still typing or speaking. */
+  const wake = (): void => {
+    // Right after the start it is not known yet whether it is there.
+    void known.then(() => { if (canThink(store.get())) claude.wake(); });
+    input.prepare();
+    perception.prepare();
+  };
+
+  const known = Promise.resolve().then(() => claude.refresh());
+  setTimeout(() => perception.findScreens(), 3000).unref();
+
+  /** While the installer's window is open. Until it closes, no key and no word brings Glyphs up. */
+  let setup: Setup | null = null;
+
+  let settingsWindow: BrowserWindow | null = null;
+  const push = <K extends keyof Pushes>(win: BrowserWindow | null, channel: K, value: Pushes[K]): void => {
+    if (win && !win.isDestroyed()) win.webContents.send(channel, value);
+  };
+  let tray: Tray | null = null, tip = '';
+  const store = new Store((s) => {
+    const now = s.voice.waiting ? `${APP_NAME}. Say “Hey ${APP_NAME}”` : APP_NAME;
+    if (tray && tip !== now) tray.setToolTip(tip = now);
+    push(panel.win, 'state', s);
+    push(settingsWindow, 'state', s);
+    setup?.tell();
+  });
+
+  /** When the user last had it on the screen. */
+  let used = Date.now();
+  /** Nothing is going on that closing Glyphs would break off. */
+  const free = (): boolean => {
+    const s = store.get();
+    return !engine.isRunning && s.voice.status === 'off' && !setup && s.local.status !== 'downloading' && s.claude.status !== 'installing' && s.claude.status !== 'signing-in';
+  };
+  const updater = new Updater({
+    repo: '', version: app.getVersion(), dir: join(heavy, 'updates'), fetch: systemFetch,
+    onState: (update) => store.update({ update }),
+    auto: () => settings.get().autoUpdate,
+    free,
+    // A conversation is lost when it closes, so that one gets some time.
+    calm: () => {
+      const s = store.get();
+      return free() && arrived && !panel.visible && !settingsWindow && Date.now() - used > (s.messages.length || s.files.length ? 600_000 : 30_000);
+    },
+    run: async () => { throw new Error('This copy was not installed.'); },
+    ...options.update,
+  });
+
+  const input = new InputController({
+    settings: settings.get,
+    desktop,
+    hostPath: join(dist, 'input-host.cjs'),
+    ownPid: process.pid,
+    onGlide: (to, ms, label) => overlays.send({ t: 'cursor', ...to, ms, label }),
+    onPress: (at, count, button) => overlays.send({ t: 'press', ...at, count, button }),
+    stepAside: (points) => panel.stepAside(points),
+  });
+  const overlays = new Overlays(paths, roles, settings.get, desktop);
+  const panel = new PanelWindow(paths, roles, settings.get(), (rects, focused) => input.setZones(rects, focused));
+  store.update({ glass: panel.hasGlass, local: local.state, claude: claude.state, update: updater.state });
+
+  /** Hidden windows start on first use. The microphone is opened by the voice window and by nothing else: while the key is held or the microphone button is on, and in the tray to wait for "Hey Glyphs". */
+  const workers = new Map<Role, { win: BrowserWindow; calls: Promise<unknown> }>();
+  function worker<T extends object>(role: 'capture' | 'voice'): Promise<T> {
+    const existing = workers.get(role);
+    if (existing && !existing.win.isDestroyed()) return existing.calls as Promise<T>;
+    const win = createWorkerWindow(paths, roles, role);
+    const calls = new Promise<T>((resolve, reject) => {
+      const onReady = (e: Electron.IpcMainEvent): void => {
+        if (e.sender !== win.webContents) return;
+        ipcMain.off('worker:ready', onReady);
+        clearTimeout(timer);
+        resolve(createRpc<T>(win.webContents, 'rpc') as unknown as T);
+      };
+      const timer = setTimeout(() => {
+        ipcMain.off('worker:ready', onReady);
+        reject(new Error(`The ${role} window did not start.`));
+      }, 15_000);
+      ipcMain.on('worker:ready', onReady);
+    });
+    win.webContents.on('render-process-gone', () => {
+      workers.delete(role);
+      win.destroy();
+    });
+    workers.set(role, { win, calls });
+    return calls;
+  }
+
+  const uiTree = new UiTreeService(join(dist, 'ui-host.cjs'));
+  const perception = new PerceptionService({
+    settings: settings.get, desktop, input, uiTree, ownPid: process.pid,
+    worker: () => worker<CaptureCalls>('capture'),
+    onWatching: (watching) => store.update({ watching }),
+  });
+
+  const notice = (text: string, fix?: ChatMessage['fix']): void =>
+    store.update({ messages: [...store.get().messages, { id: `n${Date.now()}`, role: fix ? 'error' : 'notice', text, fix } as const].slice(-80) });
+
+  const files = new Attachments((chips) => store.update({ files: chips }));
+
+  /** At a start with its panel it is out of sight for a moment, and does not wait to be called. */
+  let arrived = options.hidden === true;
+  const voice: VoiceService = new VoiceService({
+    settings: settings.get, state: store.get, update: store.update, model: {
+      transcribe: (...a) => local.transcribe(...a),
+      load: () => local.wake(),
+      wake: () => {
+        local.wake();
+        wake();
+      },
+    },
+    hidden: () => arrived && !setup && !panel.visible,
+    worker: () => worker<VoiceCalls>('voice'),
+    ensureMicrophone: async () => {
+      const status = (): string | undefined => listPermissions().find((p) => p.id === 'microphone')?.status;
+      if (process.platform === 'darwin' && status() === 'unknown') await requestPermission('microphone');
+      return status() !== 'denied';
+    },
+    hold: (on) => engine.hold(on),
+    // It appears without taking the keyboard away from what the user is doing.
+    onCall: () => panel.show(false),
+    notice,
+    onMessage: (text) => engine.send(text, files.take()),
+    onIntent: (intent) => {
+      const { approval, phase, question } = store.get();
+      if (approval) {
+        if (intent === 'no' || intent === 'stop') engine.approve(approval.id, false);
+        // A misheard "yes" must not send an email. Consequential actions need a click.
+        else if (intent === 'yes') notice('Press Allow to confirm. Spoken approval is not accepted.');
+        return intent !== 'pause';
+      }
+      if (question && (intent === 'yes' || intent === 'no')) return false; // a normal answer
+      if (intent === 'stop' && engine.isRunning) return engine.stop(), true;
+      if (intent === 'pause' && engine.isRunning) return engine.pause(), true;
+      if ((intent === 'resume' || intent === 'yes') && (phase === 'paused' || phase === 'user')) return engine.resume(), true;
+      return false;
+    },
+  });
+
+  panel.onVisible = () => {
+    arrived = true;
+    used = Date.now();
+    voice.attend();
+  };
+
+  const heldKey = (): string => talkKey(settings.get().voice.key, process.platform === 'darwin');
+  const talk = new TalkKey({ keys: systemKeys(), key: heldKey, onPress: () => voice.press(), onRelease: () => void voice.release(), onCancel: () => voice.cancel() });
+
+  const listenForKey = (): void => { if (options.registerShortcut !== false) talk.start(); };
+  function followInstaller(path: string): void {
+    setup?.end();
+    talk.stop();
+    const mine: Setup = new Setup(path, {
+      state: store.get, settings: settings.get, set: (patch) => settings.set(patch),
+      connect: () => void claude.connect(), cancel: () => claude.cancel(), getVoice: () => void local.install(),
+      open: () => panel.show(true),
+      onEnd: () => {
+        if (setup !== mine) return;
+        setup = null;
+        listenForKey();
+        voice.attend();
+      },
+    });
+    setup = mine;
+    voice.attend();
+  }
+
+  const apps = new AppLauncher({
+    windows: async () => (await input.windows()).filter((w) => w.pid !== process.pid),
+    focus: (id) => input.focusWindow(id),
+    openUrl: (url) => shell.openExternal(url),
+    openFolder: async (which) => {
+      const problem = await shell.openPath(app.getPath(which));
+      if (problem) throw new Error(problem);
+    },
+    ...options.launch,
+  });
+  const engine: AgentEngine = new AgentEngine({
+    settings: settings.get, state: store.get, update: store.update,
+    claude, perception, input, apps, overlay: overlays, speech: voice, journal,
+    trouble: (err) => journal.trouble(err),
+    teach: (lesson) => settings.set({ lessons: learn(settings.get().lessons, lesson) }),
+  });
+
+  input.on('takeover', () => engine.userTookOver());
+  input.on('panic', () => engine.stop('Stopped with Esc Esc.'));
+  input.on('crashed', () => engine.isRunning && engine.stop('Input control stopped.'));
+  input.on('yield', (on) => {
+    if (!engine.isRunning) return;
+    overlays.send({ t: 'mode', mode: on ? 'yielding' : 'working' });
+    if (on) store.update({ phase: 'yielding', status: 'Giving you the mouse' });
+  });
+
+  // ---- Settings window -------------------------------------------------------------------
+  function openSettings(section?: string): void {
+    if (!settingsWindow || settingsWindow.isDestroyed()) {
+      settingsWindow = createSettingsWindow(paths, roles, panel.hasGlass, section);
+      const win = settingsWindow;
+      win.once('ready-to-show', () => win.show());
+      win.once('closed', () => { settingsWindow = null; });
+      return;
+    }
+    if (settingsWindow.isMinimized()) settingsWindow.restore();
+    settingsWindow.show();
+    settingsWindow.focus();
+    if (section) push(settingsWindow, 'section', section);
+  }
+
+  // ---- IPC ----------------------------------------------------------------------------------
+  const api: { [K in keyof Api]: (...args: Parameters<Api[K]>) => ReturnType<Api[K]> | Promise<ReturnType<Api[K]>> } = {
+    'app:state': () => store.get(),
+    'app:quit': () => app.quit(),
+    'agent:send': (text) => {
+      voice.typed();
+      const missing = missingForControl();
+      if (missing) return notice(missing, 'permissions');
+      panel.setFocusable(false);
+      engine.send(String(text).slice(0, 8000), files.take());
+    },
+    'agent:stop': () => engine.stop(),
+    'agent:pause': () => engine.pause(),
+    'agent:resume': () => engine.resume(),
+    'agent:approve': (id, yes) => engine.approve(String(id), yes === true),
+    'agent:answer': (id, text) => engine.answer(String(id), String(text).slice(0, 2000)),
+    'agent:new': () => engine.newConversation(),
+    'voice:toggle': () => voice.toggle(),
+    'voice:hush': () => voice.hush(),
+    'panel:layout': (solid, glass) => panel.setLayout(solid, glass),
+    'panel:typing': (focused) => {
+      if (focused) {
+        panel.setFocusable(true);
+        panel.win.focus();
+        // Starting it takes a moment, less than typing a request does.
+        wake();
+      } else if (engine.isRunning) panel.setFocusable(false);
+    },
+    'panel:grab': () => panel.grab(),
+    'panel:drag': (dx, dy) => panel.drag(Number(dx) || 0, Number(dy) || 0),
+    'panel:drop': () => panel.drop(),
+    'files:add': (given, problems) => {
+      const told = [...problems.map((p) => String(p).slice(0, 300)), files.add(given)];
+      const text = told.filter(Boolean).slice(0, 4).join('\n');
+      if (text) notice(text);
+    },
+    'files:remove': (id) => files.remove(String(id)),
+    'panel:hide': () => {
+      panel.hide();
+      voice.stop();
+    },
+    'settings:open': (section) => openSettings(section),
+    'settings:get': () => settings.get(),
+    'settings:set': (patch) => settings.set(patch),
+    'local:install': () => void local.install(),
+    'local:pause': () => local.pause(),
+    'local:remove': () => {
+      voice.stop();
+      local.remove();
+    },
+    'claude:connect': () => void claude.connect(),
+    'claude:cancel': () => claude.cancel(),
+    'claude:disconnect': async () => {
+      engine.stop();
+      await claude.disconnect();
+    },
+    'update:check': () => void updater.check(true),
+    'update:install': () => void updater.install(),
+    'permissions:list': () => listPermissions(),
+    'permissions:request': (id) => requestPermission(id),
+    'displays:list': () => desktop.displays().map((d, i) => ({ id: String(d.id), label: desktop.label(d), primary: i === 0 })),
+    'history:clear': () => journal.clear(),
+    'history:open': async () => {
+      mkdirSync(journal.dir, { recursive: true });
+      await shell.openPath(journal.dir);
+    },
+  };
+
+  ipcMain.handle('call', async (e, channel: string, args: unknown[]) => {
+    const role = roles.of(e.sender.id);
+    const fromUs = e.senderFrame?.url.startsWith(`${ORIGIN}/`) && e.senderFrame === e.sender.mainFrame;
+    if (!role || !fromUs || !ALLOWED[role].test(channel) || !Object.hasOwn(api, channel)) throw new Error(`Not allowed: ${channel}`);
+    return (api[channel as keyof Api] as (...a: unknown[]) => unknown)(...(Array.isArray(args) ? args : []));
+  });
+  ipcMain.on('worker:event', (e, event: VoiceEvent) => {
+    if (roles.of(e.sender.id) !== 'voice') return;
+    if (event.t === 'level') push(panel.win, 'level', event.value);
+    else voice.onEvent(event);
+  });
+
+  // ---- Reacting to settings --------------------------------------------------------------------
+  const applyTheme = (): void => {
+    nativeTheme.themeSource = settings.get().theme;
+  };
+  const toggle = (): void => {
+    if (engine.isRunning) return engine.stop();
+    if (panel.visible && panel.focused) return panel.hide();
+    panel.show(true);
+  };
+  const bindShortcut = (): void => {
+    if (options.registerShortcut === false) return;
+    globalShortcut.unregisterAll();
+    const { shortcut } = settings.get();
+    if (shortcut && !globalShortcut.register(shortcut, toggle)) notice(`The shortcut ${shortcut.replace('CommandOrControl', process.platform === 'darwin' ? 'Cmd' : 'Ctrl')} is used by another app. Choose a different one in Settings.`);
+  };
+  applyTheme();
+  nativeTheme.on('updated', () => {
+    if (process.platform === 'win32' && settingsWindow && !settingsWindow.isDestroyed()) settingsWindow.setTitleBarOverlay(titleBar(nativeTheme.shouldUseDarkColors));
+  });
+  settings.onChange((now, before) => {
+    push(panel.win, 'settings', now);
+    push(settingsWindow, 'settings', now);
+    if (now.theme !== before.theme) applyTheme();
+    if (now.claude.model !== before.claude.model || now.claude.effort !== before.claude.effort) claude.changed();
+    if (now.shortcut !== before.shortcut) bindShortcut();
+    if (now.autoUpdate !== before.autoUpdate) void updater.changed();
+    if (now.startup !== before.startup) options.onStartup?.(now.startup, true);
+    if (now.voice.wake !== before.voice.wake || now.voice.microphone !== before.voice.microphone || now.voice.noise !== before.voice.noise) voice.attend();
+    if (now.voice.key !== before.voice.key) input.setTalkKey(keyNumber(heldKey()));
+    if (now.ink !== before.ink || now.cursorInk !== before.cursorInk || now.motion !== before.motion) overlays.send({ t: 'style', ink: now.ink, cursorInk: now.cursorInk, motion: now.motion });
+    if (now.privacy.visibleInRecordings !== before.privacy.visibleInRecordings) {
+      panel.win.setContentProtection(!now.privacy.visibleInRecordings);
+      overlays.protect(!now.privacy.visibleInRecordings);
+    }
+  });
+
+  // ---- Tray -----------------------------------------------------------------------------------------
+  const icon = nativeImage.createFromPath(join(dist, 'assets', process.platform === 'darwin' ? 'trayTemplate.png' : 'tray.png'));
+  tray = new Tray(icon);
+  tray.setToolTip(tip = APP_NAME);
+  tray.setContextMenu(Menu.buildFromTemplate([
+    { label: `Show ${APP_NAME}`, click: () => panel.show(true) },
+    { label: 'Settings', click: () => openSettings() },
+    { type: 'separator' },
+    { label: 'Stop the current task', click: () => engine.stop() },
+    { label: 'Quit', click: () => app.quit() },
+  ]));
+  tray.on('click', () => panel.show(true));
+
+  app.on('before-quit', () => {
+    const last = setup;
+    setup = null;
+    last?.end();
+    updater.stop();
+    talk.stop();
+    engine.stop();
+    input.dispose();
+    uiTree.stop();
+    local.stop();
+    claude.cancel();
+    claude.stop();
+  });
+  app.on('will-quit', () => globalShortcut.unregisterAll());
+
+  bindShortcut();
+  input.setTalkKey(keyNumber(heldKey()));
+  if (options.installer) followInstaller(options.installer);
+  else listenForKey();
+  // Windows needs a moment to list what is installed. Asked now, nobody has to wait for it later.
+  void apps.apps();
+  voice.refresh();
+  options.onStartup?.(settings.get().startup, false);
+  updater.start();
+  if (!options.hidden) {
+    panel.win.once('ready-to-show', () => panel.show(true));
+    if (!panel.win.webContents.isLoading()) panel.show(true);
+  }
+
+  return { engine, voice, talk, input, perception, overlays, panel, settings, store, local, claude, updater, known, desktop, openSettings, toggle, worker, followInstaller, getSettingsWindow: () => settingsWindow };
+}

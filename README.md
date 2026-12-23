@@ -1,0 +1,161 @@
+# Glyphs
+
+A desktop assistant that sees your screen and works alongside you. Talk or type. It looks at the screen, moves its own cursor, clicks, types, scrolls, switches apps, draws on the screen to show you things, and gives way the moment you touch the mouse.
+
+It thinks with Claude, through your own Claude plan: no key and no extra cost. You only ever talk to Glyphs. Independent project, inspired by OpenAI's Skydive. Not affiliated with OpenAI or Anthropic.
+
+## Start
+
+There is no ready-made download yet. With [Node](https://nodejs.org) 24 or newer on Windows 11, these make `release\Glyphs Setup.exe`:
+
+```powershell
+npm install
+npm run package
+npm run installer
+```
+
+Run `Glyphs Setup.exe` and press *Install*. Then it sets everything up with you:
+
+1. **Your colour**, for the cursor and the light. Purple is chosen already.
+2. **The key you hold to talk.** Click one or press it. *Next* also downloads the voice, 504 MB, once. It writes down what you say, on this computer. *Without voice* leaves it out.
+3. **Claude.** *Connect* fetches Claude Code once, 169 MB, and opens Anthropic's page, where you sign in with your Claude plan. The rest happens by itself, also finding the models your plan includes.
+
+After that Glyphs is ready. What you skip can be done later in its settings.
+
+The installer needs no administrator rights, brings an older Glyphs up to date, and keeps your settings. If Claude is connected already, it asks nothing after an update; *Change setup* goes through the steps again. *Options* has the folder and a desktop shortcut.
+
+If Glyphs is installed already, `Glyphs Setup.exe` offers two things:
+
+- **Repair** checks every file, replaces the broken ones and renews the shortcuts. Your settings stay.
+- **Uninstall** takes Glyphs off the computer. Your settings stay unless you switch on *Remove my settings, too*. The list of installed apps in Windows does the same.
+
+## Updates
+
+The installed Glyphs looks for a new version when it starts and every four hours, and installs it while you are not using it: no task, no voice, panel and Settings closed. It is gone for a few seconds and comes back in the system tray. If that does not work, a dot appears on the gear, and Settings, App has *Update now* and says what went wrong. *Update automatically* switches it off there.
+
+**To publish a new version** you need a public GitHub repository. Its name goes into `package.json` once, as `"updates": "owner/repository"`; copies built before that do not know where to look and need the new installer by hand once. After that:
+
+1. Run `npm run release`. It raises the version, runs the checks, builds the installer, and opens a folder and a page on GitHub.
+2. Drag `Glyphs-Setup.exe` and `latest.json` from the folder onto the page.
+3. Press *Publish release*.
+
+Changing code on GitHub alone updates nobody. Only a published release does.
+
+`release\Glyphs-win32-x64\Glyphs.exe` runs as it is, too, without being installed. Then *Connect* is on the panel, and the voice under Settings, Voice.
+
+Windows may show a SmartScreen warning because neither is code-signed.
+
+**Begin with something small.** For example, "Open Google Docs in my browser" or "Turn on dark mode in Settings".
+
+`Ctrl+Shift+Space` opens the panel. While a task runs, the same keys stop it.
+
+The cross on the panel puts Glyphs in the system tray. **Say "Hey Glyphs, wake up"** and it comes back, and so it does with Ctrl+Shift+Space or a click on the tray icon. You can go on in the same breath: "Hey Glyphs, wake up. Open YouTube." It listens for this only while it is in the tray, and Windows shows its microphone sign then. The switch is under Settings, Voice. *Quit* is in the tray menu and under Settings, App.
+
+**To talk, hold the key you chose**, in any app. Without a choice it is the right Ctrl key. Say what you want, and let go when you are done. Everything in between counts, pauses and quiet words included, and the panel shows what it understood. A short touch of the key does nothing, and neither do shortcuts such as Ctrl and C. The microphone button does the same with two presses: one to begin, one when you are done.
+
+Another key can be chosen under Settings, Voice. If a game or another app uses right Ctrl, take one of the F keys. While the panel is on the screen, the microphone is closed whenever you are not talking.
+
+Glyphs starts with Windows and waits in the system tray, so the phrase, the key to talk and the shortcut work right away. *Start with Windows* under Settings, App, turns that off.
+
+The accent colour, a colour for its cursor, light or dark, and animations are under Settings, App. Animations are on even if Windows' own *Animation effects* are off; choose *Match the system* to follow Windows. The glass needs Windows 11; without it the panel is solid.
+
+## What it runs on
+
+| Model | Job | Uses |
+|---|---|---|
+| Claude, by Anthropic: Opus with low effort at first, or any other model your plan includes | Looks at the screen and decides what to do | Your Claude plan, and about 100 MB of memory |
+| Cohere Transcribe 2.0 Nano | Writes down what you say, in 14 languages | The processor and about 0.6 GB of memory |
+
+- **An answer takes about a second**, and Glyphs begins to act while the rest of it is still arriving. On the practice desktop most tasks took 2 to 5 seconds. What needs no thinking, such as "scroll down" or "close this window", is done at once.
+- **Model and effort are yours to choose.** The model is next to the gear on the panel; all of them, older ones too, and the effort are under Settings, Claude. Opus with low effort is the start: here it answered sooner than Sonnet and Haiku, which think first. It also uses up your limit sooner than they do. More effort can help with tricky tasks. Fable shows up on Max, Ultra and Enterprise plans. On Pro it would be paid for with usage credits, so Glyphs leaves it out there. It also leaves it out on Team plans, where it cannot tell whether your seat includes it.
+- **Your requests, the files you give it, and pictures of your screen go to Anthropic** while a task runs. See [docs/SAFETY.md](docs/SAFETY.md).
+- **It counts towards the limit of your plan**, the same one you use in the Claude app. 33 short tasks with Sonnet took about 3% of the five-hour limit of a Pro plan; Opus takes more. At the limit Glyphs says until when, and stops thinking until then. What needs no thinking, such as opening a website, still works. It never starts use that costs extra.
+- **It is meant for your own plan on your own computer.** Anthropic does not allow offering its sign-in in a product for other people.
+
+**Claude cannot do the listening.** Its models take text and pictures, not sound. So the small speech model stays on this computer. It leaves the memory some time after its last use.
+
+## Giving it files and pictures
+
+Drop them on the panel, paste them, or press the paper clip. They wait above the text field until you send them, with or without words: "sum this up", "what is wrong in this screenshot", "type the second paragraph into my document". A spoken request takes them along too.
+
+- **Text:** .txt, .md, .csv, .json, code and any other plain text, and the words in Word, PowerPoint, Excel and OpenDocument files. Not the old .doc, .xls and .ppt.
+- **Pictures:** JPG, PNG, WebP, GIF, BMP and AVIF. Not HEIC, the format of iPhone photos.
+- **PDF:** up to 10 MB, and not when it is protected.
+
+Up to 8 at a time, 25 MB each. Of a very long text, Claude gets the first 100,000 characters. Glyphs remembers what you gave it until you start a new conversation. The files themselves are never changed.
+
+## Opening things
+
+Glyphs opens these itself, without the model and without clicking around:
+
+- websites: "open Google Docs in my browser", "go to github.com"
+- something new: "open a new Google doc"
+- searches: "search YouTube for lo-fi"
+- apps: "open Spotify and Notepad"
+- folders and settings pages: "open my downloads", "open the sound settings"
+
+Websites open in your default browser, where you are already signed in.
+
+It also does these at once, in the window in front: scroll, go to the top or bottom, back, forward, reload, new tab, zoom, copy, paste, undo, select all, close this window, show the desktop, volume, next song, "press Ctrl+S", and `type "hello"`.
+
+## Teaching it
+
+Tell it what you mean by your words, in the chat or under Settings, Teach:
+
+- "When I say homework, open Google Classroom."
+- "Remember that my notes are in Notepad."
+
+It keeps what you teach on this computer and uses it from then on. This does not change Claude itself.
+
+## Staying in control
+
+| You do this | It does this |
+|---|---|
+| Move the mouse | Waits until your hand is still, looks again, carries on |
+| Click or type in another window | Locks its input at once and waits for *Hand back* |
+| Press Esc twice, the shortcut, or Stop | Stops the task |
+| Type or say something new | Drops what it was doing and follows the new direction |
+
+Sending, buying, sharing, deleting, installing and running commands wait for you to press *Allow*. Purchases and card details always ask. It refuses to type into password fields. A spoken "yes" does not count as approval.
+
+More in [docs/SAFETY.md](docs/SAFETY.md).
+
+## What to know before relying on it
+
+- **Real apps.** Its tasks were measured on a practice desktop, a drawn copy of Windows. In real apps it has had little testing.
+- **Sight.** The model gets still pictures, one after each step. OpenAI describes Skydive as watching a continuous live feed. This app does not do that. It will miss things that appear and vanish between pictures.
+- **macOS.** The macOS code is written and type-checked but has never been run. Treat it as a first draft.
+- **Administrator windows.** Windows does not let normal apps control them. Glyphs says so and leaves them to you.
+
+Everything that was and was not verified is in [docs/PLAN.md](docs/PLAN.md).
+
+## Work on it
+
+Needs Node 24 or newer. A portable copy is in `.tools\node`; to use it in a terminal:
+
+```powershell
+$env:Path = "$PWD\.tools\node;$env:Path"
+```
+
+| Command | What it does |
+|---|---|
+| `npm install` | Installs packages. If Electron is missing afterwards, run `node node_modules/electron/install.js` |
+| `npm start` | Builds and runs |
+| `npm run check` | Type check |
+| `npm test` | Unit tests, no screen needed |
+| `npm run test:e2e` | Drives a real window with the real mouse and keyboard. Covers the main screen for about a minute |
+| `npm run package` | Makes the standalone app in `release\` |
+| `npm run installer` | Makes `release\Glyphs Setup.exe` out of the packaged app, on Windows |
+| `npm run release` | Makes the next version, ready to publish in `release\publish`. `npm run release -- 1.0.0` sets the number |
+| `Glyphs.exe --self-check` | Checks each part on this computer and quits |
+
+- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): how it is put together
+- [docs/DEPENDENCIES.md](docs/DEPENDENCIES.md): everything it uses from outside
+- [docs/SAFETY.md](docs/SAFETY.md): safety, privacy and their limits
+- [docs/PLAN.md](docs/PLAN.md): plan, status and next steps
+
+The website is in [website/](website/README.md).
+
+## Licence
+
+[MIT](LICENSE). The font, Instrument Sans, is under the SIL Open Font License. Security problems: see [SECURITY.md](SECURITY.md).

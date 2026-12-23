@@ -1,0 +1,18 @@
+# Made by the build, or downloaded
+node_modules/
+dist/
+release/
+.tools/
+website/public/
+
+# Pictures, sound and logs of test runs on someone's own screen
+test/e2e/output/
+
+# Never publish
+.env
+.env.*
+*.pem
+*.key
+*credentials*
+.vercel/
+.claude/

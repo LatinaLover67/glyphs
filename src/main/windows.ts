@@ -1,0 +1,420 @@
+import { app, BrowserWindow, nativeTheme, screen } from 'electron';
+import type { Settings } from '../shared/settings.ts';
+import type { OverlayEvent } from '../shared/state.ts';
+import { APP_NAME } from '../shared/brand.ts';
+import type { Point } from '../services/input/driver.ts';
+import type { Rect } from '../services/input/protocol.ts';
+import type { OverlayPort } from '../services/agent/ports.ts';
+import type { Desktop } from './desktop.ts';
+import { createGlass, type Glass } from './glass.ts';
+
+export const ORIGIN = 'app://glyphs';
+
+export type Role = 'panel' | 'overlay' | 'settings' | 'capture' | 'voice';
+
+export interface WindowPaths {
+  uiPreload: string;
+  workerPreload: string;
+}
+
+/** Knows which web contents belongs to which part of the app; IPC checks against it. */
+export class Roles {
+  private readonly map = new Map<number, Role>();
+
+  register(win: BrowserWindow, role: Role): void {
+    const { id } = win.webContents;
+    this.map.set(id, role);
+    win.once('closed', () => this.map.delete(id));
+  }
+
+  of(contentsId: number): Role | undefined {
+    return this.map.get(contentsId);
+  }
+}
+
+function create(paths: WindowPaths, roles: Roles, role: Role, options: Electron.BrowserWindowConstructorOptions, hash = ''): BrowserWindow {
+  const worker = role === 'capture' || role === 'voice';
+  const win = new BrowserWindow({
+    show: false,
+    ...options,
+    webPreferences: {
+      preload: worker ? paths.workerPreload : paths.uiPreload,
+      sandbox: true,
+      contextIsolation: true,
+      nodeIntegration: false,
+      webSecurity: true,
+      backgroundThrottling: false,
+      spellcheck: false,
+      // The voice window records and speaks without ever being clicked.
+      ...(role === 'voice' && { autoplayPolicy: 'no-user-gesture-required' as const }),
+    },
+  });
+  roles.register(win, role);
+  void win.loadURL(`${ORIGIN}/${role}.html${hash && `#${encodeURIComponent(hash)}`}`);
+  return win;
+}
+
+export function createWorkerWindow(paths: WindowPaths, roles: Roles, role: 'capture' | 'voice'): BrowserWindow {
+  return create(paths, roles, role, { width: 320, height: 200, skipTaskbar: true });
+}
+
+const PANEL = { width: 468, height: 680, margin: 14 };
+/** A little longer than the "leave" animation in panel.css. */
+const LEAVE_MS = 150;
+/** How often it is checked whether the mouse is on the panel. */
+const WATCH_MS = 25;
+/** How often the page has to show that it is alive, and how many times in a row it may fail to. */
+const PULSE_MS = 3000, MISSES = 4;
+
+/**
+ * The floating assistant. The window is larger than what is drawn and lets the
+ * mouse through everywhere except over visible controls, which avoids resizing
+ * a transparent window (it flickers on Windows).
+ */
+export class PanelWindow {
+  readonly win: BrowserWindow;
+  private solid: Rect[] = [];
+  /** Clicks go to what is behind. */
+  private through = true;
+  private dragging = false;
+  private watch: NodeJS.Timeout | null = null;
+  private aside = 0;
+  private held: Point = { x: 0, y: 0 };
+  private leaving: ReturnType<typeof setTimeout> | null = null;
+  private readonly glass: Glass | null;
+  private readonly onLayout: (rects: Rect[], focused: boolean) => void;
+  /** It came or went, however that happened. */
+  onVisible: () => void = () => {};
+
+  constructor(paths: WindowPaths, roles: Roles, settings: Settings, onLayout: (rects: Rect[], focused: boolean) => void) {
+    this.onLayout = onLayout;
+    const area = screen.getPrimaryDisplay().workArea;
+    this.win = create(paths, roles, 'panel', {
+      title: APP_NAME,
+      width: PANEL.width,
+      height: PANEL.height,
+      x: Math.round(area.x + (area.width - PANEL.width) / 2),
+      y: area.y + area.height - PANEL.height - PANEL.margin,
+      frame: false, transparent: true, hasShadow: false, resizable: false, maximizable: false, minimizable: false, fullscreenable: false,
+      skipTaskbar: true, alwaysOnTop: true,
+      ...(process.platform === 'darwin' ? { type: 'panel' as const } : {}),
+    });
+    this.win.setAlwaysOnTop(true, 'screen-saver', 2);
+    this.win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
+    this.win.setContentProtection(!settings.privacy.visibleInRecordings);
+    this.win.setIgnoreMouseEvents(true);
+    this.glass = createGlass(this.win);
+    this.revive();
+    this.win.on('focus', () => this.report());
+    this.win.on('blur', () => this.report());
+    this.win.on('moved', () => this.report());
+    // Alt+F4 only puts it away. Once closed for good, it could never be shown again.
+    let quitting = false;
+    app.once('before-quit', () => { quitting = true; });
+    this.win.on('close', (e) => {
+      if (quitting) return;
+      e.preventDefault();
+      this.hide();
+    });
+  }
+
+  get focused(): boolean {
+    return !this.win.isDestroyed() && this.win.isFocused();
+  }
+
+  get hasGlass(): boolean {
+    return this.glass !== null;
+  }
+
+  get visible(): boolean {
+    return !this.win.isDestroyed() && this.win.isVisible() && !this.leaving;
+  }
+
+  /** Visible control areas in desktop coordinates. */
+  get rects(): Rect[] {
+    if (!this.visible) return [];
+    const b = this.win.getBounds();
+    return this.solid.map((r) => ({ x: b.x + r.x, y: b.y + r.y, width: r.width, height: r.height }));
+  }
+
+  private report(): void {
+    if (!this.win.isDestroyed()) this.onLayout(this.rects, this.focused);
+  }
+
+  setLayout(solid: Rect[], glass: Rect & { radius: number; opacity: number }): void {
+    this.solid = solid;
+    this.glass?.shape(glass, glass.radius, glass.opacity);
+    // It grows upwards. Near the top of the screen it has to come down for that.
+    const b = this.win.getBounds();
+    if (b.y + Math.min(...solid.map((r) => r.y)) < screen.getDisplayMatching(b).workArea.y) this.move(0, 0);
+    this.report();
+  }
+
+  /**
+   * Takes clicks where something is drawn, and lets them through elsewhere. The
+   * mouse is asked for its place again and again. Being told about its movements
+   * would be cheaper, but Windows stops telling, for good and without a word,
+   * once the app was busy for too long, and then nothing could be clicked anymore.
+   */
+  private readonly aim = (): void => {
+    if (this.win.isDestroyed()) return this.rest();
+    const { x, y } = screen.getCursorScreenPoint();
+    // A quick hand gets ahead of the panel while dragging it.
+    const over = !this.aside && this.visible && (this.dragging || this.rects.some((r) => x >= r.x && y >= r.y && x < r.x + r.width && y < r.y + r.height));
+    if (over !== this.through) return;
+    this.through = !over;
+    this.win.setIgnoreMouseEvents(this.through);
+  };
+
+  private rest(): void {
+    if (this.watch) clearInterval(this.watch);
+    this.watch = null;
+  }
+
+  /** A page that broke down or hangs is loaded anew. It loses nothing: what it shows is kept here. */
+  private revive(): void {
+    const page = this.win.webContents;
+    let last = 0;
+    page.on('render-process-gone', (_e, { reason }) => {
+      if (reason === 'clean-exit' || this.win.isDestroyed()) return;
+      this.dragging = false;
+      // One that breaks down right away is not worth hurrying for.
+      setTimeout(() => { if (!this.win.isDestroyed()) page.reload(); }, Date.now() - last < 5000 ? 5000 : 0);
+      last = Date.now();
+    });
+    // Electron reports a hanging page only for some windows, and not for this one.
+    let misses = 0;
+    page.on('did-start-loading', () => { misses = 0; });
+    const pulse = setInterval(() => {
+      if (this.win.isDestroyed()) return clearInterval(pulse);
+      if (page.isCrashed() || page.isLoading()) return;
+      if (++misses > MISSES) {
+        misses = 0;
+        page.forcefullyCrashRenderer();
+      } else page.executeJavaScript('0').then(() => { misses = 0; }, () => {});
+    }, PULSE_MS);
+  }
+
+  /**
+   * The agent cannot see this panel, so it may aim at something underneath it.
+   * For the length of that one action the panel fades and lets clicks through,
+   * which also guarantees that the agent can never press its own buttons.
+   */
+  async stepAside(points: Point[]): Promise<() => void> {
+    const hit = points.some((p) => this.rects.some((r) => p.x >= r.x - 4 && p.y >= r.y - 4 && p.x <= r.x + r.width + 4 && p.y <= r.y + r.height + 4));
+    if (!hit) return () => {};
+    this.aside++;
+    this.aim();
+    this.win.setOpacity(0.25);
+    await new Promise((r) => setTimeout(r, 40));
+    return () => {
+      setTimeout(() => {
+        if (--this.aside || this.win.isDestroyed()) return;
+        this.win.setOpacity(1);
+        this.aim();
+      }, 220);
+    };
+  }
+
+  /** While a task runs, clicking a panel button must not take focus from the app being used. */
+  setFocusable(on: boolean): void {
+    if (this.win.isFocusable() !== on) this.win.setFocusable(on);
+  }
+
+  show(focus: boolean): void {
+    const arriving = !this.visible;
+    if (this.leaving) clearTimeout(this.leaving);
+    this.leaving = null;
+    if (!focus) {
+      this.win.showInactive();
+    } else {
+      this.setFocusable(true);
+      this.win.show();
+      this.win.focus();
+      this.win.webContents.send('focus', null);
+    }
+    this.win.moveTop();
+    if (arriving) this.win.webContents.send('panel', 'arrive');
+    this.watch ??= setInterval(this.aim, WATCH_MS);
+    this.aim();
+    this.report();
+    if (arriving) this.onVisible();
+  }
+
+  hide(): void {
+    if (!this.visible) return;
+    this.win.webContents.send('panel', 'leave');
+    this.dragging = false;
+    this.leaving = setTimeout(() => {
+      this.leaving = null;
+      this.rest();
+      if (!this.win.isDestroyed()) this.win.hide();
+    }, LEAVE_MS);
+    this.aim();
+    this.report();
+    this.onVisible();
+  }
+
+  grab(): void {
+    this.held = this.win.getBounds();
+    this.dragging = true;
+  }
+
+  drop(): void {
+    this.dragging = false;
+  }
+
+  /** Counted from where it was grabbed, so that it stays under the mouse even after bumping into an edge. */
+  drag(dx: number, dy: number): void {
+    const b = this.win.getBounds();
+    this.move(this.held.x + dx - b.x, this.held.y + dy - b.y);
+  }
+
+  move(dx: number, dy: number): void {
+    const b = this.win.getBounds();
+    const visible = this.solid.reduce((u, r) => ({ top: Math.min(u.top, r.y), bottom: Math.max(u.bottom, r.y + r.height) }), { top: Infinity, bottom: 0 });
+    if (!visible.bottom) return;
+    const area = screen.getDisplayNearestPoint({ x: b.x + b.width / 2 + dx, y: b.y + visible.bottom + dy - 20 }).workArea;
+    const clamp = (v: number, lo: number, hi: number): number => Math.max(lo, Math.min(hi, v));
+    this.win.setBounds({
+      x: Math.round(clamp(b.x + dx, area.x - 20, area.x + area.width - b.width + 20)),
+      y: Math.round(clamp(b.y + dy, area.y - visible.top + 8, area.y + area.height - visible.bottom - 4)),
+      width: b.width,
+      height: b.height,
+    });
+    this.report();
+  }
+}
+
+/** One click-through window per display for the agent's cursor and drawings. */
+export class Overlays implements OverlayPort {
+  private readonly windows = new Map<number, BrowserWindow>();
+  private ready = new Map<number, Promise<void>>();
+  private readonly paths: WindowPaths;
+  private readonly roles: Roles;
+  private readonly settings: () => Settings;
+  private readonly desktop: Desktop;
+  private drawings = false;
+  private working = false;
+  private lastDisplay = 0;
+
+  constructor(paths: WindowPaths, roles: Roles, settings: () => Settings, desktop: Desktop) {
+    this.paths = paths;
+    this.roles = roles;
+    this.settings = settings;
+    this.desktop = desktop;
+    screen.on('display-removed', (_e, d) => this.drop(d.id));
+    screen.on('display-metrics-changed', (_e, d) => this.windows.get(d.id)?.setBounds(d.bounds));
+  }
+
+  private drop(id: number): void {
+    this.windows.get(id)?.destroy();
+    this.windows.delete(id);
+    this.ready.delete(id);
+  }
+
+  private get(display: Electron.Display): BrowserWindow {
+    const existing = this.windows.get(display.id);
+    if (existing && !existing.isDestroyed()) return existing;
+    const win = create(this.paths, this.roles, 'overlay', {
+      ...display.bounds,
+      frame: false, transparent: true, hasShadow: false, resizable: false, movable: false, focusable: false, skipTaskbar: true,
+      fullscreenable: false, alwaysOnTop: true, enableLargerThanScreen: true,
+      ...(process.platform === 'darwin' ? { type: 'panel' as const } : {}),
+    });
+    win.setAlwaysOnTop(true, 'screen-saver', 1);
+    win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
+    win.setIgnoreMouseEvents(true);
+    win.setContentProtection(!this.settings().privacy.visibleInRecordings);
+    win.setBounds(display.bounds);
+    this.windows.set(display.id, win);
+    this.ready.set(display.id, new Promise((r) => win.webContents.once('did-finish-load', () => setTimeout(r, 30))));
+    return win;
+  }
+
+  protect(on: boolean): void {
+    for (const w of this.windows.values()) w.setContentProtection(on);
+  }
+
+  private post(display: Electron.Display, event: OverlayEvent): void {
+    const win = this.get(display);
+    void this.ready.get(display.id)!.then(() => {
+      if (win.isDestroyed()) return;
+      if (!win.isVisible()) win.showInactive();
+      win.webContents.send('overlay', event);
+    });
+  }
+
+  private localise<T extends Point>(p: T, d: Electron.Display): T {
+    return { ...p, x: p.x - d.bounds.x, y: p.y - d.bounds.y };
+  }
+
+  send(event: OverlayEvent): void {
+    switch (event.t) {
+      case 'cursor':
+      case 'press': {
+        const d = this.desktop.displayAt(event);
+        if (event.t === 'cursor' && this.lastDisplay && this.lastDisplay !== d.id) {
+          this.windows.get(this.lastDisplay)?.webContents.send('overlay', { t: 'mode', mode: 'off' } satisfies OverlayEvent);
+        }
+        this.lastDisplay = d.id;
+        return this.post(d, this.localise(event, d));
+      }
+      case 'target': {
+        if (!event.rect) return this.broadcast(event);
+        const d = this.desktop.displayAt({ x: event.rect.x + event.rect.width / 2, y: event.rect.y + event.rect.height / 2 });
+        return this.post(d, { t: 'target', rect: this.localise(event.rect, d) });
+      }
+      case 'draw': {
+        const first = event.shapes[0];
+        if (!first) return this.send({ t: 'clear' });
+        this.drawings = true;
+        const d = this.desktop.displayAt('x1' in first ? { x: first.x1, y: first.y1 } : first);
+        const shapes = event.shapes.map((s) =>
+          s.kind === 'arrow'
+            ? { ...s, x1: s.x1 - d.bounds.x, y1: s.y1 - d.bounds.y, x2: s.x2 - d.bounds.x, y2: s.y2 - d.bounds.y }
+            : this.localise(s, d));
+        return this.post(d, { ...event, shapes });
+      }
+      case 'clear':
+        this.drawings = false;
+        this.broadcast(event);
+        return this.rest();
+      case 'mode':
+        this.working = event.mode !== 'off';
+        this.broadcast(event);
+        return this.rest();
+      default:
+        return this.broadcast(event);
+    }
+  }
+
+  private broadcast(event: OverlayEvent): void {
+    for (const w of this.windows.values()) if (!w.isDestroyed()) w.webContents.send('overlay', event);
+  }
+
+  /** Hide the full-screen windows when there is nothing to show, so they cost nothing. */
+  private rest(): void {
+    setTimeout(() => {
+      if (this.working || this.drawings) return;
+      for (const w of this.windows.values()) if (!w.isDestroyed()) w.hide();
+    }, 700);
+  }
+}
+
+/** An ordinary window, so the blur is the one Windows gives to ordinary windows. */
+export function createSettingsWindow(paths: WindowPaths, roles: Roles, glass: boolean, section = ''): BrowserWindow {
+  const dark = nativeTheme.shouldUseDarkColors;
+  return create(paths, roles, 'settings', {
+    title: `${APP_NAME} settings`,
+    width: 640, height: 740, minWidth: 480, minHeight: 480,
+    ...(glass ? { backgroundMaterial: 'acrylic' as const, backgroundColor: '#00000000' } : { backgroundColor: dark ? '#151a21' : '#f4f6f9' }),
+    titleBarStyle: 'hidden',
+    ...(process.platform === 'win32' ? { titleBarOverlay: titleBar(dark) } : {}),
+    autoHideMenuBar: true,
+  }, section);
+}
+
+export function titleBar(dark: boolean): { color: string; symbolColor: string; height: number } {
+  return { color: '#00000000', symbolColor: dark ? '#cfd7df' : '#36424e', height: 44 };
+}

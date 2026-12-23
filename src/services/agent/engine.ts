@@ -1,0 +1,981 @@
+import type { Given } from '../../shared/files.ts';
+import type { Settings, Category, Lesson } from '../../shared/settings.ts';
+import { ALWAYS_ASK } from '../../shared/settings.ts';
+import { canThink, clock, type AppState, type ChatMessage, type Phase, type Shape } from '../../shared/state.ts';
+import type { Point } from '../input/driver.ts';
+import { formatCombo, MODIFIERS, parseSequence, type Modifier } from '../input/keys.ts';
+import type { Claude } from '../claude/claude.ts';
+import { FRAME, type Reply } from '../claude/talk.ts';
+import { ModelError } from '../local/errors.ts';
+import type { UiElement } from '../ui-tree/types.ts';
+import { Conversation, type ToolCall, type Turn } from './conversation.ts';
+import { describe } from './describe.ts';
+import { apply, readLesson, sayLesson } from './lessons.ts';
+import { readQuick, type Quick } from './quick.ts';
+import type { AppsPort, DesktopOp, InputPort, JournalPort, Observation, OverlayPort, Perception, SpeechPort } from './ports.ts';
+import { assess, followSelection, wipes, type RiskInput, type Verdict } from './risk.ts';
+import { parseCall, type ParsedCall } from './tools.ts';
+
+export interface EngineDeps {
+  settings: () => Settings;
+  state: () => AppState;
+  update: (patch: Partial<AppState>) => void;
+  /** Does all the thinking. */
+  claude: Pick<Claude, 'next' | 'rest' | 'settled'>;
+  /** Keeps what the user taught. */
+  teach?: (lesson: Lesson) => void;
+  /** Hears about every request that failed, including those a second try made up for. */
+  trouble?: (err: ModelError) => void;
+  perception: Perception;
+  input: InputPort;
+  apps: AppsPort;
+  overlay: OverlayPort;
+  speech: SpeechPort;
+  journal: JournalPort;
+  platform?: NodeJS.Platform;
+  sleep?: (ms: number, signal?: AbortSignal) => Promise<void>;
+}
+
+/** Thrown to unwind the current turn. The loop decides what happens next. */
+class Interrupted extends Error {
+  constructor() {
+    super('interrupted');
+  }
+}
+
+interface Outcome {
+  text: string;
+  /** The screen may have changed, so take a new picture before thinking again. */
+  look: boolean;
+  /** Skip the rest of this batch: what it assumed is no longer true. */
+  halt?: boolean;
+}
+
+interface Request {
+  text: string;
+  files: Given[];
+}
+
+/** What the model hears when the user gives something and says nothing. */
+const WORDLESS = 'What is this? Say it in a sentence or two.';
+
+const defaultSleep = (ms: number, signal?: AbortSignal): Promise<void> =>
+  new Promise((resolve, reject) => {
+    if (signal?.aborted) return reject(new Interrupted());
+    const t = setTimeout(done, ms);
+    function done(): void {
+      signal?.removeEventListener('abort', cancel);
+      resolve();
+    }
+    function cancel(): void {
+      clearTimeout(t);
+      reject(new Interrupted());
+    }
+    signal?.addEventListener('abort', cancel, { once: true });
+  });
+
+/** Three things pictures seldom show. Without a word about them the model does the same thing again and again. */
+const AT_END = 'That worked: the text cursor is at the end now, even if the picture does not show it. Go on with the next part.';
+const SAVED = 'Saved, unless a window now asks for a name or shows an error. Do not save again or check it.';
+const CLOSED = 'That is closed now, unless it asks about something. Do not open it again to check.';
+
+interface Batch { ran: { call: ToolCall; text: string }[]; look: boolean; halted: boolean; changed: boolean }
+
+let nextId = 0;
+const uid = (): string => `m${Date.now().toString(36)}${(nextId++).toString(36)}`;
+
+/**
+ * Observe, think, act, repeat; interruptible at every await.
+ *
+ * One AbortController covers "the current turn" (model request plus actions).
+ * A new message, a pause or a takeover aborts it, and the loop starts the next
+ * turn from a fresh screenshot with the conversation intact.
+ */
+export class AgentEngine {
+  private readonly d: Required<EngineDeps>;
+  private readonly conversation = new Conversation();
+  private readonly inbox: Request[] = [];
+  private turn = new AbortController();
+  private running: Promise<void> | null = null;
+  private stopping = false;
+  private blocked: 'paused' | 'user' | null = null;
+  private held = false;
+  private wake: (() => void) | null = null;
+  private observation: Observation | null = null;
+  private screenWanted: number | undefined;
+  private actedSinceLook = false;
+  /** When the last action began. */
+  private actedAt = 0;
+  /** A window or page was just opened, and takes longer to be complete than a menu. */
+  private opening = false;
+  /** What came of the moves of the current reply so far. */
+  private batch: Batch = { ran: [], look: false, halted: false, changed: true };
+  private driftSkips = 0;
+  /** A click of the current reply was made. */
+  private clicked = false;
+  /** What the last steps did, to notice when the agent goes in circles. */
+  private trail: string[] = [];
+  /** Everything is selected, by the agent's own doing. What it types next takes the place of it all. */
+  private selected = false;
+  private toldToAdd = false;
+  /** What it typed last, and in which window. */
+  private typed = { text: '', window: '' };
+  private toldTwice = false;
+  private resumeTimer: NodeJS.Timeout | null = null;
+  private pendingApproval: { id: string; resolve: (yes: boolean) => void } | null = null;
+  private pendingQuestion: { id: string; resolve: (answer: string) => void } | null = null;
+  /** What the user taught that matters for this task. */
+  private taught: string[] = [];
+
+  constructor(deps: EngineDeps) {
+    this.d = { platform: process.platform, sleep: defaultSleep, teach: () => {}, trouble: () => {}, ...deps };
+  }
+
+  get isRunning(): boolean {
+    return this.running !== null;
+  }
+
+  // ---- What the user can do at any time ----------------------------------
+
+  send(raw: string, files: Given[] = []): void {
+    const text = raw.trim();
+    if (!text && !files.length) return;
+    this.d.speech.hush();
+    this.say('user', text, undefined, files);
+
+    if (this.pendingQuestion) {
+      // An answer is only words. What came with it is told right after it.
+      if (files.length) this.inbox.push({ text: 'This belongs to my answer.', files });
+      return this.answer(this.pendingQuestion.id, text || 'See what I just gave you.', false);
+    }
+    this.inbox.push({ text, files });
+    if (!this.running) {
+      this.running = this.run().finally(() => {
+        this.running = null;
+        // A message that landed while the last run was winding down starts a new one.
+        if (this.inbox.length && !this.stopping) this.running = this.run().finally(() => { this.running = null; });
+      });
+      return;
+    }
+    // Talking to a waiting agent hands control back to it.
+    this.blocked = null;
+    this.interrupt();
+  }
+
+  stop(reason = 'Stopped.'): void {
+    this.inbox.length = 0;
+    this.d.speech.hush();
+    this.d.input.disarm();
+    if (!this.running) return;
+    this.stopping = true;
+    this.blocked = null;
+    this.d.journal.write({ kind: 'stop', text: reason });
+    this.interrupt();
+  }
+
+  pause(): void {
+    if (!this.running || this.stopping) return;
+    this.blocked = 'paused';
+    this.d.input.disarm();
+    this.d.speech.hush();
+    this.interrupt();
+  }
+
+  resume(): void {
+    if (!this.blocked) return;
+    this.blocked = null;
+    this.release();
+  }
+
+  /** The user clicked or typed somewhere else. Input is already locked by the host. */
+  userTookOver(): void {
+    if (!this.running || this.stopping || this.blocked) return;
+    this.blocked = 'user';
+    // The host has already locked itself; repeat it in case an unlock was on its way.
+    this.d.input.disarm();
+    this.d.speech.hush();
+    this.interrupt();
+  }
+
+  /** While the user is speaking, finish the current action but do not begin another. */
+  hold(on: boolean): void {
+    this.held = on;
+    if (!on) this.release();
+  }
+
+  approve(id: string, yes: boolean): void {
+    if (this.pendingApproval?.id === id) this.pendingApproval.resolve(yes);
+  }
+
+  answer(id: string, text: string, echo = true): void {
+    if (this.pendingQuestion?.id !== id) return;
+    if (echo) this.say('user', text);
+    this.pendingQuestion.resolve(text);
+  }
+
+  async newConversation(): Promise<void> {
+    this.stop();
+    await this.running;
+    this.conversation.clear();
+    this.d.overlay.send({ t: 'clear' });
+    this.d.update({ messages: [], plan: [], task: null });
+  }
+
+  // ---- The loop ------------------------------------------------------------
+
+  private async run(): Promise<void> {
+    this.stopping = false;
+    this.blocked = null;
+    this.observation = null;
+    this.trail = [];
+    this.toldToAdd = false;
+    this.typed = { text: '', window: '' };
+    this.toldTwice = false;
+    this.taught = [];
+    /** Watching the screen and holding the mouse. What needs neither is done before that. */
+    let started = false;
+    let look = true;
+    let empty = 0;
+    let stumbles = 0;
+    let note = '';
+    let stepLimit = this.d.settings().maxSteps;
+    this.d.update({ task: { steps: 0, startedAt: Date.now() }, plan: [] });
+    this.phase('thinking', 'Thinking');
+
+    try {
+      this.d.overlay.send({ t: 'clear' });
+      while (!this.stopping) {
+        this.turn = new AbortController();
+        try {
+          const waited = await this.gate(started);
+          if (waited) {
+            look = true;
+            note = waited === 'user' ? 'The user took over for a while and has handed control back. Check what changed.' : 'The task was paused and has resumed.';
+          }
+          let left = started || !this.inbox.length;
+          for (const request of this.inbox.splice(0)) {
+            left = (await this.take(request, !started)) || left;
+            look = true;
+          }
+          if (!left) break;
+
+          if (!started) {
+            await this.d.claude.settled();
+            this.check();
+            if (!canThink(this.d.state())) throw new ModelError(this.d.state().claude.status === 'ready' ? 'limit' : 'signed-out');
+            this.phase('thinking', 'Looking at your screen');
+            await Promise.all([this.d.perception.start(), this.d.input.arm()]);
+            started = true;
+            if (this.opening) await this.settle();
+          }
+          if (look) {
+            this.phase('thinking', this.d.state().status || 'Looking at your screen');
+            await this.look(note);
+            look = false;
+            note = '';
+          }
+          const task = this.d.state().task!;
+          if (task.steps >= stepLimit) {
+            await this.confirmContinue(`That is ${task.steps} steps so far. Keep going?`);
+            stepLimit += this.d.settings().maxSteps;
+          }
+
+          const reply = await this.think();
+          if (!reply) {
+            // It broke off after the first moves. They count, so it goes on from a new picture.
+            if (++stumbles > 2) throw new ModelError('stopped');
+            look = true;
+            continue;
+          }
+          this.d.update({ task: { ...this.d.state().task!, steps: task.steps + 1 } });
+
+          if (!reply.calls.length) {
+            if (!reply.text) {
+              if (++empty > 2) throw new ModelError('bad-output');
+              this.conversation.add({ role: 'user', text: '[Your reply was empty. Continue with a tool call, or say in words that you are finished.]' });
+              continue;
+            }
+            this.conversation.add({ role: 'assistant', text: reply.text, calls: [] });
+            if (this.inbox.length) continue;
+            this.d.speech.say(reply.text, 'answer');
+            this.d.journal.write({ kind: 'answer', text: reply.text });
+            break;
+          }
+
+          empty = 0;
+          this.conversation.add({ role: 'assistant', text: reply.text, calls: reply.calls, did: reply.next });
+          this.d.speech.say(reply.next, 'narration');
+          look = await this.act(reply.calls);
+          if (reply.done && this.wentWell(reply.calls) && !this.inbox.length) {
+            this.conversation.add({ role: 'assistant', text: reply.done, calls: [] });
+            this.say('agent', reply.done);
+            this.d.speech.say(reply.done, 'answer');
+            this.d.journal.write({ kind: 'answer', text: reply.done });
+            break;
+          }
+          const times = this.repeats(reply.calls);
+          if (times >= 6) {
+            await this.confirmContinue('I have tried the same thing six times and it gets me no further. Keep going?');
+            this.trail = [];
+          } else if (times >= 3) note = `You have now done exactly this ${times} times and the task is not finished. Try a different way.`;
+        } catch (err) {
+          const cut = err instanceof Interrupted || (err instanceof ModelError && err.kind === 'aborted') || this.turn.signal.aborted;
+          if (!cut) throw err;
+          this.conversation.closeOpenCalls('Not run: the user stepped in.');
+          look = true;
+        }
+      }
+      if (this.stopping) {
+        this.conversation.closeOpenCalls('Not run: the user stopped the task.');
+        this.conversation.add({ role: 'user', text: '[I stopped the task here.]' });
+        this.say('notice', 'Stopped');
+      }
+    } catch (err) {
+      this.conversation.closeOpenCalls('Not run: an error ended the task.');
+      this.fail(err);
+    } finally {
+      if (this.resumeTimer) clearTimeout(this.resumeTimer);
+      this.d.input.sleep();
+      this.d.perception.stop();
+      this.d.claude.rest();
+      this.d.overlay.send({ t: 'mode', mode: 'off' });
+      this.d.overlay.send({ t: 'target', rect: null });
+      this.held = false;
+      this.blocked = null;
+      this.d.update({ phase: 'idle', status: '', approval: null, question: null });
+    }
+  }
+
+  /**
+   * What can be done with a message right away: remember a lesson, or open what
+   * it names. Returns whether anything is left for the model. Only the `first`
+   * message of a task is handled this way, the others belong to what is going on.
+   */
+  private async take({ text, files }: Request, first: boolean): Promise<boolean> {
+    this.d.journal.write({ kind: 'task', text: [text, ...files.map((f) => `(${f.name})`)].filter(Boolean).join(' ') });
+    const { lessons } = this.d.settings();
+    const lesson = files.length ? null : readLesson(text);
+    if (lesson) {
+      this.d.teach(lesson);
+      if (first) {
+        this.conversation.add({ role: 'user', text });
+        return this.answered(sayLesson(lesson), 'teach');
+      }
+      this.say('agent', sayLesson(lesson), 'teach');
+      if (lesson.when) return true;
+    }
+    const { text: meant, taught } = apply(text, lessons);
+    this.taught = [...new Set([...taught, ...this.taught])];
+    const turn: Turn = { role: 'user', text: meant || WORDLESS, ...(files.length && { files }) };
+    this.conversation.add(turn);
+    if (!first || !text) return true;
+
+    const quick = files.length ? null : readQuick(meant, await this.d.perception.frontWindow(), this.d.platform);
+    this.check();
+    if (quick) return this.quickly(quick);
+
+    const plan = await this.d.apps.plan(meant);
+    this.check();
+    const opened: string[] = [];
+    for (const thing of plan?.things ?? []) {
+      const action = `Open ${thing.name}`;
+      const refused = await this.guard([assess({ kind: 'open', name: thing.name, app: '', title: '' })], action);
+      if (refused) return this.answered(`I did not open ${thing.name}.`);
+      this.phase('acting', action);
+      this.actedAt = Date.now();
+      const r = await thing.open();
+      this.log('action', action, r.ok ? 'done' : r.message);
+      this.check();
+      // The model may find another way.
+      if (!r.ok) return true;
+      opened.push(r.name);
+      this.opening = true;
+    }
+    if (!opened.length) return true;
+    const names = opened.length > 1 ? `${opened.slice(0, -1).join(', ')} and ${opened.at(-1)}` : opened[0]!;
+    if (!plan!.rest && !files.length) return this.answered(`Opened ${names}.`);
+    turn.text = `${plan!.rest || meant}\n(${names} ${opened.length > 1 ? 'were' : 'was'} just opened for this.)`;
+    return true;
+  }
+
+  /** One of the small things that need neither a picture nor a model. The same rules apply as to everything else. */
+  private async quickly(q: Quick): Promise<false> {
+    await this.d.input.arm();
+    let r: Outcome;
+    if (q.scroll) {
+      const w = (await this.d.perception.frontWindow())?.bounds;
+      this.check();
+      if (!w) return this.answered('There is no window to scroll in.');
+      r = await this.perform({ kind: 'scroll', at: { x: w.x + w.width / 2, y: w.y + w.height / 2 }, dx: 0, dy: q.scroll }, q.said, q.said);
+    } else r = q.type ? await this.type({ text: q.type, submit: false, why: 'Type', effect: 'none' }) : await this.keys({ keys: q.keys!, why: '', effect: 'none' });
+    return this.answered(r.halt ? 'That did not work. Say it once more, or in other words.' : q.said);
+  }
+
+  /** Ends a task that took no model. */
+  private answered(text: string, fix?: ChatMessage['fix']): false {
+    this.conversation.add({ role: 'assistant', text, calls: [] });
+    this.say('agent', text, fix);
+    this.d.speech.say(text, 'answer');
+    this.d.journal.write({ kind: 'answer', text });
+    return false;
+  }
+
+  /** How often this step occurs among the last ten. Scrolling and waiting are meant to be repeated. */
+  private repeats(calls: ToolCall[]): number {
+    const step = calls.filter((c) => ['click', 'drag', 'type_text', 'press_keys', 'open_app', 'focus_window'].includes(c.name)).map((c) => {
+      // The words change from one time to the next, and the place by a few pixels.
+      const place = (v: number): number => (Math.abs(v) <= 1 ? Math.round(v * 60) : Math.round(v / 15));
+      try {
+        return c.name + JSON.stringify({ ...(JSON.parse(c.arguments || '{}') as object), why: '' }, (_, v) => (typeof v === 'number' ? place(v) : v));
+      } catch {
+        return c.name + c.arguments;
+      }
+    }).join();
+    if (!step) return 0;
+    this.trail = [...this.trail.slice(-9), step];
+    return this.trail.filter((s) => s === step).length;
+  }
+
+  /** Waits out pauses, takeovers and speech. Reports what it waited for, if anything. */
+  private async gate(arm = true): Promise<'paused' | 'user' | null> {
+    let waited: 'paused' | 'user' | null = null;
+    while (!this.stopping && (this.blocked || this.held)) {
+      if (this.blocked) {
+        waited = this.blocked;
+        this.phase(this.blocked, this.blocked === 'user' ? 'You have control' : 'Paused');
+        this.d.overlay.send({ t: 'mode', mode: 'off' });
+        if (this.blocked === 'user' && this.d.settings().control.afterTakeover === 'resume') {
+          this.resumeTimer = setTimeout(() => this.resume(), 5000);
+        }
+      }
+      await new Promise<void>((r) => {
+        this.wake = r;
+      });
+      if (this.resumeTimer) clearTimeout(this.resumeTimer);
+    }
+    if (this.stopping) throw new Interrupted();
+    // Every turn starts here, including after an approval that was cut short while input was locked.
+    if (arm) await this.d.input.arm();
+    return waited;
+  }
+
+  private release(): void {
+    this.wake?.();
+    this.wake = null;
+  }
+
+  private interrupt(): void {
+    this.turn.abort(new Interrupted());
+    this.pendingApproval?.resolve(false);
+    this.pendingQuestion?.resolve('');
+    this.release();
+  }
+
+  private check(): void {
+    if (this.stopping || this.turn.signal.aborted) throw new Interrupted();
+  }
+
+  // ---- Seeing ----------------------------------------------------------------
+
+  private async look(note: string): Promise<void> {
+    const screen = this.screenWanted;
+    this.screenWanted = undefined;
+    this.observation = await this.d.perception.observe({ frame: FRAME, screen }, this.turn.signal);
+    this.check();
+    this.actedSinceLook = false;
+    this.conversation.add({ role: 'observation', text: describe(this.observation, note), images: this.observation.images });
+  }
+
+  // ---- Thinking --------------------------------------------------------------
+
+  /** Asks Claude, and carries out each move as soon as it is known. Null when the answer broke off after some of them. */
+  private async think(): Promise<Reply | null> {
+    for (let attempt = 1; ; attempt++) {
+      this.check();
+      this.phase('thinking', this.d.state().status || 'Thinking');
+      this.clicked = false;
+      const batch: Batch = (this.batch = { ran: [], look: false, halted: false, changed: true });
+      let doing = Promise.resolve(), next = '', waits = false, broken: unknown = null;
+      try {
+        const reply = await this.d.claude.next({ turns: this.conversation.turns, taught: this.taught }, (what) => {
+          next = what;
+          this.phase('thinking', what);
+        }, this.turn.signal, (move) => {
+          doing = doing.then(async () => {
+            // The whole answer decides about words that stand there already.
+            waits ||= Boolean(this.typesAgain([move], true));
+            if (!waits && !broken) await this.step(move);
+          }).catch((err: unknown) => { broken ??= err; });
+        });
+        await doing;
+        if (broken) throw broken;
+        this.check();
+        if (reply.text) this.say('agent', reply.text);
+        return reply;
+      } catch (err) {
+        await doing;
+        if (batch.ran.length) {
+          this.conversation.add({ role: 'assistant', text: '', calls: batch.ran.map((r) => r.call), did: next });
+          for (const { call, text } of batch.ran) this.result(call, text);
+        }
+        if (!(err instanceof ModelError) || err.kind === 'aborted') throw err;
+        this.d.trouble(err);
+        // Nobody else can go on with the task, so a hiccup is given a second chance.
+        if (attempt > 1 || !['stopped', 'timeout', 'offline'].includes(err.kind)) throw err;
+        if (batch.ran.length) return null;
+        if (err.kind === 'offline') {
+          this.phase('thinking', 'Connecting again');
+          await this.d.sleep(2500, this.turn.signal);
+        }
+      }
+    }
+  }
+
+  // ---- Acting ------------------------------------------------------------------
+
+  /** Carries out what of a reply is not done yet, and waits for the screen to follow. Returns whether a new look is needed. */
+  private async act(calls: ToolCall[]): Promise<boolean> {
+    const { batch } = this;
+    for (const { call, text } of batch.ran) this.result(call, text);
+    const rest = calls.slice(batch.ran.length);
+    const twice = this.typesAgain(rest);
+    if (twice) {
+      batch.halted = true;
+      rest.forEach((c, i) => this.result(c, i ? 'Not run: see above.' : twice));
+      return true;
+    }
+    for (const call of rest) {
+      await this.step(call);
+      this.result(call, batch.ran.at(-1)!.text);
+    }
+    if (batch.look && this.actedSinceLook) batch.changed = await this.settle();
+    return batch.look || batch.halted;
+  }
+
+  private async step(call: ToolCall): Promise<void> {
+    const { batch } = this;
+    const note = (text: string): void => void batch.ran.push({ call, text });
+    if (batch.halted) return note('Not run: an earlier step in this batch did not go as expected.');
+    this.check();
+    if (this.held) await this.gate();
+    let parsed: ParsedCall;
+    try {
+      parsed = parseCall(call.name, call.arguments);
+    } catch (err) {
+      batch.halted = true;
+      return note(`Error: ${(err as Error).message}`);
+    }
+    // What was just opened has to be there before anything is typed into it.
+    if (this.opening && !['open_app', 'wait', 'set_plan'].includes(parsed.name)) await this.settle();
+    const outcome = await this.execute(parsed);
+    note(outcome.text);
+    batch.look ||= outcome.look;
+    batch.halted = Boolean(outcome.halt);
+    this.check();
+  }
+
+  private async settle(): Promise<boolean> {
+    const { opening } = this;
+    this.opening = false;
+    return this.d.perception.settle({ since: this.actedAt, quietMs: opening ? 300 : 100, maxMs: opening ? 3000 : 1500 }, this.turn.signal);
+  }
+
+  /** Whether the last moves can be believed without another picture. A click that changed nothing on the screen may have missed. */
+  private wentWell(calls: ToolCall[]): boolean {
+    return !this.batch.halted && (this.batch.changed || !calls.some((c) => c.name === 'click' || c.name === 'drag'));
+  }
+
+  /** The model sometimes does a whole step again, and the word would stand there twice. It is told once, then it may. */
+  private typesAgain(calls: ToolCall[], onlyAsk = false): string {
+    const { text, window } = this.typed;
+    if (this.toldTwice || text.trim().length < 3 || window !== this.observation?.front?.id) return '';
+    if (!calls.some((c) => c.name === 'type_text' && (JSON.parse(c.arguments) as { text?: unknown }).text === text)) return '';
+    if (!onlyAsk) this.toldTwice = true;
+    return `Not done: "${text.slice(0, 60)}" was typed here already. If the picture shows it, go on with the next part. If it belongs there twice, do this again.`;
+  }
+
+  private result(call: ToolCall, text: string): void {
+    this.conversation.add({ role: 'tool', callId: call.id, name: call.name, text });
+  }
+
+  private pointFor(a: { element?: string; x?: number; y?: number }): Point | null {
+    const o = this.observation;
+    if (!o) return null;
+    if (a.element) {
+      const e = o.elements.get(a.element);
+      return e ? { x: e.bounds.x + e.bounds.width / 2, y: e.bounds.y + e.bounds.height / 2 } : null;
+    }
+    if (a.x === undefined || a.y === undefined) return null;
+    // From a position in the picture, 0 to 1000 each way, to the desktop. Null when it is not on the screen.
+    const { view, screen: { bounds: b } } = o;
+    const x = view.x + (a.x / 1000) * view.width, y = view.y + (a.y / 1000) * view.height;
+    if (x < b.x || y < b.y || x > b.x + b.width || y > b.y + b.height) return null;
+    // Stay a hair inside the edge: the far edge belongs to the next screen.
+    return { x: Math.min(x, b.x + b.width - 1), y: Math.min(y, b.y + b.height - 1) };
+  }
+
+  private where(a: { element?: string; x?: number; y?: number }): Point {
+    const p = this.pointFor(a);
+    if (p) return p;
+    if (a.element) throw new Error(`Control "${a.element}" is not in the latest list. Use an id from the newest screenshot, or coordinates.`);
+    if (a.x === undefined || a.y === undefined) throw new Error('Give either an element id or both x and y.');
+    throw new Error(`Point ${a.x},${a.y} is outside the screen.`);
+  }
+
+  /** Smallest listed control that contains the point. */
+  private listedAt(p: Point): UiElement | null {
+    let best: UiElement | null = null;
+    for (const e of this.observation?.elements.values() ?? []) {
+      const b = e.bounds;
+      if (p.x < b.x || p.y < b.y || p.x > b.x + b.width || p.y > b.y + b.height) continue;
+      if (!best || b.width * b.height < best.bounds.width * best.bounds.height) best = e;
+    }
+    return best;
+  }
+
+  private async execute(call: ParsedCall): Promise<Outcome> {
+    try {
+      switch (call.name) {
+        case 'click': return await this.click(call.args);
+        case 'move': {
+          const at = this.where(call.args);
+          return await this.perform({ kind: 'move', at }, call.args.why || 'Hover', 'Moved the pointer.');
+        }
+        case 'drag': return await this.drag(call.args);
+        case 'scroll': {
+          const { direction, amount, why } = call.args;
+          const hasTarget = call.args.element !== undefined || call.args.x !== undefined;
+          const at = hasTarget ? this.where(call.args) : this.centre();
+          const sign = direction === 'up' || direction === 'left' ? -1 : 1;
+          const vertical = direction === 'up' || direction === 'down';
+          return await this.perform(
+            { kind: 'scroll', at, dx: vertical ? 0 : sign * amount, dy: vertical ? sign * amount : 0 },
+            why || `Scroll ${direction}`, `Scrolled ${direction} ${amount}.`,
+          );
+        }
+        case 'type_text': return await this.type(call.args);
+        case 'press_keys': return await this.keys(call.args);
+        case 'open_app': return await this.open(call.args);
+        case 'focus_window': {
+          const w = this.observation?.windows.get(call.args.window);
+          if (!w) return { text: `Error: no window "${call.args.window}" in the latest list.`, look: true, halt: true };
+          this.phase('acting', call.args.why || `Switch to ${w.name}`);
+          this.actedAt = Date.now();
+          const ok = await this.d.input.focusWindow(w.id);
+          this.actedSinceLook = true;
+          this.selected = false;
+          this.log('action', `Switched to ${w.name}`, ok ? 'done' : 'failed');
+          return { text: ok ? 'Window is in front.' : 'The system did not allow switching to that window.', look: true, halt: !ok };
+        }
+        case 'look':
+          this.screenWanted = call.args.screen;
+          return { text: 'A new image follows.', look: true };
+        case 'wait':
+          this.phase('acting', call.args.why || 'Waiting');
+          await this.d.sleep(call.args.seconds * 1000, this.turn.signal);
+          return { text: 'Waited.', look: true };
+        case 'draw': return this.draw(call.args);
+        case 'set_plan':
+          this.d.update({ plan: call.args.steps });
+          return { text: 'Shown to the user.', look: false };
+        case 'ask_user': {
+          const answer = await this.ask(call.args.question, call.args.options);
+          return { text: `The user answered: ${answer}`, look: true };
+        }
+      }
+    } catch (err) {
+      if (err instanceof Interrupted || this.turn.signal.aborted) throw new Interrupted();
+      return { text: `Error: ${(err as Error).message}`, look: true, halt: true };
+    }
+  }
+
+  private centre(): Point {
+    const w = this.observation?.front?.bounds ?? this.observation!.screen.bounds;
+    return { x: w.x + w.width / 2, y: w.y + w.height / 2 };
+  }
+
+  /**
+   * A one-line field that has the cursor. In a window that asks for a file name the old name is selected, ready
+   * to be replaced. A click would undo that, and the new name would end up behind the old one.
+   */
+  private async hasCursor(target: UiElement | null): Promise<boolean> {
+    if (target?.role !== 'textbox' || target.bounds.height > 60) return false;
+    const f = await this.d.perception.focusedControl();
+    this.check();
+    return f?.role === 'textbox' && Math.abs(f.bounds.x - target.bounds.x) < 2 && Math.abs(f.bounds.y - target.bounds.y) < 2 && Math.abs(f.bounds.width - target.bounds.width) < 2;
+  }
+
+  private async click(a: Extract<ParsedCall, { name: 'click' }>['args']): Promise<Outcome> {
+    const at = this.where(a);
+    if (!a.element) {
+      // The first click may change everything, such as close the window. The next one is only good if its place still looks the same.
+      if (this.clicked) {
+        await this.d.perception.settle({ since: this.actedAt, quietMs: 60, maxMs: 600 }, this.turn.signal);
+        this.check();
+        if ((await this.d.perception.drift(at)) > 0.2) return { text: 'Not clicked yet: look at the new screenshot first.', look: true, halt: true };
+      }
+      this.clicked = true;
+    }
+    const modifiers = a.modifiers.map((m) => parseSequence(m)[0]!.key).filter((m): m is Modifier => (MODIFIERS as readonly string[]).includes(m));
+
+    // The picture may be stale by the time the model answers. Never click on something it did not see.
+    if (!this.actedSinceLook && this.driftSkips < 2 && (await this.d.perception.drift(at)) > 0.4) {
+      this.driftSkips++;
+      return { text: 'Not clicked: the screen changed at that spot after your screenshot. Look at the new one.', look: true, halt: true };
+    }
+    this.driftSkips = 0;
+
+    const listed = a.element ? (this.observation?.elements.get(a.element) ?? null) : this.listedAt(at);
+    const live = await this.d.perception.controlAt(at);
+    this.check();
+    const front = this.observation?.front;
+    const target = live?.name ? live : (listed ?? live);
+    const name = target?.name || a.why;
+    const verb = a.count === 2 ? 'Double-click' : a.button === 'right' ? 'Right-click' : 'Click';
+    const action = `${verb}${name ? ` “${name.slice(0, 60)}”` : ''}${front ? ` in ${front.name}` : ''}`;
+
+    const base = { app: front?.app ?? '', title: front?.title ?? '', declared: a.effect, kind: 'click' as const };
+    const candidates: UiElement[] = [listed, live].filter((e): e is UiElement => Boolean(e?.name));
+    // With no accessible name to check, the model's own description of the click is the best evidence left.
+    const verdicts = candidates.length
+      ? candidates.map((target) => assess({ ...base, target }))
+      : [assess({ ...base, target: { role: 'button', name: a.why } })];
+    const refused = await this.guard(verdicts, action, undefined, target?.bounds ?? { x: at.x - 18, y: at.y - 18, width: 36, height: 36 });
+    if (refused) return refused;
+
+    if (a.count === 1 && a.button === 'left' && !modifiers.length && (await this.hasCursor(target))) return { text: 'Not needed: this field has the cursor already. Type now.', look: true };
+
+    this.selected = /^select all\b/i.test(target?.name ?? '');
+    return this.perform({ kind: 'click', at, button: a.button, count: a.count, modifiers }, a.why || action,
+      a.button === 'left' && /^save\b(?! as)/i.test(target?.name ?? '') ? SAVED : a.button === 'left' && /^close( window)?$/i.test(target?.name ?? '') ? CLOSED : `Clicked${target?.name ? ` "${target.name}" (${target.role})` : ''}.`);
+  }
+
+  private async drag(a: Extract<ParsedCall, { name: 'drag' }>['args']): Promise<Outcome> {
+    const from = this.where(a.from);
+    const to = this.where(a.to);
+    const front = this.observation?.front;
+    const target = (await this.d.perception.controlAt(to)) ?? this.listedAt(to);
+    const refused = await this.guard(
+      [assess({ kind: 'drag', app: front?.app ?? '', title: front?.title ?? '', declared: a.effect, target })],
+      a.why || 'Drag', undefined, target?.bounds,
+    );
+    return refused ?? this.perform({ kind: 'drag', from, to }, a.why || 'Drag', 'Dragged.');
+  }
+
+  private async context(): Promise<{ app: string; name: string; title: string; focused: UiElement | null }> {
+    const [front, focused] = await Promise.all([this.d.perception.frontWindow(), this.d.perception.focusedControl()]);
+    this.check();
+    return { app: front?.app ?? '', name: front?.name || 'the active app', title: front?.title ?? '', focused };
+  }
+
+  /**
+   * The model often selects everything where it means to add a
+   * line, which would wipe the text. It is told once. After that the user is asked.
+   */
+  private wouldWipe(inputs: RiskInput[]): Outcome | null {
+    if (this.toldToAdd || !inputs.some(wipes)) return null;
+    this.toldToAdd = true;
+    return { text: 'Not done: everything is selected, so this would replace the whole text. To add to it, press ctrl+end first, then enter, then type only what is new.', look: true, halt: true };
+  }
+
+  private async type(a: Extract<ParsedCall, { name: 'type_text' }>['args']): Promise<Outcome> {
+    const ctx = await this.context();
+    const base = { app: ctx.app, title: ctx.title, focused: ctx.focused, declared: a.effect };
+    const inputs: RiskInput[] = [{ kind: 'type', text: a.text, selected: this.selected, ...base }];
+    if (a.submit) inputs.push({ kind: 'keys', combos: [{ modifiers: [], key: 'enter' }], ...base });
+    const refused = this.wouldWipe(inputs) ?? await this.guard(
+      inputs.map(assess), `Type${a.submit ? ' and press Enter' : ''} in ${ctx.name}`, a.text, ctx.focused?.bounds,
+    );
+    if (refused) return refused;
+
+    this.selected = false;
+    this.d.overlay.send({ t: 'typing', text: a.text.replace(/\s+/g, ' ').slice(0, 60) });
+    const typed = await this.perform({ kind: 'type', text: a.text }, a.why || 'Type', `Typed ${a.text.length} characters.`);
+    this.d.overlay.send({ t: 'typing', text: '' });
+    if (!typed.halt) this.typed = { text: a.text, window: this.observation?.front?.id ?? '' };
+    if (typed.halt || !a.submit) return typed;
+    const sent = await this.perform({ kind: 'keys', combos: [{ modifiers: [], key: 'enter' }] }, a.why || 'Press Enter', 'Pressed Enter.');
+    return { ...sent, text: `${typed.text} ${sent.text}` };
+  }
+
+  private async keys(a: Extract<ParsedCall, { name: 'press_keys' }>['args']): Promise<Outcome> {
+    const combos = parseSequence(a.keys as string | string[]);
+    const label = combos.map((c) => formatCombo(c, this.d.platform)).join(' ');
+    const ctx = await this.context();
+    const input: RiskInput = { kind: 'keys', combos, app: ctx.app, title: ctx.title, focused: ctx.focused, declared: a.effect, selected: this.selected };
+    const refused = this.wouldWipe([input]) ?? await this.guard([assess(input)], `Press ${label} in ${ctx.name}`, undefined, ctx.focused?.bounds);
+    if (refused) return refused;
+    this.selected = followSelection(combos, this.selected).selected;
+    const last = combos.at(-1)!;
+    const atEnd = last.key === 'end' && !last.modifiers.includes('shift') && /^(textbox|document)$/.test(ctx.focused?.role ?? '');
+    const saves = last.key === 's' && /^(ctrl|meta)$/.test(last.modifiers.join());
+    const closes = last.key === 'f4' && last.modifiers.join() === 'alt';
+    return this.perform({ kind: 'keys', combos }, a.why || `Press ${label}`, atEnd ? AT_END : saves ? SAVED : closes ? CLOSED : `Pressed ${label}.`);
+  }
+
+  /** Finds what is not an app, such as the settings page "sound", the way a person would, and at a pace the menu can follow. */
+  private async searchStart(a: { name: string; why: string }): Promise<Outcome> {
+    const why = a.why || `Look for ${a.name}`;
+    const step = async (name: 'press_keys' | 'type_text', args: object, pause: number): Promise<Outcome> => {
+      const call = parseCall(name, JSON.stringify({ ...args, why }));
+      const r = call.name === 'press_keys' ? await this.keys(call.args) : call.name === 'type_text' ? await this.type(call.args) : null;
+      if (!r?.halt) await this.d.sleep(pause, this.turn.signal);
+      return r!;
+    };
+    let r = await step('press_keys', { keys: ['win'] }, 700);
+    if (!r.halt) r = await step('type_text', { text: a.name }, 1200);
+    if (!r.halt) r = await step('press_keys', { keys: ['enter'] }, 700);
+    return r.halt ? r : { text: `No app is called "${a.name}". Searched the Start menu for it and pressed Enter.`, look: true };
+  }
+
+  private async open(a: { name: string; why: string }): Promise<Outcome> {
+    const refused = await this.guard([assess({ kind: 'open', name: a.name, app: '', title: '' })], `Open ${a.name}`);
+    if (refused) return refused;
+    this.phase('acting', a.why || `Open ${a.name}`);
+    this.actedAt = Date.now();
+    this.opening = true;
+    const r = await this.d.apps.open(a.name);
+    this.actedSinceLook = true;
+    this.selected = false;
+    this.log('action', `Open ${r.name}`, r.ok ? 'done' : r.message);
+    // It asked for the Start menu in the first place, and gets it when the quick way finds nothing.
+    if (!r.ok && this.d.platform === 'win32') return this.searchStart(a);
+    return { text: r.message, look: true, halt: !r.ok };
+  }
+
+  private draw(a: Extract<ParsedCall, { name: 'draw' }>['args']): Outcome {
+    const shapes: Shape[] = [];
+    for (const s of a.shapes) {
+      const e = s.element ? this.observation?.elements.get(s.element) : undefined;
+      if (s.element && !e) throw new Error(`Control "${s.element}" is not in the latest list.`);
+      const p = this.where(e ? { element: s.element } : s);
+      const q = s.x2 !== undefined && s.y2 !== undefined ? this.where({ x: s.x2, y: s.y2 }) : null;
+      const label = s.label;
+      if (s.kind === 'text') shapes.push({ kind: 'text', ...p, text: label ?? '' });
+      else if (s.kind === 'arrow') {
+        const from = q ? p : { x: p.x - 90, y: p.y - 70 };
+        const tip = q ?? p;
+        shapes.push({ kind: 'arrow', x1: from.x, y1: from.y, x2: tip.x, y2: tip.y, label });
+      } else if (s.kind === 'box') {
+        const r = e?.bounds ?? (q
+          ? { x: Math.min(p.x, q.x), y: Math.min(p.y, q.y), width: Math.abs(q.x - p.x), height: Math.abs(q.y - p.y) }
+          : { x: p.x - 40, y: p.y - 20, width: 80, height: 40 });
+        shapes.push({ kind: 'box', ...r, label });
+      } else {
+        // Around a control, an oval that clears its corners without swallowing the neighbours.
+        const r = q ? Math.max(16, Math.hypot(q.x - p.x, q.y - p.y)) : 34;
+        shapes.push({ kind: 'circle', ...p, rx: e ? e.bounds.width * 0.56 + 10 : r, ry: e ? e.bounds.height * 0.7 + 8 : r, label });
+      }
+    }
+    this.d.overlay.send({ t: 'draw', shapes, replace: !a.keep });
+    return { text: shapes.length ? 'Drawn on the user’s screen.' : 'Cleared.', look: false };
+  }
+
+  private async perform(op: DesktopOp, label: string, done: string): Promise<Outcome> {
+    this.check();
+    this.phase('acting', label);
+    this.d.overlay.send({ t: 'mode', mode: 'working' });
+    this.actedAt = Date.now();
+    const r = await this.d.input.perform(op, label, this.turn.signal);
+    this.actedSinceLook = true;
+    this.log('action', label, r.ok ? 'done' : r.code);
+    if (r.ok) {
+      // What comes next may depend on what this moved the keyboard to.
+      await this.d.sleep(op.kind === 'click' || op.kind === 'keys' ? 40 : 8, this.turn.signal);
+      return { text: done, look: true };
+    }
+    this.check();
+    const partial = r.typed ? ` ${r.typed} characters had already been typed.` : '';
+    if (r.code === 'user') {
+      return { text: `Interrupted: the user moved the mouse, so this step may not have finished.${partial} Check the screen.`, look: true, halt: true };
+    }
+    return { text: `Error: ${r.message}${partial}`, look: true, halt: true };
+  }
+
+  // ---- Asking --------------------------------------------------------------------
+
+  /** Returns an outcome when the action must not happen, or null to go ahead. */
+  private async guard(verdicts: Verdict[], action: string, detail?: string, rect?: { x: number; y: number; width: number; height: number }): Promise<Outcome | null> {
+    const refuse = verdicts.find((v) => v.action === 'refuse');
+    if (refuse) {
+      this.log('approval', action, 'refused');
+      return { text: `Refused: ${refuse.reason}`, look: true, halt: true };
+    }
+    const policy = this.d.settings().approvals;
+    const needs = (c: Category): boolean => ALWAYS_ASK.includes(c) || policy[c as keyof typeof policy] !== 'allow';
+    const ask = verdicts.find((v) => v.action === 'ask' && needs(v.category));
+    if (!ask || ask.action !== 'ask') return null;
+
+    const id = uid();
+    // Locked while the question is up, so the agent cannot click its own Approve button.
+    this.d.input.disarm();
+    this.d.overlay.send({ t: 'mode', mode: 'asking' });
+    if (rect) this.d.overlay.send({ t: 'target', rect });
+    this.d.update({ approval: { id, category: ask.category, action, detail, reason: ask.reason } });
+    this.phase('approval', 'Waiting for your OK');
+    this.d.speech.say(`${action}? ${ask.reason}`, 'prompt');
+
+    const yes = await new Promise<boolean>((resolve) => {
+      this.pendingApproval = { id, resolve };
+    });
+    this.pendingApproval = null;
+    this.d.speech.hush();
+    this.d.update({ approval: null });
+    this.d.overlay.send({ t: 'target', rect: null });
+    this.log('approval', action, yes ? 'approved' : 'declined');
+    this.check();
+    await this.d.input.arm();
+    if (yes) return null;
+    return { text: 'The user declined this action. Do not try it another way. Ask what they would like instead, or carry on without it.', look: true, halt: true };
+  }
+
+  private async ask(text: string, options: string[]): Promise<string> {
+    const id = uid();
+    this.d.input.disarm();
+    this.d.overlay.send({ t: 'mode', mode: 'asking' });
+    this.say('agent', text);
+    this.d.update({ question: { id, text, options } });
+    this.phase('question', 'Waiting for your answer');
+    this.d.speech.say(text, 'prompt');
+    const answer = await new Promise<string>((resolve) => {
+      this.pendingQuestion = { id, resolve };
+    });
+    this.pendingQuestion = null;
+    this.d.speech.hush();
+    this.d.update({ question: null });
+    this.check();
+    await this.d.input.arm();
+    return answer;
+  }
+
+  private async confirmContinue(question: string): Promise<void> {
+    const answer = await this.ask(question, ['Keep going', 'Stop']);
+    if (/^(stop|no|cancel|quit)\b/i.test(answer.trim())) {
+      this.stop();
+      throw new Interrupted();
+    }
+  }
+
+  // ---- Reporting --------------------------------------------------------------------
+
+  private phase(phase: Phase, status: string): void {
+    this.d.update({ phase, status });
+  }
+
+  private say(role: ChatMessage['role'], text: string, fix?: ChatMessage['fix'], files: Given[] = []): void {
+    const m: ChatMessage = { id: uid(), role, text, fix, ...(files.length && { files: files.map((f) => ({ id: uid(), name: f.name, kind: f.kind, ...(f.kind === 'image' && { thumb: f.thumb }) })) }) };
+    this.d.update({ messages: [...this.d.state().messages, m].slice(-80) });
+  }
+
+  private log(kind: 'action' | 'approval', text: string, outcome: string): void {
+    this.d.journal.write({ kind, text, outcome, app: this.observation?.front?.app, screenshot: this.observation?.images[0] });
+  }
+
+  private fail(err: unknown): void {
+    const known = err instanceof ModelError;
+    const { until } = this.d.state().claude;
+    const text = (known && err.kind === 'limit' && until > Date.now() ? `Your Claude limit is used up until ${clock(until)}.` : err instanceof Error ? err.message : 'Something went wrong.') + (known && err.kind === 'rejected' && err.detail ? ` (${err.detail})` : '');
+    this.say('error', text, known ? (err.kind === 'signed-out' ? 'model' : undefined) : /permission|allow|recording|monitoring/i.test(text) ? 'permissions' : undefined);
+    this.d.journal.write({ kind: 'error', text });
+  }
+}
