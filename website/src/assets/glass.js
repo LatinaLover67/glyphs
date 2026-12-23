@@ -150,6 +150,8 @@ void main() {
     r = reflect(r, m); s += m * 0.012;
   }
   vec3 seen, exit = back * s;
+  // Light that is trapped inside takes on the colours right behind it. Anything darker looks like a crack.
+  vec3 trapped = max(liquid((uPlace + exit.xy * uRadius) / uSize), mix(uInk, uMate, 0.5 + 0.5 * n.y) * 0.4) * 0.85;
   // How fast the view changes from point to point: where it races, the words are read from a smaller copy.
   vec3 mid = refract(r, m, IOR);
   if (dot(mid, mid) < 0.5) mid = reflect(r, m);
@@ -158,8 +160,7 @@ void main() {
     vec3 out_ = refract(r, m, IOR + (float(c) - 1.0) * 0.045);
     if (dot(out_, out_) < 0.5) out_ = reflect(r, m);
     out_ = back * out_;
-    // Light that cannot get out on the far side shows the room, softly, and never plain black.
-    vec3 room = studio(out_) * 0.7 + mix(uInk, uMate, 0.5 + 0.5 * n.y) * 0.4;
+    vec3 room = trapped + studio(out_) * 0.35;
     seen[c] = mix(room, behind(wall(exit, out_), dx, dy), smoothstep(-0.02, -0.34, out_.z))[c];
   }
   vec3 tint = mix(vec3(1.0), mix(uInk, uMate, 0.55 + 0.45 * sign(p.x + p.y)), 0.55);
