@@ -16,7 +16,6 @@ Plain HTML, CSS and JavaScript. No packages, no cookies, nothing loaded from oth
 ## Putting it online
 
 1. In Vercel, import the GitHub repository and set **Root Directory** to `website`. Everything else is in `vercel.json`. Each push to the main branch then publishes the site.
-2. Switch on **Analytics** in the Vercel project to count visits, without cookies.
-3. In [Google Search Console](https://search.google.com/search-console), add the address as a *URL prefix*, choose *HTML tag*, put the code into `googleVerification`, push, press *Verify*, and submit `sitemap.xml`.
+2. In [Google Search Console](https://search.google.com/search-console), add the address as a *URL prefix*, choose *HTML tag*, put the code into `googleVerification`, push, press *Verify*, and submit `sitemap.xml`.
 
 The main button leads to the code. Once a GitHub release holds `Glyphs-Setup.exe`, set `installer` to `true` in `site.json`, and it becomes the download.

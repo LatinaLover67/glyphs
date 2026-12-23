@@ -55,8 +55,6 @@ const words = {
   year: site.updated.slice(0, 4),
   updated: new Date(`${site.updated}T12:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' }),
   verification: site.googleVerification ? `<meta name="google-site-verification" content="${site.googleVerification}">` : '',
-  // Counts visits without cookies. Vercel only serves this once Web Analytics is switched on for the project.
-  analytics: env.VERCEL_ENV === 'production' ? '<script defer src="/_vercel/insights/script.js"></script>' : '',
 };
 const parts = {};
 for (const f of await readdir(join(src, 'parts'))) parts[f.replace('.html', '')] = await readFile(join(src, 'parts', f), 'utf8');

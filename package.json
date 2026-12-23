@@ -5,7 +5,7 @@
   "description": "A desktop assistant that sees your screen and works alongside you.",
   "license": "MIT",
   "private": true,
-  "updates": "",
+  "updates": "LatinaLover67/glyphs",
   "type": "module",
   "main": "dist/main.cjs",
   "scripts": {
