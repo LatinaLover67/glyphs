@@ -104,8 +104,7 @@
           k = (mid - a) / (z - a);
         }
       }
-      // Without motion the glass has one fixed place per section.
-      k = motion.still ? Math.round(k) : k * k * (3 - 2 * k);
+      k = k * k * (3 - 2 * k);
       const a = look(from.id), b = look(to.id), one = (n, d = 0) => mix(a[n] ?? d, b[n] ?? d, k);
       const place = {
         x: one('x') * w + Math.sin(time * 0.5) * 7, y: one('y') * h + Math.sin(time * 0.72) * 11,
@@ -118,7 +117,7 @@
       if (tip) {
         const x = tip.x + 15, y = tip.y + 15, g = light?.at;
         const there = g && Math.hypot(g.x - x, g.y - y) < 60 && g.size < 90;
-        Object.assign(place, { x, y, size: 56, tilt: [0, 0, 0], fade: there || motion.still ? 0 : 1, pull: 0, rate: 6.5 });
+        Object.assign(place, { x, y, size: 56, tilt: [0, 0, 0], fade: there ? 0 : 1, pull: 0, rate: 6.5 });
       }
       if (document.querySelector('.night-out')) place.dim *= 0.45;
       return place;
@@ -131,28 +130,13 @@
       let n = 0;
       for (const e of all) if (e.isIntersecting) { e.target.style.setProperty('--late', `${n++ * 0.09}s`); e.target.classList.add('in'); seen.unobserve(e.target); }
     }, { rootMargin: '0px 0px -9% 0px' });
-    const settle = () => {
-      if (motion.still) return root.classList.remove('moving');
-      // What is on the screen already stays there.
-      for (const el of document.querySelectorAll('[data-in]:not(.in)')) if (el.getBoundingClientRect().top < innerHeight) el.classList.add('in'); else seen.observe(el);
-      root.classList.add('moving');
-    };
-    settle();
-    motion.on(settle);
+    // What is on the screen already stays there.
+    for (const el of document.querySelectorAll('[data-in]')) if (el.getBoundingClientRect().top < innerHeight) el.classList.add('in'); else seen.observe(el);
+    root.classList.add('moving');
   }
 
-  // ---- The switch for motion ------------------------------------------------------------------------
-  const switches = document.querySelectorAll('.motion'), offer = $('offer');
-  const label_ = () => {
-    for (const el of switches) { el.title = motion.still ? 'Play the motion' : 'Pause the motion'; el.setAttribute('aria-label', el.title); el.hidden = false; }
-    if (offer) offer.hidden = !(motion.still && motion.asked);
-  };
-  for (const el of switches) el.addEventListener('click', () => motion.set(motion.still));
-  offer?.querySelector('button').addEventListener('click', () => motion.set(true));
-  label_();
-  motion.on(label_);
-
-  // Where the computer asks for less motion, the browser scrolls in steps. Someone who turned the motion on gets a glide.
+  // With Windows' animation effects switched off, the browser scrolls in steps. This page glides there too.
+  const steps = matchMedia('(prefers-reduced-motion: reduce)');
   let goal = 0, place_ = 0, gliding = 0, before = 0;
   const glide = (now) => {
     const s = Math.min(0.05, (now - before) / 1000 || 0.016);
@@ -168,16 +152,15 @@
     goal = Math.max(0, Math.min(root.scrollHeight - innerHeight, y));
     if (!gliding) { place_ = scrollY; before = 0; gliding = requestAnimationFrame(glide); }
   };
-  const ours_ = () => motion.asked && !motion.still;
   addEventListener('wheel', (e) => {
     // A touchpad is smooth by itself. Zooming and scrolling sideways stay as they are.
-    if (!ours_() || e.ctrlKey || e.shiftKey || e.defaultPrevented || (e.deltaMode === 0 && Math.abs(e.deltaY) < 60)) return;
+    if (!steps.matches || e.ctrlKey || e.shiftKey || e.defaultPrevented || (e.deltaMode === 0 && Math.abs(e.deltaY) < 60)) return;
     e.preventDefault();
     glideTo((gliding ? goal : scrollY) + e.deltaY * (e.deltaMode === 1 ? 33 : e.deltaMode === 2 ? innerHeight : 1));
   }, { passive: false });
   document.addEventListener('click', (e) => {
     const a = e.target.closest('a[href*="#"]'), to = a && a.pathname === location.pathname && a.hash && document.querySelector(a.hash);
-    if (!to || !ours_() || e.ctrlKey || e.metaKey || e.shiftKey || e.button) return;
+    if (!to || !steps.matches || e.ctrlKey || e.metaKey || e.shiftKey || e.button) return;
     e.preventDefault();
     history.pushState(null, '', a.hash);
     glideTo(scrollY + to.getBoundingClientRect().top - parseFloat(getComputedStyle(root).scrollPaddingTop) - parseFloat(getComputedStyle(to).scrollMarginTop));
@@ -218,7 +201,7 @@
     let run = 0, played = false, at = { x: 0, y: 0 };
 
     const over = new Error('over');
-    const wait = (ms, mine) => new Promise((go, no) => setTimeout(() => (mine === run ? go() : no(over)), motion.still ? Math.min(ms, 250) : ms));
+    const wait = (ms, mine) => new Promise((go, no) => setTimeout(() => (mine === run ? go() : no(over)), ms));
     const say = (text, kind = '') => {
       const el = document.createElement('span');
       el.className = kind === 'busy' ? 'swap shimmer' : 'swap';
@@ -245,7 +228,7 @@
     const fly = (to, text, mine) => new Promise((go, no) => {
       label.textContent = text;
       pointer.classList.add('shown');
-      const from = { ...at }, far = Math.hypot(to.x - from.x, to.y - from.y), ms = motion.still ? 1 : 520 + far * 0.95;
+      const from = { ...at }, far = Math.hypot(to.x - from.x, to.y - from.y), ms = 520 + far * 0.95;
       const bend = { x: (from.x + to.x) / 2 - (to.y - from.y) * 0.18, y: (from.y + to.y) / 2 + (to.x - from.x) * 0.18 };
       const t0 = performance.now();
       const step = (now) => {
@@ -305,7 +288,7 @@
       put(b.left - d.left + b.width * 0.8, b.top - d.top + 30);
       handed = tip;
       light?.go();
-      void start('dark', motion.still ? 0 : 900);
+      void start('dark', 900);
     }
 
     const TASKS = {
@@ -410,7 +393,7 @@
     }
     const ripple = (now) => {
       [...wave.children].forEach((el, i) => { el.style.transform = `scaleY(${0.14 + 0.8 * Math.abs(Math.sin(now / 170 + i * 0.9) * Math.sin(now / 410 + i * 0.35))})`; });
-      raf = motion.still ? 0 : requestAnimationFrame(ripple);
+      raf = requestAnimationFrame(ripple);
     };
     const down = () => {
       if (held) return;

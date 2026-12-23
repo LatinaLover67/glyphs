@@ -7,25 +7,6 @@
  */
 'use strict';
 
-/**
- * Does this page move? The computer's own setting decides, until the visitor presses the switch.
- */
-window.motion = (() => {
-  const asks = matchMedia('(prefers-reduced-motion: reduce)'), root = document.documentElement, told = [];
-  let choice = '';
-  try { choice = localStorage.getItem('motion') ?? ''; } catch { /* private window */ }
-  const still = () => (choice ? choice === 'off' : asks.matches);
-  const apply = () => { root.classList.toggle('still', still()); root.classList.toggle('lively', !still()); for (const f of told) f(); };
-  asks.addEventListener('change', apply);
-  apply();
-  return {
-    get still() { return still(); },
-    get asked() { return asks.matches; },
-    set(on) { choice = on ? 'on' : 'off'; try { localStorage.setItem('motion', choice); } catch { /* private window */ } apply(); },
-    on: (f) => told.push(f),
-  };
-})();
-
 window.glass = (() => {
   const SHARED = `#version 300 es
 precision highp float;
@@ -278,7 +259,7 @@ in vec2 aAt; out vec2 vAt; void main() { vAt = aAt * 0.5 + 0.5; gl_Position = ve
       for (const { gl: g, u } of entered ? [back, front] : [back]) {
         g.uniform2f(u('uSize'), w, h);
         g.uniform1f(u('uTime'), clock);
-        g.uniform1f(u('uScroll'), motion.still ? 0 : now.scroll / h);
+        g.uniform1f(u('uScroll'), now.scroll / h);
         g.uniform1f(u('uRipple'), now.ripple);
         g.uniform1f(u('uDim'), now.dim);
         g.uniform4f(u('uMouse'), mouse.x, 1 - mouse.y, mouse.speed, 0);
@@ -321,7 +302,7 @@ in vec2 aAt; out vec2 vAt; void main() { vAt = aAt * 0.5 + 0.5; gl_Position = ve
       gl.drawArrays(gl.TRIANGLES, 0, 3);
     };
 
-    // If the computer cannot keep up, it draws fewer points, and at the very end stands still.
+    // If the computer cannot keep up, it draws fewer points, and at the very end the panels stop looking through themselves. It always keeps moving.
     const pace = []; let calm = false;
     const watch = (ms) => {
       if (ms > 200) return;
@@ -339,9 +320,8 @@ in vec2 aAt; out vec2 vAt; void main() { vAt = aAt * 0.5 + 0.5; gl_Position = ve
       const ms = Math.min(100, time - last || 16), s = ms / 1000;
       if (last) watch(time - last);
       last = time;
-      const quiet = motion.still;
-      const ease = (rate) => (fresh || quiet ? 1 : 1 - Math.exp(-s * rate));
-      if (!quiet && !calm) clock += s * (1 + now.ripple * 1.5);
+      const ease = (rate) => (fresh ? 1 : 1 - Math.exp(-s * rate));
+      clock += s * (1 + now.ripple * 1.5);
 
       const mx = mouse.x, my = mouse.y;
       mouse.x = mix(mouse.x, mouse.tx, ease(4.5)); mouse.y = mix(mouse.y, mouse.ty, ease(4.5));
@@ -349,11 +329,11 @@ in vec2 aAt; out vec2 vAt; void main() { vAt = aAt * 0.5 + 0.5; gl_Position = ve
 
       const scrolled = scrollY - lastScroll;
       lastScroll = scrollY;
-      now.spin = mix(now.spin + (quiet ? 0 : scrolled / h * 0.85), 0, quiet ? 1 : 1 - Math.exp(-s * 2.6));
+      now.spin = mix(now.spin + scrolled / h * 0.85, 0, 1 - Math.exp(-s * 2.6));
       now.scroll = mix(now.scroll, scrollY, ease(7));
-      const to = pose(quiet ? 0 : time / 1000);
+      const to = pose(time / 1000);
       // Leaning towards the visitor's own cursor.
-      const lx = mouse.seen && !quiet ? mouse.x - 0.5 : 0, ly = mouse.seen && !quiet ? mouse.y - 0.5 : 0, pull = to.pull ?? 0.05;
+      const lx = mouse.seen ? mouse.x - 0.5 : 0, ly = mouse.seen ? mouse.y - 0.5 : 0, pull = to.pull ?? 0.05;
       if (!entered && front.ready() > 0) {
         // It floats in from the side, turning, and settles.
         entered = time;
@@ -362,7 +342,7 @@ in vec2 aAt; out vec2 vAt; void main() { vAt = aAt * 0.5 + 0.5; gl_Position = ve
       const k = ease((to.rate ?? 5.5) * (entered ? 0.32 + 0.68 * Math.min(1, (time - entered) / 2200) ** 2 : 1));
       now.x = mix(now.x, to.x + lx * w * pull, k);
       // Carried along with the page straight away, then eased, so it never seems to drag behind.
-      now.y = mix(now.y - (fresh || quiet ? 0 : scrolled * 0.45), to.y + ly * h * pull, k);
+      now.y = mix(now.y - (fresh ? 0 : scrolled * 0.45), to.y + ly * h * pull, k);
       now.size = mix(now.size, to.size, k);
       now.fade = mix(now.fade, to.fade, ease(to.fade < now.fade ? 9 : 5));
       now.dim = mix(now.dim, to.dim, ease(3.2));
@@ -375,7 +355,7 @@ in vec2 aAt; out vec2 vAt; void main() { vAt = aAt * 0.5 + 0.5; gl_Position = ve
       now.mate = now.mate.map((v, i) => mix(v, wanted[i], slow));
       fresh = false;
       paint();
-      if (!quiet || (!entered && front.ready() >= 0)) go();
+      go();
     };
     const go = () => { if (!frame && !document.hidden) frame = requestAnimationFrame(tick); };
 
@@ -386,7 +366,6 @@ in vec2 aAt; out vec2 vAt; void main() { vAt = aAt * 0.5 + 0.5; gl_Position = ve
     document.documentElement.addEventListener('pointerleave', () => { mouse.tx = 0.5; mouse.ty = 0.5; });
     addEventListener('scroll', go, { passive: true });
     document.addEventListener('visibilitychange', () => { last = 0; go(); });
-    motion.on(go);
     for (const c of [far, near]) c.addEventListener('webglcontextlost', () => { lost = true; document.documentElement.classList.remove('liquid'); });
     const again = () => { measure(); lay(); go(); };
     let later = 0;
@@ -396,7 +375,7 @@ in vec2 aAt; out vec2 vAt; void main() { vAt = aAt * 0.5 + 0.5; gl_Position = ve
     go();
     return {
       ink: (hex) => { ink = rgb(hex); go(); },
-      ripple: (v) => { ripple = motion.still ? 0 : v; },
+      ripple: (v) => { ripple = v; },
       go,
       get at() { return { x: now.x, y: now.y, size: now.size, fade: now.fade }; },
       get sharp() { return sharp; },

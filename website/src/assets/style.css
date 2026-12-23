@@ -124,15 +124,6 @@ body::before {
 @media (max-width: 760px) { .nav nav { display: none; } }
 
 .ends { display: flex; align-items: center; gap: 6px; }
-.motion { display: grid; place-items: center; width: 42px; height: 42px; border-radius: 50%; color: #e5e2f0; transition: background 0.25s, color 0.25s; }
-.motion:hover { background: rgb(255 255 255 / 0.14); color: #fff; }
-.motion svg { width: 18px; }
-.motion .play { fill: currentColor; }
-.motion .pause { fill: none; stroke: currentColor; stroke-width: 2.6; stroke-linecap: round; }
-.lively .motion .play, .still .motion .pause { display: none; }
-.offer { padding: 11px 12px 11px 20px; border-radius: 26px; }
-.offer button { margin-left: 8px; padding: 6px 15px; border-radius: 17px; background: var(--fill-strong); font-weight: 600; }
-.offer button:hover { background: var(--solid); color: var(--on-solid); }
 
 /* The beginning: large words, and the glass over them */
 .hero { position: relative; min-height: 100vh; min-height: 100svh; display: grid; align-content: center; gap: clamp(28px, 4.6vh, 50px); padding: 104px var(--edge) 44px; }
@@ -375,9 +366,4 @@ body::before {
 
 /* A computer that cannot keep up: the same glass, without looking through it. */
 .calm .sheet, .calm .key { backdrop-filter: none; background-color: rgb(20 17 36 / 0.82); }
-/* The visitor's computer asked for less motion, or the visitor paused it. */
-.still { scroll-behavior: auto; transition: none; }
-.still *, .still *::before, .still *::after, .still details::details-content { animation-duration: 1ms !important; animation-delay: 0ms !important; animation-iteration-count: 1 !important; transition-duration: 1ms !important; transition-delay: 0ms !important; }
-.still .shimmer { color: var(--text); background: none; }
-@media (prefers-reduced-motion: reduce) { html:not(.lively) { scroll-behavior: auto; } html:not(.lively) .lost img { animation: none; } }
 @media (prefers-reduced-transparency: reduce) { .sheet, .key, .hero .quiet { backdrop-filter: none; background: #17152a; } .window, .panel { background: light-dark(#f4f6f9, #17152a); } }
