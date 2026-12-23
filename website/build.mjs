@@ -42,9 +42,9 @@ const words = {
   origin, github,
   // "installer" in site.json: is there a GitHub release with Glyphs.exe to download?
   ...(site.installer ? {
-    download: `${github}/releases/latest/download/Glyphs-Setup.exe`,
+    download: `${github}/releases/latest/download/Glyphs.exe`,
     get: 'Download for Windows', getshort: 'Download',
-    getnote: `About 114 MB. ${site.signed ? 'Signed by SignPath Foundation.' : 'Windows may show a warning, because the installer is not code-signed yet.'} The <a href="${github}">source code</a> is public. <a href="/code-signing">Code signing policy</a>`,
+    getnote: `About 114 MB. ${site.signed ? 'Signed by SignPath Foundation' : 'Not code-signed yet, so Windows may show a warning. Signing through SignPath Foundation is planned'}: see the <a href="/code-signing">code signing policy</a>. The <a href="${github}">source code</a> is public.`,
   } : {
     download: `${github}#start`,
     get: 'Get it on GitHub', getshort: 'Get Glyphs',

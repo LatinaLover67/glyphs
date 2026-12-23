@@ -6,7 +6,7 @@ It thinks with Claude, through your own Claude plan: no key and no extra cost. Y
 
 ## Start
 
-**[Download Glyphs.exe](https://github.com/LatinaLover67/glyphs/releases/latest/download/Glyphs-Setup.exe)** for Windows 11, or see the [website](https://getglyphs.vercel.app). You need your own Claude plan. Windows may warn you when you open it, because the installer is not code-signed yet: see the [code signing policy](#code-signing-policy).
+**[Download Glyphs.exe](https://github.com/LatinaLover67/glyphs/releases/latest/download/Glyphs.exe)** for Windows 11, or see the [website](https://getglyphs.vercel.app). You need your own Claude plan. Windows may warn you when you open it, because the installer is not code-signed yet: see the [code signing policy](#code-signing-policy).
 
 Run it and press *Install*. Then it sets everything up with you:
 

@@ -187,7 +187,7 @@ jobs:
 
           If Glyphs is installed already, it updates by itself. ``latest.json`` is for that, and so is ``Glyphs-Setup.exe``, the same file under the name that older versions look for.
 
-          [Code signing policy]($env:SITE/code-signing) · [Privacy policy]($env:SITE/privacy)
+          [Code signing policy]($env:SITE/code-signing) (SignPath Foundation) · [Privacy policy]($env:SITE/privacy)
           "@ | Set-Content notes.md
           gh release create "v$env:VERSION" release/Glyphs.exe release/Glyphs-Setup.exe release/latest.json --title "Glyphs $env:VERSION" --notes-file notes.md --target $env:GITHUB_SHA
           if ($LASTEXITCODE) { exit 1 }
