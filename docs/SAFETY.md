@@ -65,13 +65,13 @@ Besides Claude, Glyphs goes online for these only:
 | Downloading voice | Once, when you press *Download voice* | huggingface.co and github.com. Every file is checked against a fixed fingerprint before it is used |
 | Pages you ask for | "Open Google Docs", "search YouTube for cats" | Your own browser opens them, with your words in the address when you asked for a search |
 
-Nothing is captured between tasks. The blur behind the panel is not a capture: Windows draws it, and Glyphs cannot read it. Coloured corners mark the screen being watched, and the microphone button is filled while it records.
+Between tasks nobody sees your screen. While you hold the key to talk, have just called it, or write a request, Glyphs already opens the picture of the screen, so that its first look takes no time. That picture stays in the memory of this computer, no still is taken from it, and it is closed again when the panel is closed, or after half a minute without a task. The blur behind the panel is not a capture: Windows draws it, and Glyphs cannot read it. Coloured corners mark the screen being watched, and the microphone button is filled while it records.
 
 **Glyphs only gets the files you hand it.** It cannot look for others, and it does not learn where they lie. They are read inside the panel's page, which is locked away from the rest of the computer, because a file can come from anywhere. They are kept in memory until you start a new conversation or quit. The history, if it is on, notes only their names. What a file says is treated as information; but as with web pages, no model resists every trick, and consequences still need your OK.
 
 **While the panel is on the screen, the microphone is open only while you hold the key to talk**, or between two presses of the microphone button. It closes by itself after two minutes, in case something lies on the keyboard.
 
-**In the system tray it is open all the time, to hear "Hey Glyphs".** Windows shows its microphone sign then. The first two seconds of what is said nearby are written down on this computer, compared with the phrase and forgotten. Nothing of it is shown, stored or sent. After a call it also takes what follows in the same breath. *Come when I say "Hey Glyphs, wake up"* under Settings, Voice, switches this off, and then the microphone is closed in the tray as well.
+**In the system tray it is open all the time, to hear "Hey Glyphs".** Windows shows its microphone sign then. The first two seconds of what is said nearby are written down on this computer, compared with the phrase and forgotten. Nothing of it is shown, stored or sent. After a call it also takes what you say within the next five seconds, and the panel shows that it listens. If the chosen microphone gives perfect silence, another one that is plugged in listens in its place. *Come when I say "Hey Glyphs, wake up"* under Settings, Voice, switches this off, and then the microphone is closed in the tray as well.
 
 **Glyphs asks Windows whether that one key is down.** For 0.4 seconds after it was pressed it also looks whether another key is pressed, to tell a shortcut from talking. It keeps nothing of this.
 

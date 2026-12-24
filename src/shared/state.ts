@@ -23,7 +23,7 @@ export interface ChatMessage {
   text: string;
   files?: Chip[];
   /** The part of Settings this is about. */
-  fix?: 'model' | 'permissions' | 'voice' | 'teach';
+  fix?: 'model' | 'permissions' | 'voice' | 'teach' | 'quicker';
 }
 
 export interface PlanStep {

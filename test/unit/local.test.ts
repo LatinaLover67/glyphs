@@ -10,7 +10,7 @@ import { download, DownloadError } from '../../src/services/local/download.ts';
 import { ModelError } from '../../src/services/local/errors.ts';
 import { LocalModel } from '../../src/services/local/model.ts';
 import { LocalServer } from '../../src/services/local/server.ts';
-import { isQuiet, split } from '../../src/services/local/sound.ts';
+import { isQuiet, silence, split } from '../../src/services/local/sound.ts';
 import { filesFor, HEARING_ARGS, type RemoteFile } from '../../src/services/local/spec.ts';
 
 const temp = mkdtempSync(join(tmpdir(), 'glyphs-local-'));
@@ -122,6 +122,21 @@ test('running: starts with the first recording, in the chosen language or in whi
   assert.equal(s.running, true);
   await until('it to stop', () => !s.running);
   assert.ok(HEARING_ARGS.join(' ').includes('--n-gpu-layers 0'), 'games keep the graphics card');
+});
+
+test('running: while it waits for its name, it stays', async () => {
+  let asked = 0;
+  const s: LocalServer = new LocalServer({ command: () => ({ exe: process.execPath, args: [fake] }), idleMs: 40, stay: () => {
+    if (++asked > 3) return false;
+    void s.use((c) => c.transcribe(Buffer.from(silence(0.3)), 'en'));
+    return true;
+  } });
+  await s.use((c) => c.transcribe(wav, 'en'));
+  await until('it to be asked again', () => asked > 1);
+  assert.equal(s.running, true);
+  await until('it to stop', () => !s.running);
+  assert.equal(asked, 4);
+  assert.ok(isQuiet(silence(0.3)) && silence(1).length === 32_044);
 });
 
 test('running: a crash and a full memory are told apart, and it starts again', async () => {

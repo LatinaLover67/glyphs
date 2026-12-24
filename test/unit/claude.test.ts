@@ -258,6 +258,45 @@ test('it finds the models of the plan by itself, and never uses one that costs e
   assert.deepEqual(readModels('nonsense'), []);
 });
 
+test('it notices when the chosen model keeps the user waiting, and which one would not', async () => {
+  let choice: Choice = { model: 'sonnet', effort: 'high' };
+  const { claude, next } = rig({ choice: () => choice });
+  await claude.refresh();
+  for (let i = 0; i < 5; i++) await next([user('hello')]);
+  assert.equal(claude['pace'].ms.length, 5);
+  assert.equal(claude.quicker, null, 'it is quick enough');
+  const { as } = claude['pace'], slow = (...ms: number[]) => { claude['pace'] = { as, ms }; return claude.quicker; };
+  assert.equal(slow(5000, 5000, 5000), null, 'too few to tell');
+  assert.equal(slow(900, 1000, 9000, 1100, 1200), null, 'one that took long says nothing');
+  assert.deepEqual(slow(5100, 4800, 1000, 5200), { as: 'claude-sonnet-5-6/high', now: 'Sonnet 5.6', seconds: 5, name: 'Opus 5.6' });
+  choice = { model: 'opus', effort: 'low' };
+  claude.changed();
+  assert.equal(claude.quicker, null, 'that was another one');
+  await next([user('hello')]);
+  assert.deepEqual([claude['pace'].as, claude['pace'].ms.length], ['claude-opus-5-6/low', 1]);
+  claude['pace'].ms = [5000, 5000, 5000, 5000];
+  assert.equal(claude.quicker, null, 'there is nothing quicker');
+  claude.stop();
+});
+
+test('one is kept ready for as long as Glyphs runs, and is a fresh one after the computer has slept', async () => {
+  const { claude, next } = rig({ stay: () => true, idleMs: 40 });
+  await claude.refresh();
+  claude.wake();
+  await new Promise((r) => setTimeout(r, 150));
+  assert.ok(claude['ready'], 'after a while without any request');
+  const before = claude['ready'];
+  claude.renew();
+  assert.ok(claude['ready'] && claude['ready'] !== before);
+  assert.match((await next([user('hello')])).text, /^1: .*hello/);
+  claude.stop();
+  const other = rig({ idleMs: 40 });
+  await other.claude.refresh();
+  other.claude.wake();
+  await new Promise((r) => setTimeout(r, 150));
+  assert.equal(other.claude['ready'], null, 'where there is little memory it is closed');
+});
+
 test('a limit of one model is over when another is chosen, a limit of the plan is not', async () => {
   let choice: Choice = { model: 'opus', effort: 'low' };
   const own = rig({ choice: () => choice });
@@ -277,7 +316,7 @@ test('a limit of one model is over when another is chosen, a limit of the plan i
 test('with more effort, silence is allowed to last longer', () => {
   const all = (['low', 'medium', 'high', 'xhigh', 'max'] as const).map((e) => SILENCE_MS[e]);
   assert.deepEqual(all, all.toSorted((a, b) => a - b));
-  assert.deepEqual(defaultSettings().claude, { model: 'opus', effort: 'low' });
+  assert.deepEqual(defaultSettings().claude, { model: 'opus', effort: 'low', slow: '' });
   for (const bad of ['default', 'opus[1m]', '--help', 'Opus', '']) assert.throws(() => mergeSettings(defaultSettings(), { claude: { model: bad } }), bad);
 });
 

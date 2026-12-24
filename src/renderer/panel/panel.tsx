@@ -11,7 +11,7 @@ import { readGiven } from './read.ts';
 import { useSurface } from './surface.ts';
 import { Wave } from './wave.tsx';
 
-const FIX_LABEL = { model: 'Connect Claude', permissions: 'Open permissions', voice: 'Open voice settings', teach: 'See what you taught me' } as const;
+const FIX_LABEL = { model: 'Connect Claude', permissions: 'Open permissions', voice: 'Open voice settings', teach: 'See what you taught me', quicker: 'Switch to the quick one' } as const;
 
 function Files({ files, onRemove }: { files: Chip[]; onRemove?: (id: string) => void }) {
   return (
@@ -108,6 +108,8 @@ function Panel({ s, held, news, setModel }: { s: AppState; held: string; news: b
   /** Where the mouse took hold of the panel, and whether it has moved away since. */
   const drag = useRef<{ x: number; y: number; moving: boolean } | null>(null);
   const dragged = useRef(false);
+  /** When it was last told that a request is being written. */
+  const wrote = useRef(0);
 
   const focusInput = useCallback(() => input.current?.focus(), []);
   useEffect(() => bridge.on('focus', focusInput), [focusInput]);
@@ -257,7 +259,7 @@ function Panel({ s, held, news, setModel }: { s: AppState; held: string; news: b
       onScroll={(e) => { const t = e.currentTarget; pinned.current = t.scrollHeight - t.scrollTop - t.clientHeight < 24; }}
     >
       <div className="rows">
-        {s.messages.map((m) => <Message key={m.id} m={m} seen={seen} onFix={(f) => (f === 'model' ? send('claude:connect') : send('settings:open', f))} />)}
+        {s.messages.map((m) => <Message key={m.id} m={m} seen={seen} onFix={(f) => (f === 'model' ? send('claude:connect') : f === 'quicker' ? send('claude:quicker') : send('settings:open', f))} />)}
         {s.plan.length > 0 && (
           <ol className="plan" aria-label="Steps">
             {s.plan.map((p, i) => <li key={i} className={p.status}><i aria-hidden="true">{p.status === 'done' && <Tick size={13} />}</i>{p.title}<span className="sr"> {p.status}</span></li>)}
@@ -370,7 +372,13 @@ function Panel({ s, held, news, setModel }: { s: AppState; held: string; news: b
                 onPointerDown={() => { send('panel:typing', true); if (!ready) setUp(); }}
                 onFocus={() => send('panel:typing', true)}
                 onBlur={() => send('panel:typing', false)}
-                onChange={(e) => setDraft(e.target.value)}
+                onChange={(e) => {
+                  setDraft(e.target.value);
+                  // Everything is made ready meanwhile, so that it can begin at once.
+                  if (!e.target.value.trim() || Date.now() - wrote.current < 5000) return;
+                  wrote.current = Date.now();
+                  send('panel:writing');
+                }}
                 onPaste={(e) => {
                   const { files } = e.clipboardData;
                   // A copied table comes as text and as a picture of it. The text is worth more.

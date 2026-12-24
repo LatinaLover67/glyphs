@@ -16,12 +16,16 @@ import { announcedBy, instructions, Moves, readClaude, tell, type Reply } from '
 
 const run = promisify(execFile);
 const IDLE_MS = 10 * 60_000;
+/** One that has waited for so long is replaced by a fresh one. */
+const STALE_MS = 3 * 3600_000;
 /** Every picture stays in the conversation. Beyond this many it starts anew, with the story so far in words. */
 const PICTURES = 40;
 /** Glyphs never runs into use that costs extra, so it stops a hair before the end. */
 const FULL = 0.99;
 /** New models turn up while Glyphs runs for weeks. */
 const DAY_MS = 24 * 3600_000;
+/** What feels slow for the first move of an answer, and of how many answers that is judged. */
+const SLOW_MS = 2500, ENOUGH = 4;
 
 export interface ClaudeOptions {
   dir: string;
@@ -29,10 +33,13 @@ export interface ClaudeOptions {
   onState: (s: ClaudeState) => void;
   /** Which Claude, and how hard it thinks. */
   choice?: () => Choice;
+  /** Whether one is kept ready even while nobody asks for anything. Otherwise it is closed after a while. */
+  stay?: () => boolean;
   online?: () => boolean;
   platform?: NodeJS.Platform;
   arch?: string;
-  /** Only tests replace the package and the program. */
+  /** Only tests are in such a hurry, and replace the package and the program. */
+  idleMs?: number;
   file?: RemoteFile;
   unpack?: (archive: string, into: string) => Promise<unknown>;
   program?: { exe: string; args: string[] };
@@ -69,12 +76,15 @@ export class Claude {
   /** The conversation of the running task, and one that is ready for the next. */
   private session: Session | null = null;
   private spare: Session | null = null;
+  private spareSince = 0;
   private idle: NodeJS.Timeout | undefined;
+  /** How long the first move of each of the last answers took, with the model and effort in use. */
+  private pace: { as: string; ms: number[] } = { as: '', ms: [] };
   /** Tells the interface when the limit is over. */
   private again: NodeJS.Timeout | undefined;
 
   constructor(o: ClaudeOptions) {
-    this.o = { choice: () => ({ model: 'sonnet', effort: 'low' }), online: () => true, platform: process.platform, arch: process.arch, unpack: systemTar, ...o };
+    this.o = { choice: () => ({ model: 'sonnet', effort: 'low' }), stay: () => false, idleMs: IDLE_MS, online: () => true, platform: process.platform, arch: process.arch, unpack: systemTar, ...o };
     this.file = o.file ?? packageFor(this.o.platform, this.o.arch);
   }
 
@@ -113,6 +123,19 @@ export class Claude {
     const { models } = this, { model } = this.o.choice();
     const one = (id: string): Model | undefined => models.find((m) => m.id === id);
     return one(model) ?? one(familyOf(model)) ?? one('opus') ?? models[0] ?? KNOWN[0]!;
+  }
+
+  /** What to choose instead when the chosen one keeps the user waiting. Null while it is quick, and when there is nothing quicker. */
+  get quicker(): { as: string; now: string; seconds: number; name: string } | null {
+    const { ms, as } = this.pace, best = this.quickest;
+    if (as !== this.as || ms.length < ENOUGH || !best || as === `${best.is}/low`) return null;
+    const usual = ms.toSorted((a, b) => a - b)[ms.length >> 1]!;
+    return usual < SLOW_MS ? null : { as, now: this.model.name, seconds: Math.round(usual / 1000), name: best.name };
+  }
+
+  /** The one that makes its first move soonest, with low effort. Measured, and not the smallest: that one thinks for longer first. */
+  get quickest(): Model | undefined {
+    return ['opus', 'sonnet'].map((id) => this.models.find((m) => m.id === id)).find((m) => m?.efforts.includes('low'));
   }
 
   /** The chosen effort, or the next lower one this model has. */
@@ -308,8 +331,8 @@ export class Claude {
     const content = tell(o.turns.filter((t) => !session.told.has(t)), { fresh, taught: fresh ? o.taught : [] });
     for (const t of o.turns) session.told.add(t);
     session.pictures += content.filter((c) => c.type !== 'text').length;
-    let heard = '', shown = false;
-    const moves = new Moves();
+    let heard = '', shown = false, first = 0;
+    const moves = new Moves(), asked = Date.now(), { as } = session;
     try {
       const reply = readClaude(await session.ask(content, (delta) => {
         heard += delta;
@@ -318,8 +341,11 @@ export class Claude {
           shown = true;
           onNext(what);
         }
-        moves.hear(delta).forEach(onMove);
+        const fresh = moves.hear(delta);
+        if (fresh.length) first ||= Date.now() - asked;
+        fresh.forEach(onMove);
       }, signal));
+      this.pace = { as, ms: [...(this.pace.as === as ? this.pace.ms : []), first || Date.now() - asked].slice(-8) };
       // The ones that were handed over already keep their names.
       return { ...reply, calls: [...moves.calls, ...reply.calls.slice(moves.calls.length)] };
     } catch (err) {
@@ -343,10 +369,30 @@ export class Claude {
   wake(): void {
     if (this.state.status !== 'ready' || this.session) return;
     void this.find();
-    this.spare = this.ready ?? this.open();
+    if (!this.ready) {
+      this.spare = this.open();
+      this.spareSince = Date.now();
+    }
+    this.rested();
+  }
+
+  /** Closes the one that is ready when nobody has needed it for long, or keeps it fresh. */
+  private rested(): void {
     clearTimeout(this.idle);
-    this.idle = setTimeout(() => this.stop(), IDLE_MS);
+    this.idle = setTimeout(() => {
+      if (!this.o.stay()) return this.stop();
+      if (Date.now() - this.spareSince > STALE_MS) this.renew();
+      else this.wake();
+    }, this.o.idleMs);
     this.idle.unref();
+  }
+
+  /** The one that is ready may have lost its connection, for example because the computer has slept. */
+  renew(): void {
+    if (!this.spare) return;
+    this.spare.stop();
+    this.spare = null;
+    this.wake();
   }
 
   /** The task is over. The next one gets a conversation of its own, which keeps the use of the plan low. */

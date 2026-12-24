@@ -14,6 +14,8 @@ import { viewOf } from './view.ts';
 const MAX_ELEMENTS = 110;
 /** Squeezed harder, small print would blur, and that is what Claude reads. */
 const QUALITY = 0.92;
+/** So long after a glance the task has to begin, or the picture is closed again. */
+const GLANCE_MS = 30_000;
 
 const dataUrl = (g: GrabResult): string => `data:image/jpeg;base64,${Buffer.from(g.jpeg).toString('base64')}`;
 /** A desktop rectangle as fractions of a screen. */
@@ -46,6 +48,13 @@ export class PerceptionService implements Perception {
   private display: Display | null = null;
   private pinned: string | null = null;
   private elementSeq = 0;
+  /** A task is going on. */
+  private busy = false;
+  /** The picture that is being opened, so that nobody opens it a second time. */
+  private opening: { id: number; done: Promise<CaptureCalls> } | null = null;
+  /** Counts up when it is closed, so that one that was still being opened is closed as well. */
+  private closed = 0;
+  private glancing: NodeJS.Timeout | undefined;
   /** The answer only changes with the screens. */
   private sources: { key: string; list: ReturnType<typeof desktopCapturer.getSources> } | null = null;
 
@@ -57,6 +66,29 @@ export class PerceptionService implements Perception {
   prepare(): void {
     this.d.uiTree.start();
     void this.d.worker().catch(() => {});
+  }
+
+  /**
+   * Opens the picture while the user is still telling what to do, so that the first look takes no time.
+   * It stays on this computer. Nobody sees it before a task begins, and without one it is closed again.
+   */
+  glance(on: boolean): void {
+    clearTimeout(this.glancing);
+    if (this.busy) return;
+    if (!on) return this.close();
+    this.glancing = setTimeout(() => this.glance(false), GLANCE_MS);
+    this.glancing.unref();
+    const { closed } = this;
+    void this.frontWindow().then((front) => {
+      if (!this.busy && closed === this.closed) return this.watch(this.pick(front, this.d.desktop.displays()));
+    }).catch(() => {});
+  }
+
+  /** The window that takes the pictures has crashed. */
+  gone(): void {
+    this.closed++;
+    this.opening = this.display = null;
+    this.d.onWatching({ active: false, screen: '' });
   }
 
   /** Holds up the whole app for almost half a second, so this is done while nobody is waiting for anything. */
@@ -75,6 +107,8 @@ export class PerceptionService implements Perception {
   }
 
   async start(): Promise<void> {
+    this.busy = true;
+    clearTimeout(this.glancing);
     this.pinned = null;
     this.elementSeq = 0;
     this.d.uiTree.start();
@@ -82,10 +116,16 @@ export class PerceptionService implements Perception {
   }
 
   stop(): void {
-    const had = this.display;
-    this.display = null;
-    if (had) void this.d.worker().then((w) => w.stop()).catch(() => {});
+    this.busy = false;
+    this.close();
     this.d.uiTree.stop();
+  }
+
+  private close(): void {
+    const had = this.display;
+    this.closed++;
+    this.opening = this.display = null;
+    if (had) void this.d.worker().then((w) => w.stop()).catch(() => {});
     this.d.onWatching({ active: false, screen: '' });
   }
 
@@ -100,8 +140,18 @@ export class PerceptionService implements Perception {
     return this.d.desktop.displayAt(this.d.desktop.cursor());
   }
 
-  private async watch(display: Display): Promise<CaptureCalls> {
-    if (this.display?.id === display.id) return this.d.worker();
+  private watch(display: Display): Promise<CaptureCalls> {
+    if (this.opening?.id === display.id) return this.opening.done;
+    if (this.display?.id === display.id && !this.opening) return this.d.worker();
+    const before = this.opening?.done, done = (before ? before.catch(() => {}) : Promise.resolve()).then(() => this.open(display)).finally(() => {
+      if (this.opening?.done === done) this.opening = null;
+    });
+    this.opening = { id: display.id, done };
+    return done;
+  }
+
+  private async open(display: Display): Promise<CaptureCalls> {
+    const { closed } = this;
     const [worker, sources] = await Promise.all([this.d.worker(), this.screens()]);
     const all = this.d.desktop.displays();
     const source = sources.find((s) => s.display_id === String(display.id)) ?? (all.length === 1 ? sources[0] : undefined);
@@ -119,6 +169,11 @@ export class PerceptionService implements Perception {
     } catch (err) {
       this.sources = null; // Asked again next time, in case it was out of date.
       throw err;
+    }
+    if (closed !== this.closed) {
+      // Unless somebody else has opened it since, nobody wants it anymore.
+      if (!this.opening && !this.display) await worker.stop();
+      throw new Error('The picture was closed again.');
     }
     this.display = display;
     this.d.onWatching({ active: true, screen: this.d.desktop.label(display) });

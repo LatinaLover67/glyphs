@@ -82,7 +82,18 @@ From silence this model makes up sentences, so recordings without any real sound
 
 **Hold to talk, 23 December 2026.** A real key was held (F24, which no app uses), a sound file took the place of the microphone, the rest was the real app with the real speech model. A touch of the key did nothing. "Open YouTube", spoken 0.15 s after the microphone opened, was done 0.6 s after letting go. A request of 24 s with pauses of up to 2.5 s, one sentence eight times and one four times quieter than the others, and typing noise came back complete: 54 of 54 words, 4 s after letting go. Noise without speech (hiss, a fan, typing, a hum, a tune; 60 recordings) never gave any words. The microphone of this computer delivers sound 40 to 90 ms after it is asked to.
 
-Not tried: real voices, accents, a real room, and right Ctrl itself, because pressing it for the user could have got in the way of what they were doing.
+**Quicker, and awake after hours, 24 December 2026 (0.15.0).** The phrase had failed on a computer that had been on for eleven hours. The likely cause was the chosen microphone: a wireless headset on that computer gives nothing but perfect silence, and Glyphs did not notice. When it did come, it stopped listening 1.8 s after the end of the phrase, most of which was over before the panel was to be seen. Tried with sound files in the whole app: a call, a breath of 2.5 s and then "Open YouTube" (the panel came 0.6 s after the call, the page 0.6 s after the request); a call over a fan that starts out of silence; and a chosen microphone that gives only silence, where another one took over after four seconds. Then the key: "Open YouTube" was done 0.03 to 0.4 s after letting go (before: 0.6 s), also when the key went down a moment after the first word had begun. The request of 24 s came back complete again, 54 of 54 words, 2.3 to 3 s after letting go (before: 4 s).
+
+| What the user waits for | Before | Now |
+|---|---|---|
+| The first look at the screen | 0.44 to 0.67 s | 0.17 to 0.23 s |
+| First answer when Claude had been closed | 1.2 s | 0.8 s, because one is kept ready |
+| First move of an answer, Opus 5.6 with low effort | 1.2 s | the same |
+| First move of an answer, Opus 5 with medium effort | 4.8 s | the same, but Glyphs says so and offers the quicker one |
+
+The last row is why it felt slow. In eight practice tasks Opus 5.6 with low effort did all eight in 0.1 to 6.3 s; Opus 5 with medium effort did seven in 0.1 to 10.8 s.
+
+Not tried: a computer that really went to sleep, real voices, accents, a real room, and right Ctrl itself, because pressing it for the user could have got in the way of what they were doing.
 
 **Spoken, from start to end.** A sound file took the place of the microphone; the rest was the real app with the real speech model, and what it would open was only written down. "Open Google Docs in my browser" led to docs.google.com 0.4 s after the end of the sentence, or 1.5 s when the speech model still had to load. "When I say homework, open Google Classroom" was learned, and "Homework" then opened it.
 

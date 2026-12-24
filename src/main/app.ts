@@ -1,5 +1,6 @@
-import { app, globalShortcut, ipcMain, Menu, nativeImage, nativeTheme, net, protocol, session, shell, Tray, type BrowserWindow } from 'electron';
+import { app, globalShortcut, ipcMain, Menu, nativeImage, nativeTheme, net, powerMonitor, protocol, session, shell, Tray, type BrowserWindow } from 'electron';
 import { mkdirSync } from 'node:fs';
+import { totalmem } from 'node:os';
 import { join, normalize, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import type { Api, Pushes } from '../shared/ipc.ts';
@@ -49,7 +50,7 @@ export interface AppOptions {
 
 /** Which window may call what. Anything not listed is refused. */
 const ALLOWED: Record<Role, RegExp> = {
-  panel: /^(app:state|agent:|voice:|panel:|files:|settings:(open|get|set)$|claude:(connect|cancel)$)/,
+  panel: /^(app:state|agent:|voice:|panel:|files:|settings:(open|get|set)$|claude:(connect|cancel|quicker)$)/,
   settings: /^(app:(state|quit)$|settings:(get|set)$|local:|claude:|update:|permissions:|displays:|history:)/,
   overlay: /^settings:get$/,
   capture: /^$/,
@@ -103,8 +104,11 @@ export async function startApp(options: AppOptions) {
   const systemFetch = ((input: string, init: RequestInit) => net.fetch(input, init)) as typeof fetch;
   // Gigabytes do not belong in the part of the profile that Windows copies between computers.
   const heavy = options.dataDir || process.platform !== 'win32' || !process.env.LOCALAPPDATA ? dataDir : join(process.env.LOCALAPPDATA, APP_NAME);
+  /** There is room to keep everything ready all the time, so that nothing has to start when the user wants something. */
+  const roomy = totalmem() > 7.5e9;
   const local = new LocalModel({
     dir: join(heavy, 'models'),
+    stay: () => roomy && settings.get().voice.wake,
     fetch: systemFetch,
     onState: (s) => {
       const { hears } = store.get().local;
@@ -115,6 +119,7 @@ export async function startApp(options: AppOptions) {
   });
   const claude = new Claude({
     dir: join(heavy, 'claude'),
+    stay: () => roomy,
     fetch: systemFetch,
     onState: (s) => {
       const { status } = store.get().claude;
@@ -135,7 +140,12 @@ export async function startApp(options: AppOptions) {
   };
 
   const known = Promise.resolve().then(() => claude.refresh());
-  setTimeout(() => perception.findScreens(), 3000).unref();
+  setTimeout(() => {
+    perception.findScreens();
+    if (!roomy) return;
+    void known.then(() => claude.wake());
+    void worker('capture').catch(() => {});
+  }, 3000).unref();
 
   /** While the installer's window is open. Until it closes, no key and no word brings Glyphs up. */
   let setup: Setup | null = null;
@@ -207,8 +217,12 @@ export async function startApp(options: AppOptions) {
       ipcMain.on('worker:ready', onReady);
     });
     win.webContents.on('render-process-gone', () => {
-      workers.delete(role);
+      if (workers.get(role)?.win === win) workers.delete(role);
       win.destroy();
+      // Whoever still waits for an answer hears that there will be none.
+      void calls.then((c) => (c as { dispose?: () => void }).dispose?.(), () => {});
+      if (role === 'voice') voice.gone();
+      else perception.gone();
     });
     workers.set(role, { win, calls });
     return calls;
@@ -224,6 +238,16 @@ export async function startApp(options: AppOptions) {
   const notice = (text: string, fix?: ChatMessage['fix']): void =>
     store.update({ messages: [...store.get().messages, { id: `n${Date.now()}`, role: fix ? 'error' : 'notice', text, fix } as const].slice(-80) });
 
+  /** Says it once when the chosen model keeps the user waiting and another one would not. */
+  const suggest = (): void => {
+    const q = claude.quicker;
+    if (!q || settings.get().claude.slow === q.as) return;
+    settings.set({ claude: { slow: q.as } });
+    say(`By the way: ${q.now} takes about ${q.seconds} seconds for each move with the effort you chose. ${q.name} with low effort is a lot quicker.`, 'quicker');
+  };
+  const say = (text: string, fix?: ChatMessage['fix']): void =>
+    store.update({ messages: [...store.get().messages, { id: `s${Date.now()}`, role: 'agent', text, fix } as const].slice(-80) });
+
   const files = new Attachments((chips) => store.update({ files: chips }));
 
   /** At a start with its panel it is out of sight for a moment, and does not wait to be called. */
@@ -238,6 +262,7 @@ export async function startApp(options: AppOptions) {
       },
     },
     hidden: () => arrived && !setup && !panel.visible,
+    expect: (on) => perception.glance(on && canThink(store.get())),
     worker: () => worker<VoiceCalls>('voice'),
     ensureMicrophone: async () => {
       const status = (): string | undefined => listPermissions().find((p) => p.id === 'microphone')?.status;
@@ -266,6 +291,7 @@ export async function startApp(options: AppOptions) {
   });
 
   panel.onVisible = () => {
+    if (!panel.visible) perception.glance(false);
     arrived = true;
     used = Date.now();
     voice.attend();
@@ -305,7 +331,15 @@ export async function startApp(options: AppOptions) {
   });
   const engine: AgentEngine = new AgentEngine({
     settings: settings.get, state: store.get, update: store.update,
-    claude, perception, input, apps, overlay: overlays, speech: voice, journal,
+    claude: {
+      next: (...a) => claude.next(...a),
+      settled: () => claude.settled(),
+      rest: () => {
+        claude.rest();
+        suggest();
+      },
+    },
+    perception, input, apps, overlay: overlays, speech: voice, journal,
     trouble: (err) => journal.trouble(err),
     teach: (lesson) => settings.set({ lessons: learn(settings.get().lessons, lesson) }),
   });
@@ -362,6 +396,7 @@ export async function startApp(options: AppOptions) {
         wake();
       } else if (engine.isRunning) panel.setFocusable(false);
     },
+    'panel:writing': () => perception.glance(canThink(store.get())),
     'panel:grab': () => panel.grab(),
     'panel:drag': (dx, dy) => panel.drag(Number(dx) || 0, Number(dy) || 0),
     'panel:drop': () => panel.drop(),
@@ -386,6 +421,12 @@ export async function startApp(options: AppOptions) {
     },
     'claude:connect': () => void claude.connect(),
     'claude:cancel': () => claude.cancel(),
+    'claude:quicker': () => {
+      const { quickest } = claude;
+      if (!quickest) return;
+      settings.set({ claude: { model: quickest.id, effort: 'low' } });
+      say(`Done, from now on it is ${quickest.name} with low effort.`);
+    },
     'claude:disconnect': async () => {
       engine.stop();
       await claude.disconnect();
@@ -463,7 +504,18 @@ export async function startApp(options: AppOptions) {
   ]));
   tray.on('click', () => panel.show(true));
 
+  // After it has slept, an open microphone often gives nothing anymore, and connections are gone.
+  const awake = (): void => {
+    voice.renew(1500);
+    claude.renew();
+  };
+  const unlocked = (): void => voice.renew(500);
+  powerMonitor.on('resume', awake);
+  powerMonitor.on('unlock-screen', unlocked);
+
   app.on('before-quit', () => {
+    powerMonitor.off('resume', awake);
+    powerMonitor.off('unlock-screen', unlocked);
     const last = setup;
     setup = null;
     last?.end();

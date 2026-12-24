@@ -7,7 +7,7 @@ import type { LocalState } from '../../shared/state.ts';
 import { download, DownloadError, present } from './download.ts';
 import { ModelError } from './errors.ts';
 import { LocalServer } from './server.ts';
-import { isQuiet, split } from './sound.ts';
+import { isQuiet, silence, split } from './sound.ts';
 import { filesFor, HEARING_ARGS, type ModelFiles, type RemoteFile } from './spec.ts';
 
 const run = promisify(execFile);
@@ -17,6 +17,8 @@ export interface LocalModelOptions {
   dir: string;
   fetch: typeof fetch;
   onState: (s: LocalState) => void;
+  /** Whether it is kept ready even while nobody speaks. Otherwise it leaves the memory after a while. */
+  stay?: () => boolean;
   platform?: string;
   arch?: string;
   /** Only tests change what is fetched and how it is unpacked. */
@@ -38,9 +40,15 @@ export class LocalModel {
   private shownAt = 0;
 
   constructor(o: LocalModelOptions) {
-    this.o = { platform: process.platform, arch: process.arch, unpack: systemTar, ...o };
+    this.o = { platform: process.platform, arch: process.arch, unpack: systemTar, stay: () => false, ...o };
     this.f = o.files ?? filesFor(this.o.platform, this.o.arch);
     this.hearing = new LocalServer({
+      // What is not used for long, Windows moves from the memory to the disk. So it gets a moment of silence to write down now and then.
+      stay: () => {
+        if (!this.o.stay()) return false;
+        this.hearing.use((c) => c.transcribe(silence(0.3), 'en')).catch(() => {});
+        return true;
+      },
       command: () => {
         const exe = this.program();
         if (!exe || !this.state.hears) throw new ModelError('missing');

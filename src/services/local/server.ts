@@ -10,6 +10,8 @@ export interface ServerOptions {
   command: () => { exe: string; args: string[] };
   /** How long the model stays in memory after the last answer. */
   idleMs?: number;
+  /** Asked after that time. True when it has seen to it that the model stays. */
+  stay?: () => boolean;
   startMs?: number;
 }
 
@@ -42,7 +44,7 @@ export class LocalServer {
   private idle: NodeJS.Timeout | undefined;
 
   constructor(o: ServerOptions) {
-    this.o = { idleMs: 10 * 60_000, startMs: 180_000, ...o };
+    this.o = { idleMs: 10 * 60_000, startMs: 180_000, stay: () => false, ...o };
   }
 
   get running(): boolean {
@@ -59,7 +61,7 @@ export class LocalServer {
       throw this.explain(err);
     } finally {
       if (!--this.busy && this.child) {
-        this.idle = setTimeout(() => this.stop(), this.o.idleMs);
+        this.idle = setTimeout(() => { if (!this.o.stay()) this.stop(); }, this.o.idleMs);
         this.idle.unref();
       }
     }

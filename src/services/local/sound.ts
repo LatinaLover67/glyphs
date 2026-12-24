@@ -30,6 +30,24 @@ export function isQuiet(wav: Uint8Array): boolean {
   return true;
 }
 
+/** A recording of nothing. */
+export function silence(seconds: number): Uint8Array {
+  const n = Math.round(seconds * RATE) * 2, wav = Buffer.alloc(HEADER + n);
+  wav.write('RIFF');
+  wav.writeUInt32LE(HEADER - 8 + n, 4);
+  wav.write('WAVEfmt ', 8);
+  wav.writeUInt32LE(16, 16);
+  wav.writeUInt16LE(1, 20);
+  wav.writeUInt16LE(1, 22);
+  wav.writeUInt32LE(RATE, 24);
+  wav.writeUInt32LE(RATE * 2, 28);
+  wav.writeUInt16LE(2, 32);
+  wav.writeUInt16LE(16, 34);
+  wav.write('data', 36);
+  wav.writeUInt32LE(n, 40);
+  return new Uint8Array(wav);
+}
+
 /** Cuts a long recording into parts the model accepts, where the speaker pauses. */
 export function split(wav: Uint8Array): Uint8Array[] {
   const s = samples(wav);

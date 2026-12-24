@@ -1,7 +1,7 @@
 {
   "name": "glyphs",
   "productName": "Glyphs",
-  "version": "0.14.2",
+  "version": "0.15.0",
   "description": "A desktop assistant that sees your screen and works alongside you.",
   "license": "MIT",
   "private": true,

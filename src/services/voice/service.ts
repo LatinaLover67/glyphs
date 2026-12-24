@@ -10,6 +10,10 @@ export interface Clip {
   wav: Uint8Array;
   loud: number;
   seconds: number;
+  /** The pause since which nothing was heard anymore. What was handed over then is all of it. */
+  pause?: number;
+  /** The chosen microphone gave nothing, so another one was used. */
+  instead?: { silent: string; used: string };
 }
 
 /** Implemented by the hidden voice window. */
@@ -26,6 +30,8 @@ export interface VoiceCalls {
   attend(o: { deviceId: string; noise: boolean }): Promise<boolean>;
   /** Closes it, if it is open for that. */
   ignore(): Promise<void>;
+  /** Whether it says how loud it is while it waits. */
+  meter(o: { on: boolean }): Promise<void>;
   speak(o: { text: string; rate: number }): Promise<void>;
   hush(): Promise<void>;
 }
@@ -34,12 +40,14 @@ export type VoiceEvent =
   | { t: 'level'; value: number }
   /** What was said so far, or the last part of it when that is long. */
   | { t: 'so-far'; wav: Uint8Array; whole: boolean }
+  /** Whoever holds the key has paused: all that was said until then. */
+  | { t: 'paused'; n: number; wav: Uint8Array }
   /** Somebody spoke while it waited: how that began, and all of it when that is more. */
   | { t: 'heard'; head: Uint8Array; all: Uint8Array | null }
   /** While it waited, somebody begins to speak, or it was nothing after all. */
   | { t: 'stir'; on: boolean }
-  /** The microphone it waits with is gone. */
-  | { t: 'deaf' }
+  /** The microphone it waits with is gone, or `soon` another one may be the right one. */
+  | { t: 'deaf'; soon?: boolean }
   | { t: 'speaking'; on: boolean }
   | { t: 'error'; message: string };
 
@@ -52,6 +60,8 @@ export interface VoiceDeps {
   worker: () => Promise<VoiceCalls>;
   ensureMicrophone: () => Promise<boolean>;
   hold: (on: boolean) => void;
+  /** A request is on its way, so everything for it can be made ready. Or it was none after all. */
+  expect: (on: boolean) => void;
   /** Nothing of it is on the screen, it is only in the tray. */
   hidden: () => boolean;
   /** The user has begun to talk to it, or called it. */
@@ -68,9 +78,9 @@ const SHOW_MS = 150;
 /** Then it ends by itself: something may be lying on the keyboard. */
 const MOST_MS = 120_000;
 /** How long it waits until it tries again to open a microphone that would not open. */
-const RETRY_MS = 30_000;
-/** So long after "Hey Glyphs" the request may still begin. */
-const FOLLOW_MS = 1800;
+const RETRY_MS = 10_000;
+/** So long after it has come at a "Hey Glyphs" the request may begin. */
+const FOLLOW_MS = 5000;
 /** What was heard while waiting. `at` is when it was over. */
 interface Piece { head: Uint8Array; all: Uint8Array | null; at: number }
 /** Below this the microphone gave nothing at all. */
@@ -81,6 +91,8 @@ interface Turn {
   /** Whether the microphone could be opened. */
   open: Promise<boolean>;
   timers: NodeJS.Timeout[];
+  /** What was said until the last pause, being written down already. */
+  early?: { n: number; job: AbortController; text: Promise<string> };
 }
 
 /**
@@ -102,6 +114,8 @@ export class VoiceService implements SpeechPort {
   private holding: NodeJS.Timeout | undefined;
   /** The microphone it waits with, as it was opened. Empty when it does not wait. */
   private ear = '';
+  /** What is open does not work anymore, so it has to be opened anew, or closed. */
+  private stale = false;
   /** Counts up whenever the key takes the microphone, so that a wait that is just being opened is not mistaken for an open one. */
   private taken = 0;
   private switching: Promise<void> = Promise.resolve();
@@ -111,14 +125,21 @@ export class VoiceService implements SpeechPort {
   private pieces: Piece[] = [];
   /** Somebody is speaking right now. */
   private stirs = false;
-  /** When it was called without a request. What is said right after that is the request, and until then it keeps listening. */
+  /** When it came because it was called, without a request so far. What is said right after that is the request, and until then it keeps listening. */
   private called = 0;
+  private metered = false;
+  /** Microphones the user was told about. */
+  private readonly told = new Set<string>();
   private patience: NodeJS.Timeout | undefined;
   /** The last request was spoken, so the answer may be, too. */
   private talked = false;
 
-  constructor(deps: VoiceDeps) {
+  private readonly followMs: number;
+
+  /** Only tests change how long it listens on. */
+  constructor(deps: VoiceDeps, followMs = FOLLOW_MS) {
     this.d = deps;
+    this.followMs = followMs;
   }
 
   private set(patch: Partial<VoiceState>): void {
@@ -162,12 +183,16 @@ export class VoiceService implements SpeechPort {
     this.set({ status: 'starting', caption: '' });
     const turn: Turn = {
       since: Date.now(), open: Promise.resolve(false),
-      timers: [setTimeout(() => this.d.onCall(), SHOW_MS), setTimeout(() => void this.release(), MOST_MS).unref()],
+      timers: [setTimeout(() => {
+        this.d.onCall();
+        this.d.expect(true);
+      }, SHOW_MS), setTimeout(() => void this.release(), MOST_MS).unref()],
     };
     this.turn = turn;
     // The key takes the microphone over, so there is nothing left to close.
     this.taken++;
     this.ear = '';
+    this.stale = false;
     this.forget();
     turn.open = this.open(turn);
     // Both load while the user speaks.
@@ -205,7 +230,7 @@ export class VoiceService implements SpeechPort {
     const { signal } = this.job;
     const clip = turn.open.then(async (open) => (open ? (await this.d.worker()).finish() : null));
     clip.catch(() => {});
-    this.queue = this.queue.then(() => this.write(clip, signal));
+    this.queue = this.queue.then(() => this.write(clip, turn, signal));
     return this.queue;
   }
 
@@ -214,6 +239,8 @@ export class VoiceService implements SpeechPort {
     const { turn } = this;
     if (!turn) return;
     this.end();
+    turn.early?.job.abort();
+    this.d.expect(false);
     this.rest();
     void turn.open.then(async (open) => { if (open && !this.turn) await (await this.d.worker()).cancel(); }).catch(() => {});
   }
@@ -228,8 +255,16 @@ export class VoiceService implements SpeechPort {
   private rest(): void {
     if (this.turn || this.pending) return;
     this.hold(false);
-    this.set({ status: 'off', caption: '' });
+    this.set({ status: this.called ? 'listening' : 'off', caption: '' });
+    this.meter(this.called > 0);
     this.attend();
+  }
+
+  /** While it listens on after a call, the user sees that it hears them. */
+  private meter(on: boolean): void {
+    if (this.metered === on) return;
+    this.metered = on;
+    void this.d.worker().then((w) => w.meter({ on })).catch(() => {});
   }
 
   /** The user wants quiet, and nothing of what was just said. */
@@ -246,7 +281,7 @@ export class VoiceService implements SpeechPort {
   /** What the microphone should be opened with to wait. Empty when it should not be open. */
   private get wanted(): string {
     const { wake, microphone, noise } = this.d.settings().voice;
-    return wake && (this.d.hidden() || this.called) && this.d.state().local.hears && !this.turn && !this.pending ? JSON.stringify([microphone, noise]) : '';
+    return wake && (this.called || (this.d.hidden() && !this.pending)) && this.d.state().local.hears && !this.turn ? JSON.stringify([microphone, noise]) : '';
   }
 
   /** Opens or closes the microphone for "Hey Glyphs". To be called whenever that may have changed. */
@@ -260,23 +295,47 @@ export class VoiceService implements SpeechPort {
   private async change(): Promise<void> {
     clearTimeout(this.retry);
     const { wanted, taken } = this;
-    if (wanted !== this.ear) {
+    if (wanted !== this.ear || this.stale) {
       const worker = await this.d.worker();
       if (!wanted) {
         this.ear = '';
         await worker.ignore();
+        this.stale = false;
       } else {
         const { microphone, noise } = this.d.settings().voice;
         if (!(await this.d.ensureMicrophone())) throw new Error('no access');
         if (this.taken !== taken) return;
         if ((await worker.attend({ deviceId: microphone, noise })) && this.taken === taken) {
           this.ear = wanted;
+          this.stale = false;
           // Most calls come soon, and loading it takes a moment.
           this.d.model.load();
         }
       }
     }
     if (this.d.state().voice.waiting !== Boolean(this.ear)) this.set({ waiting: Boolean(this.ear) });
+  }
+
+  /** Opens the microphone it waits with anew: after the computer has slept, or when another one was plugged in. */
+  renew(inMs = 0): void {
+    if (this.turn) return;
+    this.ear = '';
+    this.stale = true;
+    // A call that was just made still counts.
+    const { called } = this;
+    this.forget();
+    this.called = called;
+    this.settle();
+    this.set({ waiting: false });
+    clearTimeout(this.retry);
+    this.retry = setTimeout(() => this.attend(), inMs).unref();
+  }
+
+  /** The window with the microphone has crashed. The next one that is needed is a new one. */
+  gone(): void {
+    this.metered = false;
+    if (this.turn) this.onEvent({ t: 'error', message: 'It had to be started anew.' });
+    this.renew(1000);
   }
 
   /** Whatever was heard while waiting does not count anymore. */
@@ -292,6 +351,7 @@ export class VoiceService implements SpeechPort {
     this.pieces = [...this.pieces, piece].slice(-6);
     if (this.looking) return;
     this.looking = true;
+    clearTimeout(this.patience); // it goes on once it is known what was said
     try {
       for (let next = this.pieces.shift(); next && this.ear; next = this.pieces.shift()) await (this.called ? this.follow(next) : this.check(next));
     } catch { /* It could not be written down, so nobody was called. */ } finally {
@@ -301,26 +361,41 @@ export class VoiceService implements SpeechPort {
   }
 
   /** Is it a call? Only the beginning is written down to find out. The rest is nobody's business, and it saves work. */
-  private async check({ head, all, at }: Piece): Promise<void> {
+  private async check({ head, all }: Piece): Promise<void> {
     let rest = wakes(await this.d.model.transcribe(head, this.d.settings().voice.language));
     // The user came first, with the key or by opening it.
     if (rest === null || !this.ear) return;
-    if (!rest && !all) this.called = at;
+    const asks = (): boolean => Boolean(rest) && !isPhantom(rest!);
+    // Without a request it listens on, from the moment the user can see that it has come.
+    if (all || !asks()) this.called = Date.now();
     this.d.onCall();
     this.d.model.wake();
-    if (this.called) return this.set({ status: 'listening' });
+    this.d.expect(true);
     if (all) rest = wakes(await this.whole(all)) ?? '';
-    if (rest && !isPhantom(rest)) this.hear(rest);
+    if (asks()) {
+      this.called = 0;
+      this.rest();
+      return this.hear(rest);
+    }
+    this.called = Date.now();
+    this.rest();
   }
 
   /** "Hey Glyphs", a breath, and then the request. */
   private async follow({ head, all, at }: Piece): Promise<void> {
     const wav = all ?? head, began = at - wav.length / 32;
-    const late = began - this.called > FOLLOW_MS;
-    this.called = 0;
-    if (late) return;
-    const text = dropName(await this.whole(wav));
-    if (text && !isPhantom(text)) this.hear(text);
+    if (began - this.called > this.followMs) {
+      this.called = 0;
+      return this.rest();
+    }
+    const said = await this.whole(wav), again = wakes(said);
+    // Whoever was not sure to be heard says it a second time, and some take a breath before "wake up".
+    const text = (again ?? dropName(said)).replace(/^\W*wake[\s-]*up\W*$/i, '');
+    if (!this.called) return;
+    const asks = text && !isPhantom(text);
+    this.called = asks ? 0 : again === null ? this.called : Date.now();
+    this.rest();
+    if (asks) this.hear(text);
   }
 
   private async whole(wav: Uint8Array): Promise<string> {
@@ -328,9 +403,13 @@ export class VoiceService implements SpeechPort {
     this.set({ status: 'transcribing' });
     try {
       return await this.d.model.transcribe(wav, this.d.settings().voice.language, this.job.signal);
+    } catch (err) {
+      this.called = 0;
+      throw err;
     } finally {
       this.pending--;
-      this.rest();
+      // Whoever asked for it says how it goes on.
+      if (!this.called) this.rest();
     }
   }
 
@@ -340,21 +419,29 @@ export class VoiceService implements SpeechPort {
     if (!this.called || this.looking || this.stirs) return;
     this.patience = setTimeout(() => {
       this.called = 0;
+      this.d.expect(false);
       this.rest();
-    }, Math.max(0, this.called + FOLLOW_MS - Date.now()));
+    }, Math.max(0, this.called + this.followMs - Date.now()));
   }
 
   // ---- Writing down -------------------------------------------------------------------
 
-  private async write(recorded: Promise<Clip | null>, signal: AbortSignal): Promise<void> {
+  private async write(recorded: Promise<Clip | null>, turn: Turn, signal: AbortSignal): Promise<void> {
     let said = '';
     try {
-      const clip = await recorded;
+      const clip = await recorded, { early } = turn;
+      const same = early && clip?.pause === early.n;
+      if (!same) early?.job.abort();
       if (!clip || signal.aborted) return;
-      const text = await this.d.model.transcribe(clip.wav, this.d.settings().voice.language, signal);
+      const text = (same && (await early.text)) || await this.d.model.transcribe(clip.wav, this.d.settings().voice.language, signal);
       if (signal.aborted) return;
+      if (clip.instead && text && !this.told.has(clip.instead.silent)) {
+        this.told.add(clip.instead.silent);
+        this.d.notice(`“${clip.instead.silent}” gives no sound, so I listened with “${clip.instead.used}”.`, 'voice');
+      }
       if (!text) return this.d.notice(clip.loud < DEAD ? 'Nothing came from the microphone. Is the right one chosen?' : 'No words were heard. Hold the key for as long as you speak.', 'voice');
-      if (!isPhantom(text)) said = dropName(text);
+      // Whoever holds the key and still calls it by its name only wants it to come, and it has.
+      if (!isPhantom(text)) said = wakes(text) ?? dropName(text);
     } catch (err) {
       if (signal.aborted || (err instanceof ModelError && err.kind === 'aborted')) return;
       this.d.notice(`Could not write down what you said. ${(err as Error).message}`, 'voice');
@@ -362,19 +449,33 @@ export class VoiceService implements SpeechPort {
       this.pending--;
       this.rest();
       if (said) this.hear(said);
+      else if (!this.turn) this.d.expect(false);
     }
   }
 
   private hear(text: string): void {
     this.talked = true;
     const intent = readIntent(text);
-    if (!intent || !this.d.onIntent(intent)) this.d.onMessage(text);
+    if (!intent || !this.d.onIntent(intent)) return this.d.onMessage(text);
+    this.d.expect(false);
   }
 
   onEvent(e: VoiceEvent): void {
     switch (e.t) {
       case 'so-far':
         return void this.show(e.wav, e.whole);
+      case 'paused': {
+        const { turn } = this;
+        if (!turn) return;
+        turn.early?.job.abort();
+        this.caption?.abort();
+        const job = new AbortController();
+        // If this does not work, it is done again when the key is let go.
+        const text = this.d.model.transcribe(e.wav, this.d.settings().voice.language, job.signal).catch(() => '');
+        turn.early = { n: e.n, job, text };
+        void text.then((t) => { if (this.turn === turn && t && !isPhantom(t) && this.d.settings().voice.liveCaptions) this.set({ caption: dropName(t) }); });
+        return;
+      }
       case 'heard':
         // What it says itself is no call.
         this.stirs = false;
@@ -386,12 +487,7 @@ export class VoiceService implements SpeechPort {
         this.settle();
         return;
       case 'deaf':
-        this.ear = '';
-        this.forget();
-        this.set({ waiting: false });
-        clearTimeout(this.retry);
-        this.retry = setTimeout(() => this.attend(), 3000).unref();
-        return;
+        return this.renew(e.soon ? 300 : 3000);
       case 'speaking':
         return this.set({ speaking: e.on });
       case 'error':

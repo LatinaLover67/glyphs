@@ -34,6 +34,8 @@ export interface Api {
   /** Where the visible panel is right now, and the glass behind it. Sent on every frame that changes either. */
   'panel:layout': (solid: Area[], glass: Area & { radius: number; opacity: number }) => void;
   'panel:typing': (focused: boolean) => void;
+  /** A request is being written. */
+  'panel:writing': () => void;
   /** The user takes hold of the panel. */
   'panel:grab': () => void;
   /** How far the mouse is from where it took hold. */
@@ -53,6 +55,8 @@ export interface Api {
   /** Fetches Claude Code if needed, then opens Anthropic's page to sign in. How it goes is part of the state. */
   'claude:connect': () => void;
   'claude:cancel': () => void;
+  /** Changes to the model and effort that make their first move soonest. */
+  'claude:quicker': () => void;
   'claude:disconnect': () => void;
   /** Looks for a new version, or installs the one that was found. */
   'update:check': () => void;

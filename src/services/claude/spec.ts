@@ -5,7 +5,7 @@ import type { RemoteFile } from '../local/spec.ts';
 /** Claude Code, exactly as Anthropic publishes it on npm. Pinned: a new version is tried out before it gets here. */
 export const VERSION = '2.1.356';
 
-export type Choice = Settings['claude'];
+export type Choice = Pick<Settings['claude'], 'model' | 'effort'>;
 
 /** `is` is the exact one behind the name. */
 export interface Model extends ModelInfo { is: string }

@@ -5,18 +5,18 @@ import { defaultSettings, mergeSettings } from '../../src/shared/settings.ts';
 import { initialState, type AppState } from '../../src/shared/state.ts';
 import { ModelError } from '../../src/services/local/errors.ts';
 import { dropName } from '../../src/services/voice/intents.ts';
-import { createEar } from '../../src/renderer/voice/ear.ts';
+import { createEar, createPause } from '../../src/renderer/voice/ear.ts';
 import { VoiceService } from '../../src/services/voice/service.ts';
 
 const READY = { status: 'ready' as const, hears: true, done: 1, total: 1, error: '' };
 const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 
 /** `answers` is what the model writes down, one after the other; `hang` waits until it is cut off. */
-function rig(answers: (string | Error)[], over: { local?: object; settings?: object; microphone?: boolean; broken?: string; loud?: number; openMs?: number; hidden?: boolean; earMs?: number } = {}) {
+function rig(answers: (string | Error)[], over: { local?: object; settings?: object; microphone?: boolean; broken?: string; loud?: number; openMs?: number; hidden?: boolean; earMs?: number; modelMs?: number; followMs?: number; clip?: object } = {}) {
   let state: AppState = { ...initialState(), local: { ...READY, ...over.local } };
   const asked: string[] = [], said: string[] = [], intents: string[] = [], held: boolean[] = [], spoken: string[] = [], captions: string[] = [], mic: string[] = [];
   const notices: { text: string; fix?: string }[] = [];
-  const woken: boolean[] = [];
+  const woken: boolean[] = [], meter: boolean[] = [], expected: boolean[] = [];
   let cut = 0, calls = 0, hidden = over.hidden ?? false;
   const settings = mergeSettings(defaultSettings(), over.settings ?? {});
   const voice = new VoiceService({
@@ -28,6 +28,7 @@ function rig(answers: (string | Error)[], over: { local?: object; settings?: obj
       transcribe: async (_wav, language, signal) => {
         asked.push(language);
         const a = answers.shift() ?? '';
+        if (over.modelMs) await sleep(over.modelMs);
         if (a === 'hang') await new Promise((_, reject) => signal!.addEventListener('abort', () => { cut++; reject(new ModelError('aborted')); }));
         if (a instanceof Error) throw a;
         return a;
@@ -36,17 +37,18 @@ function rig(answers: (string | Error)[], over: { local?: object; settings?: obj
     worker: async () => ({
       prepare: async () => { mic.push('ready'); },
       start: async () => { await sleep(over.openMs ?? 0); if (over.broken) throw new Error(over.broken); mic.push('open'); },
-      finish: async () => { mic.push('closed'); return { wav: new Uint8Array(60), loud: over.loud ?? 0.1, seconds: 2 }; },
+      finish: async () => { mic.push('closed'); return { wav: new Uint8Array(60), loud: over.loud ?? 0.1, seconds: 2, ...over.clip }; },
       cancel: async () => { mic.push('dropped'); },
       attend: async () => { await sleep(over.earMs ?? 0); if (over.broken) throw new Error(over.broken); mic.push('waiting'); return true; },
       ignore: async () => { mic.push('not waiting'); },
+      meter: async ({ on }) => { meter.push(on); },
       speak: async ({ text }) => { spoken.push(text); }, hush: async () => {},
     }),
-    ensureMicrophone: async () => over.microphone ?? true, hold: (on) => held.push(on), onCall: () => { calls++; show(true); },
+    ensureMicrophone: async () => over.microphone ?? true, hold: (on) => held.push(on), onCall: () => { calls++; show(true); }, expect: (on) => { expected.push(on); },
     hidden: () => hidden,
     onIntent: (i) => { intents.push(i); return true; }, onMessage: (t) => said.push(t),
     notice: (text, fix) => notices.push({ text, fix }),
-  });
+  }, over.followMs);
   /** The panel comes or goes, and that is reported as the app does it. */
   const show = (on: boolean): void => {
     if (hidden === !on) return;
@@ -57,7 +59,7 @@ function rig(answers: (string | Error)[], over: { local?: object; settings?: obj
     show,
     /** Somebody spoke near the waiting microphone. */
     heard: async (more = false): Promise<void> => { voice.onEvent({ t: 'heard', head: new Uint8Array(60), all: more ? new Uint8Array(90) : null }); await sleep(10); },
-    voice, asked, said, notices, intents, held, spoken, captions, woken, mic,
+    voice, asked, said, notices, intents, meter, expected, held, spoken, captions, woken, mic,
     get calls() { return calls; }, get state() { return state; }, get cut() { return cut; },
     soFar: async (whole = true): Promise<void> => { voice.onEvent({ t: 'so-far', wav: new Uint8Array(60), whole }); await sleep(5); },
     /** Holds the key for a moment. */
@@ -200,7 +202,7 @@ test('voice: closing the panel drops what was just said', async () => {
 });
 
 test('waiting: in the tray it listens for its name, comes when called, and stops listening then', async () => {
-  const r = rig(['What is on tonight?', 'Hey Glyphs, wake up.'], { hidden: true });
+  const r = rig(['What is on tonight?', 'Hey Glyphs, wake up.'], { hidden: true, followMs: 300 });
   r.voice.refresh();
   await sleep(5);
   assert.deepEqual([r.mic, r.state.voice.waiting], [['ready', 'waiting'], true]);
@@ -208,7 +210,9 @@ test('waiting: in the tray it listens for its name, comes when called, and stops
   assert.deepEqual([r.calls, r.said, r.captions, r.held, r.state.voice.status], [0, [], [], [], 'off'], 'what is not meant for it leaves no trace');
   await r.heard();
   assert.deepEqual([r.calls, r.said, r.mic.at(-1), r.state.voice.status], [1, [], 'waiting', 'listening'], 'the request may still come');
-  await sleep(1900);
+  assert.deepEqual([r.meter, r.expected], [[true], [true]], 'the user sees that it hears them, and everything is made ready');
+  await sleep(320);
+  assert.deepEqual([r.meter, r.expected], [[true, false], [true, false]]);
   assert.deepEqual([r.said, r.mic.at(-1), r.state.voice.waiting, r.state.voice.status, r.notices], [[], 'not waiting', false, 'off', []]);
   await r.heard();
   assert.equal(r.asked.length, 2, 'once it is here, it is not listening');
@@ -234,12 +238,12 @@ test('waiting: a request in the same breath is done at once, whole', async () =>
 });
 
 test('waiting: a breath between the name and the request does not matter', async () => {
-  const r = rig(['Hey Glyphs, wake up.', 'Open Paint.'], { hidden: true });
+  const r = rig(['Hey Glyphs, wake up.', 'Open Paint.'], { hidden: true, followMs: 200 });
   r.voice.refresh();
   await sleep(5);
   await r.heard();
   r.voice.onEvent({ t: 'stir', on: true });
-  await sleep(1900);
+  await sleep(250);
   assert.equal(r.state.voice.status, 'listening', 'who is still speaking is not cut off');
   await r.heard();
   // It took longer than the breath may last, but nobody began late: the sound itself is counted.
@@ -254,6 +258,74 @@ test('waiting: a breath between the name and the request does not matter', async
   assert.deepEqual([both.said, both.calls, both.mic.at(-1), both.state.voice.status], [['Open Paint.'], 1, 'not waiting', 'off']);
   await both.heard();
   assert.equal(both.asked.length, 2);
+});
+
+test('waiting: a second try, and a slow computer, are no reason to miss the request', async () => {
+  const again = rig(['Hey Glyphs.', 'Wake up.', 'Hey Glyphs, wake up!', 'Glyphs, open Paint.'], { hidden: true });
+  again.voice.refresh();
+  await sleep(5);
+  for (let i = 0; i < 3; i++) await again.heard();
+  assert.deepEqual([again.said, again.calls, again.state.voice.status, again.mic.at(-1)], [[], 1, 'listening', 'waiting'], 'it is still listening');
+  await again.heard();
+  assert.deepEqual([again.said, again.state.voice.status, again.mic.at(-1)], [['open Paint.'], 'off', 'not waiting']);
+  // The time begins when the user sees that it has come, however long it took to understand the call.
+  const slow = rig(['Hey Glyphs, wake', 'Hey Glyphs, wake up.', 'Open Paint.'], { hidden: true, followMs: 200, modelMs: 150 });
+  slow.voice.refresh();
+  await sleep(5);
+  await slow.heard(true);
+  await sleep(310);
+  assert.ok(!slow.mic.includes('not waiting'), 'the microphone stays open while it finds out what was said');
+  await sleep(100);
+  await slow.heard();
+  await sleep(300);
+  assert.deepEqual(slow.said, ['Open Paint.']);
+});
+
+test('waiting: the microphone is opened anew after the computer has slept, and when it has died', async () => {
+  const r = rig(['Hey Glyphs, open Paint.'], { hidden: true });
+  r.voice.refresh();
+  await sleep(5);
+  r.voice.renew(20);
+  assert.equal(r.state.voice.waiting, false);
+  await sleep(35);
+  assert.deepEqual([r.mic, r.state.voice.waiting], [['ready', 'waiting', 'waiting'], true]);
+  r.voice.gone();
+  r.voice.renew(5);
+  await sleep(20);
+  assert.equal(r.mic.filter((m) => m === 'waiting').length, 3, 'also when the window with it has crashed');
+  // The panel comes at that very moment: then the old one must not stay open.
+  r.voice.renew(50);
+  r.show(true);
+  await sleep(70);
+  assert.deepEqual([r.mic.at(-1), r.state.voice.waiting], ['not waiting', false]);
+});
+
+test('voice: what was said before a pause is written down while the key is still held', async () => {
+  const quick = rig(['Open Paint.', 'Never needed.'], { clip: { pause: 1 } });
+  quick.voice.press();
+  await sleep(320);
+  quick.voice.onEvent({ t: 'paused', n: 1, wav: new Uint8Array(60) });
+  await sleep(5);
+  assert.equal(quick.state.voice.caption, 'Open Paint.');
+  await quick.voice.release();
+  assert.deepEqual([quick.said, quick.asked.length], [['Open Paint.'], 1]);
+  // More was said after it, so all of it is written down once more.
+  for (const [clip, answers] of [[{}, ['Open Paint', 'Open Paint and draw a cat.']], [{ pause: 2 }, ['hang', 'Open Paint and draw a cat.']], [{ pause: 1 }, [new ModelError('stopped'), 'Open Paint and draw a cat.']]] as const) {
+    const r = rig([...answers], { clip });
+    r.voice.press();
+    await sleep(320);
+    r.voice.onEvent({ t: 'paused', n: 1, wav: new Uint8Array(60) });
+    await sleep(5);
+    await r.voice.release();
+    assert.deepEqual([r.said, r.asked.length], [['Open Paint and draw a cat.'], 2]);
+  }
+});
+
+test('voice: a microphone that gives nothing is replaced, and the user hears about it once', async () => {
+  const r = rig(['Open Paint.', 'Open Word.'], { clip: { instead: { silent: 'Headset', used: 'Desk microphone' } } });
+  await r.talk();
+  await r.talk();
+  assert.deepEqual([r.said, r.notices], [['Open Paint.', 'Open Word.'], [{ text: '“Headset” gives no sound, so I listened with “Desk microphone”.', fix: 'voice' }]]);
 });
 
 test('waiting: the key takes the microphone, and gives it back', async () => {
@@ -314,11 +386,29 @@ test('waiting: only what sounds like somebody speaking is looked at', () => {
   assert.equal(pieces([3, 0.001], [1, 0.05], [0.3, 0.001], [1, 0.05], [2, 0.001]).length, 1, 'a short pause does not cut a sentence');
   assert.equal(pieces([3, 0.001], [1, 0.05], [2, 0.001], [1, 0.05], [2, 0.001]).length, 2);
   assert.deepEqual(pieces([3, 0.001], [0.1, 0.3], [2, 0.001]), [], 'a click');
-  assert.deepEqual(pieces([3, 0.001], [40, 0.05], [2, 0.001]), [], 'music that goes on and on');
+  const music = Array.from({ length: 60 }, (_, i): [number, number] => [0.4, i % 2 ? 0.05 : 0.004]);
+  assert.deepEqual(pieces([3, 0.001], ...music, [2, 0.001]), [], 'music that goes on and on');
   assert.deepEqual(pieces([60, 0.004]), [], 'a fan');
+  const hum = pieces([3, 0], [40, 0.03]);
+  assert.ok(hum.length <= 1, 'a new noise that never lets up is what the room sounds like from then on');
+  assert.equal(pieces([600, 0], [4, 0.015], [1, 0.1], [2, 0.015]).length, hum.length + 1, 'so a call is heard over it, even after hours of silence');
   const stirs: boolean[] = [], ear = createEar(() => {}, (on) => stirs.push(on));
   for (const v of [...Array<number>(40).fill(0.001), ...Array<number>(4).fill(0.3), ...Array<number>(40).fill(0.001)]) ear(new Float32Array(512).fill(v));
   assert.deepEqual(stirs, [true, false], 'a click only stirs it');
+});
+
+test('voice: a pause is noticed, and so is every word after it, however quiet', () => {
+  const run = (...parts: [seconds: number, volume: number][]): [pauses: number, over: boolean] => {
+    let pauses = 0;
+    const p = createPause(() => { pauses++; });
+    for (const [seconds, volume] of parts) for (let i = 0; i < seconds * 31.25; i++) p.hear(new Float32Array(512).fill(volume));
+    return [pauses, p.over];
+  };
+  assert.deepEqual(run([1, 0.0005]), [0, false], 'nothing has been said yet');
+  assert.deepEqual(run([1, 0.05], [0.1, 0.0005]), [0, false], 'too short');
+  assert.deepEqual(run([1, 0.05], [2, 0.0005]), [1, true]);
+  assert.deepEqual(run([1, 0.05], [0.5, 0.0005], [0.04, 0.0015]), [1, false], 'a whisper');
+  assert.deepEqual(run([1, 0.05], [0.5, 0.0005], [1, 0.05], [0.5, 0.0005]), [2, true]);
 });
 
 test('voice: a spoken request gets a spoken answer, a typed one does not, and nobody is talked over', async () => {

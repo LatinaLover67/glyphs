@@ -28,6 +28,8 @@ export const settingsSchema = z.object({
   claude: z.object({
     model: z.string().regex(MODEL).default('opus'),
     effort: z.enum(['low', 'medium', 'high', 'xhigh', 'max']).default('low'),
+    /** The choice the user was told is slow. Once is enough. */
+    slow: z.string().max(80).default(''),
   }).prefault({}),
   maxSteps: z.number().int().min(5).max(500).default(80),
 

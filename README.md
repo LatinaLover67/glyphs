@@ -50,11 +50,13 @@ Windows may show a SmartScreen warning because neither is code-signed.
 
 `Ctrl+Shift+Space` opens the panel. While a task runs, the same keys stop it.
 
-The cross on the panel puts Glyphs in the system tray. **Say "Hey Glyphs, wake up"** and it comes back, and so it does with Ctrl+Shift+Space or a click on the tray icon. You can go on in the same breath: "Hey Glyphs, wake up. Open YouTube." It listens for this only while it is in the tray, and Windows shows its microphone sign then. The switch is under Settings, Voice. *Quit* is in the tray menu and under Settings, App.
+The cross on the panel puts Glyphs in the system tray. **Say "Hey Glyphs, wake up"** and it comes back, and so it does with Ctrl+Shift+Space or a click on the tray icon. You can go on in the same breath: "Hey Glyphs, wake up. Open YouTube." Or wait until it is there: it then listens for five more seconds, and the wave moves when it hears you. It listens for this only while it is in the tray, and Windows shows its microphone sign then. The switch is under Settings, Voice. *Quit* is in the tray menu and under Settings, App.
 
 **To talk, hold the key you chose**, in any app. Without a choice it is the right Ctrl key. Say what you want, and let go when you are done. Everything in between counts, pauses and quiet words included, and the panel shows what it understood. A short touch of the key does nothing, and neither do shortcuts such as Ctrl and C. The microphone button does the same with two presses: one to begin, one when you are done.
 
 Another key can be chosen under Settings, Voice. If a game or another app uses right Ctrl, take one of the F keys. While the panel is on the screen, the microphone is closed whenever you are not talking.
+
+**If the chosen microphone gives nothing at all**, such as a wireless headset that is switched off, Glyphs listens with another one that is plugged in, and tells you so the next time you hold the key. It passes over the ones Windows lists as Bluetooth, because opening one would spoil the sound of your music.
 
 Glyphs starts with Windows and waits in the system tray, so the phrase, the key to talk and the shortcut work right away. *Start with Windows* under Settings, App, turns that off.
 
@@ -64,16 +66,18 @@ The accent colour, a colour for its cursor, light or dark, and animations are un
 
 | Model | Job | Uses |
 |---|---|---|
-| Claude, by Anthropic: Opus with low effort at first, or any other model your plan includes | Looks at the screen and decides what to do | Your Claude plan, and about 100 MB of memory |
-| Cohere Transcribe 2.0 Nano | Writes down what you say, in 14 languages | The processor and about 0.6 GB of memory |
+| Claude, by Anthropic: Opus with low effort at first, or any other model your plan includes | Looks at the screen and decides what to do | Your Claude plan, and about 100 MB of memory all the time |
+| Cohere Transcribe 2.0 Nano | Writes down what you say, in 14 languages | The processor and about 0.6 GB of memory, all the time while it waits for "Hey Glyphs" |
 
-- **An answer takes about a second**, and Glyphs begins to act while the rest of it is still arriving. On the practice desktop most tasks took 2 to 5 seconds. What needs no thinking, such as "scroll down" or "close this window", is done at once.
+- **An answer takes about a second**, and Glyphs begins to act while the rest of it is still arriving. On the practice desktop most tasks took 2 to 5 seconds. What needs no thinking, such as "scroll down" or "close this window", is done at once. When the model and effort you chose keep you waiting, Glyphs says so once and offers a quicker choice.
 - **Model and effort are yours to choose.** The model is next to the gear on the panel; all of them, older ones too, and the effort are under Settings, Claude. Opus with low effort is the start: here it answered sooner than Sonnet and Haiku, which think first. It also uses up your limit sooner than they do. More effort can help with tricky tasks. Fable shows up on Max, Ultra and Enterprise plans. On Pro it would be paid for with usage credits, so Glyphs leaves it out there. It also leaves it out on Team plans, where it cannot tell whether your seat includes it.
 - **Your requests, the files you give it, and pictures of your screen go to Anthropic** while a task runs. See [docs/SAFETY.md](docs/SAFETY.md).
 - **It counts towards the limit of your plan**, the same one you use in the Claude app. 33 short tasks with Sonnet took about 3% of the five-hour limit of a Pro plan; Opus takes more. At the limit Glyphs says until when, and stops thinking until then. What needs no thinking, such as opening a website, still works. It never starts use that costs extra.
 - **It is meant for your own plan on your own computer.** Anthropic does not allow offering its sign-in in a product for other people.
 
-**Claude cannot do the listening.** Its models take text and pictures, not sound. So the small speech model stays on this computer. It leaves the memory some time after its last use.
+**Claude cannot do the listening.** Its models take text and pictures, not sound. So the small speech model stays on this computer. While "Hey Glyphs" is on, it stays in the memory, so that it understands you at once even after hours. Otherwise, and on computers with less than 8 GB of memory, it leaves ten minutes after its last use.
+
+**No model on this computer watches the screen.** One that could was built in up to 0.9.0: it took about 4 seconds for each answer and failed at harder tasks, where Claude takes about 1.2.
 
 ## Giving it files and pictures
 
