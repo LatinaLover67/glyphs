@@ -83,6 +83,9 @@ export const settingsSchema = z.object({
   /** What the user taught Glyphs. Without `when` it is a rule for every task. */
   lessons: z.array(lessonSchema).max(60).default([]),
 
+  /** Does again what worked before, without asking Claude for every step. */
+  remember: z.boolean().default(true),
+
   /** Start with the computer, waiting in the tray. */
   startup: z.boolean().default(true),
   /** Fetches and installs new versions by itself, while it is not in use. */

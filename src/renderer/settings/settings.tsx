@@ -2,7 +2,7 @@ import { createContext, useContext, useEffect, useId, useRef, useState, type Rea
 import { createRoot } from 'react-dom/client';
 import { learn } from '../../services/agent/lessons.ts';
 import { APP_NAME } from '../../shared/brand.ts';
-import type { DisplayInfo, PermissionInfo } from '../../shared/ipc.ts';
+import type { DisplayInfo, Known, PermissionInfo } from '../../shared/ipc.ts';
 import { CATEGORY_LABEL, type Settings } from '../../shared/settings.ts';
 import { clock, updateWaits, type ClaudeState, type LocalState, type UpdateState } from '../../shared/state.ts';
 import { TALK_KEY, talkKey, talkKeyName } from '../../shared/talk.ts';
@@ -148,7 +148,36 @@ function Teach({ s, save }: Props) {
         <div><label htmlFor="then">Do this</label><input id="then" ref={second} maxLength={500} value={then} placeholder="open Google Classroom" onChange={(e) => setThen(e.target.value)} /></div>
         <button className="primary">Teach</button>
       </form>
+      <Memory s={s} save={save} />
     </Section>
+  );
+}
+
+/** Tasks it does without asking Claude for every step. */
+function Memory({ s, save }: Props) {
+  const [list, setList] = useState<Known[]>([]);
+  useEffect(() => {
+    const load = (): void => void bridge.call('memory:list').then(setList);
+    load();
+    window.addEventListener('focus', load); // one may have been added while the window was open
+    return () => window.removeEventListener('focus', load);
+  }, []);
+  const forget = (ask?: string): void => void bridge.call('memory:forget', ask).then(setList);
+  return (
+    <>
+      <Toggle label="Remember tasks that worked" hint="It does them again right away, and asks Claude only when something on the screen is different. Kept on this computer." on={s.remember} set={(remember) => void save({ remember })} />
+      {list.length > 0 && (
+        <Fold id="memory" title="Remembered tasks" now={list.length}>
+          {list.map((r) => (
+            <div className="field lesson" key={r.ask}>
+              <div><strong>{r.ask[0]!.toUpperCase() + r.ask.slice(1)}</strong><p>{r.steps.join(', ')}</p></div>
+              <div className="control"><button className="quiet" aria-label={`Forget ${r.ask}`} onClick={() => forget(r.ask)}>Forget</button></div>
+            </div>
+          ))}
+          {list.length > 1 && <div className="field"><div><strong>All of them</strong></div><div className="control"><button className="quiet" onClick={() => forget()}>Forget all</button></div></div>}
+        </Fold>
+      )}
+    </>
   );
 }
 

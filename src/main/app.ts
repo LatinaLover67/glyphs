@@ -9,6 +9,7 @@ import { talkKey } from '../shared/talk.ts';
 import { APP_ID, APP_NAME } from '../shared/brand.ts';
 import { AgentEngine } from '../services/agent/engine.ts';
 import { learn } from '../services/agent/lessons.ts';
+import { openRoutines, sayRoutines } from './routines.ts';
 import { AppLauncher, type LauncherDeps } from '../services/apps/launcher.ts';
 import { PerceptionService } from '../services/capture/perception.ts';
 import type { CaptureCalls } from '../services/capture/protocol.ts';
@@ -53,7 +54,7 @@ export interface AppOptions {
 /** Which window may call what. Anything not listed is refused. */
 const ALLOWED: Record<Role, RegExp> = {
   panel: /^(app:state|agent:|voice:|panel:|files:|settings:(open|get|set)$|claude:(connect|cancel|quicker)$|update:install$)/,
-  settings: /^(app:(state|quit|uninstall)$|settings:(get|set)$|local:|claude:|update:|permissions:|displays:|history:)/,
+  settings: /^(app:(state|quit|uninstall)$|settings:(get|set)$|local:|claude:|update:|permissions:|displays:|history:|memory:)/,
   overlay: /^settings:get$/,
   capture: /^$/,
   voice: /^$/,
@@ -99,6 +100,7 @@ export async function startApp(options: AppOptions) {
   const settings = new SettingsStore(dataDir);
   const journal = new Journal(dataDir, settings.get);
   journal.prune();
+  const routines = openRoutines(dataDir);
   const desktop = new Desktop();
   const paths = { uiPreload: join(dist, 'preload-ui.cjs'), workerPreload: join(dist, 'preload-worker.cjs') };
 
@@ -347,6 +349,7 @@ export async function startApp(options: AppOptions) {
       },
     },
     perception, input, apps, overlay: overlays, speech: voice, journal,
+    routines,
     trouble: (err) => journal.trouble(err),
     teach: (lesson) => settings.set({ lessons: learn(settings.get().lessons, lesson) }),
   });
@@ -448,6 +451,12 @@ export async function startApp(options: AppOptions) {
     'permissions:list': () => listPermissions(),
     'permissions:request': (id) => requestPermission(id),
     'displays:list': () => desktop.displays().map((d, i) => ({ id: String(d.id), label: desktop.label(d), primary: i === 0 })),
+    'memory:list': () => sayRoutines(routines),
+    'memory:forget': (ask) => {
+      if (typeof ask === 'string') routines.drop(ask);
+      else routines.clear();
+      return sayRoutines(routines);
+    },
     'history:clear': () => journal.clear(),
     'history:open': async () => {
       mkdirSync(journal.dir, { recursive: true });

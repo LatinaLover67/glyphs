@@ -83,6 +83,8 @@ Between tasks nobody sees your screen. While you hold the key to talk, have just
 
 **What you taught it** is stored in plain text in `settings.json` on this computer. Do not teach it passwords.
 
+**What it remembers.** For a task that worked, `routines.json` on this computer keeps your request, which buttons and keys it took, and what was typed, but only when those were your own words. It is plain text. Requests with a password, code, card or a long number in them are not kept, and neither is what Claude wrote. Steps that send, delete, buy, share, install or need your OK are never done from memory. You find the list under Settings, Teach, where you can forget one, all, or switch it off.
+
 **Private apps.** Windows of the apps listed under Settings, Privacy are painted black before the model gets the picture, and their contents are not read. Password managers are listed from the start. Matching is by app name or window title, so check it with your own apps.
 
 **History.** Off. If you turn it on, it is stored unencrypted on this computer and deleted after the time you pick. Screenshots are a separate switch. One thing is noted even with the history off: when a model does not answer, `errors.txt` in the history folder gets the time and the error, and nothing you said or showed. It keeps the last 100, and *Delete all* under Settings, Privacy removes it.

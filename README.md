@@ -112,6 +112,8 @@ Tell it what you mean by your words, in the chat or under Settings, Teach:
 
 It keeps what you teach on this computer and uses it from then on. This does not change Claude itself.
 
+Tasks that worked are remembered as well. Ask for the same thing again and Glyphs begins at once, with the steps from last time. It checks that every button is there and in the same state, and asks Claude as soon as something is different. Sending, deleting, buying and the like are never done from memory. Under Settings, Teach you can see what it remembers, forget it, or switch this off.
+
 ## Staying in control
 
 | You do this | It does this |
@@ -127,7 +129,7 @@ More in [docs/SAFETY.md](docs/SAFETY.md).
 
 ## What to know before relying on it
 
-- **Real apps.** Its tasks were measured on a practice desktop, a drawn copy of Windows. In real apps it has had little testing.
+- **Real apps.** It was tried with fourteen small tasks in Calculator, File Explorer, Edge and Settings on one Windows 11 computer, and all of them came out right. Bigger tasks and other apps have had little testing.
 - **Sight.** The model gets still pictures, one after each step. OpenAI describes Skydive as watching a continuous live feed. This app does not do that. It will miss things that appear and vanish between pictures.
 - **macOS.** The macOS code is written and type-checked but has never been run. Treat it as a first draft.
 - **Administrator windows.** Windows does not let normal apps control them. Glyphs says so and leaves them to you.

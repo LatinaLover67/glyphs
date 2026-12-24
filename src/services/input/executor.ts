@@ -198,12 +198,12 @@ export class InputExecutor {
       }
 
       case 'keys':
-        for (const combo of op.combos) {
+        for (const [i, combo] of op.combos.entries()) {
           this.holdModifiers(combo.modifiers);
           this.tap(combo.key);
           await this.pause(12);
           this.releaseAll();
-          await this.pause(op.delayMs);
+          if (i < op.combos.length - 1) await this.pause(op.delayMs);
         }
         return;
     }

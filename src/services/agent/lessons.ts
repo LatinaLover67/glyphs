@@ -11,10 +11,10 @@ const MOST_RULES = 8;
 const MOST_CHARS = 900;
 const MOST_LESSONS = 60;
 
-const words = (s: string): string[] => s.toLowerCase().normalize('NFKC').replace(/[’']/g, '').match(/[\p{L}\p{N}]+/gu) ?? [];
+export const words = (s: string): string[] => s.toLowerCase().normalize('NFKC').replace(/[’']/g, '').match(/[\p{L}\p{N}]+/gu) ?? [];
 const POLITE = new Set('please pls hey hi ok okay glyphs can could would will you just now thanks'.split(' '));
 /** What is left of a request without its politeness. */
-const core = (s: string): string => words(s).filter((w) => !POLITE.has(w)).join(' ');
+export const core = (s: string): string => words(s).filter((w) => !POLITE.has(w)).join(' ');
 
 const PREFIX = /^(?:(?:ok|okay|hey|hi|please|glyphs|so|and)[\s,]+)*(?:(?:from now on|in (?:the )?future|next time|remember(?: that| this)?|learn(?: that| this)?|keep in mind(?: that)?)[\s,:]+)/i;
 const WHEN = /^(?:(?:every ?time|when(?:ever)?|if|next time)\s+i\s+(?:say|ask(?:\s+(?:you\s+)?(?:for|to))?|tell\s+you(?:\s+to)?|type|write|want(?:\s+to)?)\s+)/i;

@@ -3,6 +3,10 @@ export interface UiElement {
   role: string;
   name: string;
   value?: string;
+  /** On, chosen or open, as far as it says so. Only known for a single control that was asked about. */
+  state?: string;
+  /** The control this belongs to, when it is only a word or picture on one. Known under the same condition. */
+  within?: UiElement;
   bounds: { x: number; y: number; width: number; height: number };
   enabled: boolean;
   focused: boolean;

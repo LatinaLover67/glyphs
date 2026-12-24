@@ -6,6 +6,7 @@ import { AgentEngine } from '../../src/services/agent/engine.ts';
 import type { DesktopOp, Observation, OpResult } from '../../src/services/agent/ports.ts';
 import type { Rect } from '../../src/services/input/protocol.ts';
 import { readClaude, tell } from '../../src/services/claude/talk.ts';
+import { askOf, Routines } from '../../src/services/agent/routines.ts';
 import { ModelError } from '../../src/services/local/errors.ts';
 import type { UiElement } from '../../src/services/ui-tree/types.ts';
 
@@ -17,7 +18,7 @@ const el = (name: string, x: number, role = 'button', over: Partial<UiElement> =
 const CLAUDE = { status: 'ready' as const, plan: 'pro', done: 0, total: 1, error: '', until: 0, models: [], model: 'sonnet' };
 const OUT = { claude: { ...CLAUDE, status: 'signed-out' as const } };
 
-interface Over { settings?: object; state?: Partial<AppState>; screen?: Rect; view?: Rect; noApps?: boolean; still?: boolean; drift?: number; plan?: { names: string[]; rest?: string; fails?: boolean } }
+interface Over { settings?: object; state?: Partial<AppState>; screen?: Rect; view?: Rect; noApps?: boolean; still?: boolean; drift?: number; plan?: { names: string[]; rest?: string; fails?: boolean }; routines?: Routines }
 
 function rig(script: Reply[], over: Over = {}) {
   let state: AppState = { ...initialState(), claude: CLAUDE, ...over.state };
@@ -66,10 +67,15 @@ function rig(script: Reply[], over: Over = {}) {
       rest: () => { rested++; },
     },
     teach: (l) => lessons.push(l),
+    ...(over.routines && { routines: over.routines }),
     trouble: (err) => troubles.push(err.kind),
     perception: {
-      start: async () => { watching++; }, stop: () => {}, settle: async () => over.still !== true, drift: async () => over.drift ?? 0, controlAt: async () => null,
+      start: async () => { watching++; }, stop: () => {}, settle: async () => over.still !== true, drift: async () => over.drift ?? 0, controlAt: async (p) => (over.routines ? [...elements.values()].find((e) => p.x >= e.bounds.x && p.x <= e.bounds.x + e.bounds.width) ?? null : null),
       focusedControl: async () => focused, frontWindow: async () => front,
+      controls: async (): Promise<Observation> => {
+        const bounds = { x: 0, y: 0, width: 1000, height: 500 };
+        return { screen: { id: '1', index: 1, count: 1, label: '', bounds }, view: bounds, image: { width: 0, height: 0 }, images: [], elements, truncated: false, windows: new Map([['w1', front]]), front, hidden: [] };
+      },
       observe: async ({ frame }): Promise<Observation> => {
         frames.push(frame);
         const bounds = over.screen ?? { x: 0, y: 0, width: 1000, height: 500 };
@@ -692,4 +698,170 @@ test('a file given with an answer reaches the model right after it', async () =>
   assert.equal(r.state.messages.filter((m) => m.role === 'user').length, 2);
   assert.match(r.told(), /pears/);
   assert.equal(r.observations, 2);
+});
+
+// ---- From memory ---------------------------------------------------------------------------
+
+const memory = () => new Routines([], () => {});
+const DARK: Reply = { calls: [['click', { element: 'e1', why: 'Switch it on' }]], done: 'Dark mode is on.' };
+/** A window with one switch. It goes on and off with every click. */
+function lamp(script: Reply[], routines: Routines, on = false, over: Over = {}) {
+  const r = rig(script, { routines, ...over });
+  const set = (v: boolean): void => void (on = v, r.elements.set('e1', el('Dark mode', 100, 'button', { state: on ? '1' : '0' })));
+  set(on);
+  r.onPerform(async (op) => { if (op.kind === 'click') set(!on); return { ok: true }; });
+  return { r, get on() { return on; }, set };
+}
+
+test('memory: what worked is done again without the model, in the same words or politer ones', async () => {
+  const m = memory(), first = lamp([DARK], m);
+  first.r.engine.send('Turn on dark mode');
+  await first.r.idle();
+  assert.equal(m.list.length, 1);
+  const again = lamp([], m);
+  again.r.engine.send('hey glyphs, turn on dark mode please');
+  await again.r.idle();
+  assert.equal(again.on, true);
+  assert.equal(again.r.requests.length, 0);
+  assert.equal(again.r.observations, 0);
+  assert.deepEqual(again.r.texts().slice(1), ['Done.']);
+  assert.equal(m.list[0]!.used, 2);
+  assert.equal(again.r.armed, false);
+});
+
+test('memory: a switch that is on already is not switched off again, and the model is asked', async () => {
+  const m = memory(), first = lamp([DARK], m);
+  first.r.engine.send('Turn on dark mode');
+  await first.r.idle();
+  const again = lamp([{ text: 'It is on already.' }], m, true);
+  again.r.engine.send('Turn on dark mode');
+  await again.r.idle();
+  assert.equal(again.on, true);
+  assert.equal(again.r.ops.length, 0);
+  assert.equal(again.r.requests.length, 1);
+});
+
+test('memory: the model goes on where something is different, and hears what was done', async () => {
+  const m = memory(), one = rig([{ calls: [['click', { element: 'e1', why: 'Open File' }]] }, { calls: [['click', { element: 'e2', why: 'Next' }]], done: 'Set.' }], { routines: m });
+  one.elements.set('e2', el('Next page', 300));
+  one.engine.send('Set up the page');
+  await one.idle();
+  assert.equal(m.list[0]!.steps.length, 2);
+  const two = rig([{ text: 'The page is gone.' }], { routines: m });
+  two.elements.delete('e2');
+  two.engine.send('Set up the page');
+  await two.idle();
+  assert.equal(two.ops.length, 1);
+  assert.match(two.told(), /steps are done already.*File/);
+});
+
+test('memory: a question is looked at every time, even when the way there is known', async () => {
+  const m = memory(), go: Reply = { calls: [['click', { element: 'e1' }]] };
+  const one = rig([go, { text: 'It says 5.' }], { routines: m });
+  one.engine.send('What does the file menu say');
+  await one.idle();
+  const two = rig([{ text: 'It says 7.' }], { routines: m });
+  two.engine.send('What does the file menu say');
+  await two.idle();
+  assert.equal(two.ops.length, 1);
+  assert.equal(two.texts().at(-1), 'It says 7.');
+});
+
+test('memory: what has consequences is never done from memory, also when it is allowed for good', async () => {
+  for (const send of ['ask', 'allow']) {
+    const m = memory(), r = rig([{ calls: [['click', { element: 'e1' }]] }, { calls: [['click', { element: 'e2', why: 'Press it' }]] }, { text: 'Done.' }], { routines: m, settings: { approvals: { send } } });
+    r.engine.send('Press the send button');
+    if (send === 'ask') {
+      await r.until(() => Boolean(r.state.approval), 'approval');
+      r.engine.approve(r.state.approval!.id, true);
+    }
+    await r.idle();
+    assert.equal(r.ops.length, 2);
+    assert.deepEqual([m.list[0]!.steps.length, m.list[0]!.whole], [1, false]);
+  }
+});
+
+test('memory: of several things with one name it takes the same one, or none', async () => {
+  const files = (...names: string[]) => new Map(names.map((value, i) => [`f${i}`, el('Name', 100 + i * 200, 'textbox', { value })]));
+  const put = (r: ReturnType<typeof rig>, ...names: string[]): void => { r.elements.clear(); for (const [k, v] of files(...names)) r.elements.set(k, v); };
+  const m = memory(), one = rig([{ calls: [['click', { element: 'f1' }]] }, { text: 'Chosen.' }], { routines: m });
+  put(one, 'a.txt', 'report.txt');
+  one.engine.send('Select report');
+  await one.idle();
+  assert.doesNotMatch(JSON.stringify(m.list), /report\.txt/);
+  const two = rig([{ text: 'Chosen.' }], { routines: m });
+  put(two, 'report.txt', 'a.txt');
+  two.engine.send('Select report');
+  await two.idle();
+  assert.deepEqual(two.ops.map((o) => o.kind === 'click' && o.at.x), [140]);
+  const three = rig([{ text: 'There is none.' }], { routines: m });
+  put(three, 'b.txt', 'a.txt');
+  three.engine.send('Select report');
+  await three.idle();
+  assert.equal(three.ops.length, 0);
+});
+
+test('memory: when nothing on the screen shows that it worked, the model looks', async () => {
+  const m = memory(), key: Reply = { calls: [['press_keys', { keys: 'alt+2' }]], done: 'Switched.' };
+  const one = rig([key], { routines: m });
+  one.engine.send('Switch the view to wide');
+  await one.idle();
+  const two = rig([{ text: 'It is there.' }], { routines: m });
+  two.engine.send('Switch the view to wide');
+  await two.idle();
+  assert.deepEqual([one.ops.length, two.ops.length, two.requests.length], [1, 1, m.list.length ? 1 : 0]);
+});
+
+test('memory: nothing is kept of a task that failed, was undone or stopped, and "wrong" forgets it', async () => {
+  const click: [string, object] = ['click', { element: 'e1' }];
+  for (const script of [[{ calls: [click] }, { text: 'I could not find it.' }], [{ calls: [click] }, { calls: [['press_keys', { keys: 'ctrl+z' }]] }, { text: 'Done.' }]] as Reply[][]) {
+    const m = memory(), r = rig(script, { routines: m });
+    r.engine.send('Open the file menu');
+    await r.idle();
+    assert.equal(m.list.length, 0);
+  }
+  const m = memory(), a = lamp([DARK], m);
+  a.r.engine.send('Turn on dark mode');
+  await a.r.idle();
+  const b = lamp([{ text: 'Sorry.' }], m);
+  b.r.engine.send('Turn on dark mode');
+  await b.r.idle();
+  b.r.engine.send('no, that is wrong');
+  await b.r.idle();
+  assert.equal(m.list.length, 0);
+});
+
+test('memory: only the user\'s own words are kept, and switched off it keeps nothing', async () => {
+  const say = (text: string): Reply[] => [{ calls: [['type_text', { text }]] }, { text: 'Done.' }];
+  const m = memory(), own = rig(say('tea'), { routines: m });
+  own.engine.send('Add tea to the list');
+  await own.idle();
+  assert.equal(m.list.length, 1);
+  const made = rig(say('Dear Sam, thank you'), { routines: m });
+  made.engine.send('Write a thank you note to Sam');
+  await made.idle();
+  assert.equal(m.list.length, 1);
+  assert.doesNotMatch(JSON.stringify(m.list), /Dear/);
+  const none = memory(), off = lamp([DARK], none, false, { settings: { remember: false } });
+  off.r.engine.send('Turn on dark mode');
+  await off.r.idle();
+  assert.equal(none.list.length, 0);
+});
+
+test('memory: what means something else tomorrow, or is a secret, has no name to be kept by', () => {
+  assert.equal(askOf('Please turn on dark mode'), 'turn on dark mode');
+  assert.equal(askOf('Work out 18 * 240 in the calculator'), 'work out 18 240 in the calculator');
+  for (const s of ['close it', 'open the last one', 'log in with password hunter2', 'type 4111 1111 1111 1111 there', 'stop']) assert.equal(askOf(s), null, s);
+});
+
+test('the keys of a keypad are pressed one after the other, anything else is looked at again when its place has changed', async () => {
+  const at = (x: number): [string, object] => ['click', { x, y: 230 }];
+  for (const [width, made] of [[80, 2], [200, 1]] as const) {
+    const r = rig([{ calls: [at(140), at(340)] }, { text: 'Done.' }], { routines: memory(), drift: 0.3 });
+    r.elements.set('e1', el('One', 100));
+    r.elements.set('e2', el('Two', 300, 'button', { bounds: { x: 300, y: 100, width, height: 30 } }));
+    r.engine.send('press one and two');
+    await r.idle();
+    assert.equal(r.ops.length, made);
+  }
 });

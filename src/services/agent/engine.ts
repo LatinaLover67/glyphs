@@ -2,7 +2,7 @@ import type { Given } from '../../shared/files.ts';
 import type { Settings, Category, Lesson } from '../../shared/settings.ts';
 import { ALWAYS_ASK } from '../../shared/settings.ts';
 import { canThink, clock, type AppState, type ChatMessage, type Phase, type Shape } from '../../shared/state.ts';
-import type { Point } from '../input/driver.ts';
+import type { Point, WindowInfo } from '../input/driver.ts';
 import { formatCombo, MODIFIERS, parseSequence, type Modifier } from '../input/keys.ts';
 import type { Claude } from '../claude/claude.ts';
 import { FRAME, type Reply } from '../claude/talk.ts';
@@ -13,6 +13,7 @@ import { describe } from './describe.ts';
 import { apply, readLesson, sayLesson } from './lessons.ts';
 import { readQuick, type Quick } from './quick.ts';
 import type { AppsPort, DesktopOp, InputPort, JournalPort, Observation, OverlayPort, Perception, SpeechPort } from './ports.ts';
+import { askOf, count, fits, hit, lookOf, match, rulesOf, sceneOf, speaksForItself, Trace, type Routine, type RoutinesPort, type Step, type Touched } from './routines.ts';
 import { assess, followSelection, wipes, type RiskInput, type Verdict } from './risk.ts';
 import { parseCall, type ParsedCall } from './tools.ts';
 
@@ -24,6 +25,8 @@ export interface EngineDeps {
   claude: Pick<Claude, 'next' | 'rest' | 'settled'>;
   /** Keeps what the user taught. */
   teach?: (lesson: Lesson) => void;
+  /** What worked before, to be done again without thinking. */
+  routines?: RoutinesPort;
   /** Hears about every request that failed, including those a second try made up for. */
   trouble?: (err: ModelError) => void;
   perception: Perception;
@@ -58,6 +61,10 @@ interface Request {
 
 /** What the model hears when the user gives something and says nothing. */
 const WORDLESS = 'What is this? Say it in a sentence or two.';
+
+/** "No, that is wrong" right after something was done from memory. */
+const WRONG = /^(?:no\b|nope\b|wrong\b|not (?:that|what|right|like)\b|that(?:['’]?s| is| was) (?:wrong|not)\b|you did (?:it|the) wrong)/i;
+const UNKNOWN: RoutinesPort = { find: () => null, keep: () => {}, drop: () => {} };
 
 const defaultSleep = (ms: number, signal?: AbortSignal): Promise<void> =>
   new Promise((resolve, reject) => {
@@ -126,9 +133,20 @@ export class AgentEngine {
   private pendingQuestion: { id: string; resolve: (answer: string) => void } | null = null;
   /** What the user taught that matters for this task. */
   private taught: string[] = [];
+  /** Writes down what is done, for the next time. Null when this is not worth it, or somebody stepped in. */
+  private trace: Trace | null = null;
+  /** What it will do from memory, as soon as it has the screen. */
+  private recall: Routine | null = null;
+  /** The last request that was done from memory. */
+  private recalled = '';
+  /** What the last step was done to, and where. Null when it did nothing. */
+  private touch: Touched | null = null;
+  private touchedAt: Point | null = null;
+  /** The control that was clicked last. */
+  private clickedOn: UiElement | null = null;
 
   constructor(deps: EngineDeps) {
-    this.d = { platform: process.platform, sleep: defaultSleep, teach: () => {}, trouble: () => {}, ...deps };
+    this.d = { platform: process.platform, sleep: defaultSleep, teach: () => {}, routines: UNKNOWN, trouble: () => {}, ...deps };
   }
 
   get isRunning(): boolean {
@@ -232,6 +250,7 @@ export class AgentEngine {
     this.typed = { text: '', window: '' };
     this.toldTwice = false;
     this.taught = [];
+    this.trace = this.recall = null;
     /** Watching the screen and holding the mouse. What needs neither is done before that. */
     let started = false;
     let look = true;
@@ -250,6 +269,7 @@ export class AgentEngine {
           const waited = await this.gate(started);
           if (waited) {
             look = true;
+            this.trace = this.recall = null;
             note = waited === 'user' ? 'The user took over for a while and has handed control back. Check what changed.' : 'The task was paused and has resumed.';
           }
           let left = started || !this.inbox.length;
@@ -267,6 +287,16 @@ export class AgentEngine {
             await Promise.all([this.d.perception.start(), this.d.input.arm()]);
             started = true;
             if (this.opening) await this.settle();
+          }
+          if (this.recall) {
+            const { did, done, stuck } = await this.replay(this.recall);
+            if (done && !this.inbox.length) {
+              this.answered('Done.');
+              await this.remember('Done.');
+              break;
+            }
+            if (stuck) note = `[From memory, this came next, and it did not go through: ${stuck}]`;
+            if (did.length) note = `${note} [These steps are done already, the way they worked last time: ${did.join('; ')}. Do not do them again. See in the picture whether the task is finished, and go on from there if it is not.]`.trim();
           }
           if (look) {
             this.phase('thinking', this.d.state().status || 'Looking at your screen');
@@ -299,18 +329,20 @@ export class AgentEngine {
             if (this.inbox.length) continue;
             this.d.speech.say(reply.text, 'answer');
             this.d.journal.write({ kind: 'answer', text: reply.text });
+            await this.remember(reply.text);
             break;
           }
 
           empty = 0;
           this.conversation.add({ role: 'assistant', text: reply.text, calls: reply.calls, did: reply.next });
           this.d.speech.say(reply.next, 'narration');
-          look = await this.act(reply.calls);
+          look = await this.act(reply.calls, Boolean(reply.done));
           if (reply.done && this.wentWell(reply.calls) && !this.inbox.length) {
             this.conversation.add({ role: 'assistant', text: reply.done, calls: [] });
             this.say('agent', reply.done);
             this.d.speech.say(reply.done, 'answer');
             this.d.journal.write({ kind: 'answer', text: reply.done });
+            await this.remember(reply.done);
             break;
           }
           const times = this.repeats(reply.calls);
@@ -322,6 +354,7 @@ export class AgentEngine {
           const cut = err instanceof Interrupted || (err instanceof ModelError && err.kind === 'aborted') || this.turn.signal.aborted;
           if (!cut) throw err;
           this.conversation.closeOpenCalls('Not run: the user stepped in.');
+          this.trace = this.recall = null;
           look = true;
         }
       }
@@ -329,6 +362,7 @@ export class AgentEngine {
         this.conversation.closeOpenCalls('Not run: the user stopped the task.');
         this.conversation.add({ role: 'user', text: '[I stopped the task here.]' });
         this.say('notice', 'Stopped');
+        if (this.recalled) this.d.routines.drop(this.recalled);
       }
     } catch (err) {
       this.conversation.closeOpenCalls('Not run: an error ended the task.');
@@ -368,12 +402,20 @@ export class AgentEngine {
     this.taught = [...new Set([...taught, ...this.taught])];
     const turn: Turn = { role: 'user', text: meant || WORDLESS, ...(files.length && { files }) };
     this.conversation.add(turn);
+    if (this.recalled && WRONG.test(text.trim())) this.d.routines.drop(this.recalled);
+    if (first) this.recalled = '';
+    else this.trace = this.recall = null;
     if (!first || !text) return true;
 
     const quick = files.length ? null : readQuick(meant, await this.d.perception.frontWindow(), this.d.platform);
     this.check();
     if (quick) return this.quickly(quick);
 
+    const ask = files.length || !this.d.settings().remember ? null : askOf(meant);
+    if (ask) {
+      this.trace = new Trace(ask, this.taught);
+      this.recall = this.d.routines.find(ask, rulesOf(this.taught));
+    }
     const plan = await this.d.apps.plan(meant);
     this.check();
     const opened: string[] = [];
@@ -418,6 +460,85 @@ export class AgentEngine {
     this.d.speech.say(text, 'answer');
     this.d.journal.write({ kind: 'answer', text });
     return false;
+  }
+
+  // ---- From memory -------------------------------------------------------------
+
+  /** Does what worked last time, up to the first thing that is different now. `done` when nothing is left to look at. */
+  private async replay(r: Routine): Promise<{ did: string[]; done: boolean; stuck?: string }> {
+    this.recall = null;
+    this.recalled = r.ask;
+    const did: string[] = [], sure = speaksForItself(r);
+    let same = true;
+    for (const [i, step] of r.steps.entries()) {
+      this.phase('acting', step.why || 'Doing it like last time');
+      const call = await this.again(step, i === 0);
+      if (!call) return { did, done: false };
+      const outcome = await this.execute(call);
+      this.check();
+      if (outcome.halt) return { did, done: false, stuck: outcome.text };
+      this.trace?.add(call, this.touch, Boolean(step.along));
+      if (i === r.steps.length - 1) same = lookOf(this.touch?.control ?? null) === r.proof?.before;
+      did.push(outcome.text.replace(/\.$/, ''));
+    }
+    await this.settle();
+    this.check();
+    return { did, done: sure && same && (await this.scene()) === r.proof!.after };
+  }
+
+  /** Waits a moment for what the step was done to. Null when it is not there, or not the way it was. */
+  private async again(step: Step, first: boolean): Promise<ParsedCall | null> {
+    const patient = this.opening;
+    if (patient || !(first || step.along)) await this.settle();
+    for (const end = Date.now() + (patient ? 4000 : 1200); ;) {
+      this.check();
+      const [o, focused] = step.do === 'open' ? [this.observation, null] : await Promise.all([this.d.perception.controls(this.turn.signal), this.d.perception.focusedControl()]);
+      if (o) this.observation = o;
+      // There is no picture yet that a click could be compared with. The control itself is.
+      this.actedSinceLook = true;
+      const found = step.do === 'open' ? { name: 'open_app', args: { name: step.name, why: step.why } } : match(step, o!, focused);
+      if (found) {
+        const call = parseCall(found.name, JSON.stringify(found.args));
+        if (call.name !== 'click') return call;
+        const live = hit(await this.d.perception.controlAt(this.where(call.args)));
+        if (fits(step, live)) return call;
+        // The right thing in another state will not change by waiting.
+        if (live && step.do === 'click' && live.role === step.on.role && (live.state ?? '') !== step.on.state) return null;
+      }
+      if (Date.now() > end) return null;
+      await this.d.sleep(60, this.turn.signal);
+    }
+  }
+
+  /** The window as it is now, and how the last thing it touched looks. */
+  private async scene(): Promise<string> {
+    const at = this.touchedAt;
+    const [now, control] = await Promise.all([this.d.perception.controls(this.turn.signal), at ? this.d.perception.controlAt(at).then(hit) : this.d.perception.focusedControl()]);
+    return sceneOf(now, control);
+  }
+
+  /** Notes what a step is about to be done to. */
+  private touches(front: WindowInfo | null, control: UiElement | null, at: Point | null): void {
+    const o = this.observation;
+    this.touch = { front, control, among: count(o, control), ...(o && { scene: sceneOf(o, control) }) };
+    this.touchedAt = at;
+  }
+
+  /** Keeps what was done, now that it worked. */
+  private async remember(said: string): Promise<void> {
+    const { trace } = this;
+    if (!trace) return;
+    try {
+      if (trace.steps.length) {
+        await this.d.perception.settle({ since: this.actedAt, quietMs: 100, maxMs: 600 }, this.turn.signal);
+        trace.settled(await this.scene());
+      }
+      const r = trace.result(said);
+      if (r) this.d.routines.keep(r);
+      else if (this.recalled) this.d.routines.drop(this.recalled);
+    } catch {
+      // It takes a little longer next time, that is all.
+    }
   }
 
   /** How often this step occurs among the last ten. Scrolling and waiting are meant to be repeated. */
@@ -534,7 +655,7 @@ export class AgentEngine {
   // ---- Acting ------------------------------------------------------------------
 
   /** Carries out what of a reply is not done yet, and waits for the screen to follow. Returns whether a new look is needed. */
-  private async act(calls: ToolCall[]): Promise<boolean> {
+  private async act(calls: ToolCall[], last = false): Promise<boolean> {
     const { batch } = this;
     for (const { call, text } of batch.ran) this.result(call, text);
     const rest = calls.slice(batch.ran.length);
@@ -548,7 +669,9 @@ export class AgentEngine {
       await this.step(call);
       this.result(call, batch.ran.at(-1)!.text);
     }
-    if (batch.look && this.actedSinceLook) batch.changed = await this.settle();
+    // After the last moves nobody looks again, so it only matters whether a click did anything.
+    if (last && !this.opening && !batch.halted && !calls.some((c) => c.name === 'click' || c.name === 'drag')) return true;
+    if (batch.look && this.actedSinceLook) batch.changed = await this.settle(last);
     return batch.look || batch.halted;
   }
 
@@ -567,17 +690,19 @@ export class AgentEngine {
     }
     // What was just opened has to be there before anything is typed into it.
     if (this.opening && !['open_app', 'wait', 'set_plan'].includes(parsed.name)) await this.settle();
+    const along = batch.ran.length > 0;
     const outcome = await this.execute(parsed);
+    if (!outcome.halt) this.trace?.add(parsed, this.touch, along);
     note(outcome.text);
     batch.look ||= outcome.look;
     batch.halted = Boolean(outcome.halt);
     this.check();
   }
 
-  private async settle(): Promise<boolean> {
+  private async settle(any = false): Promise<boolean> {
     const { opening } = this;
     this.opening = false;
-    return this.d.perception.settle({ since: this.actedAt, quietMs: opening ? 300 : 100, maxMs: opening ? 3000 : 1500 }, this.turn.signal);
+    return this.d.perception.settle({ since: this.actedAt, quietMs: opening ? 300 : any ? 0 : 100, maxMs: opening ? 3000 : 1500 }, this.turn.signal);
   }
 
   /** Whether the last moves can be believed without another picture. A click that changed nothing on the screen may have missed. */
@@ -634,6 +759,7 @@ export class AgentEngine {
   }
 
   private async execute(call: ParsedCall): Promise<Outcome> {
+    this.touch = null;
     try {
       switch (call.name) {
         case 'click': return await this.click(call.args);
@@ -672,7 +798,7 @@ export class AgentEngine {
           return { text: 'A new image follows.', look: true };
         case 'wait':
           this.phase('acting', call.args.why || 'Waiting');
-          await this.d.sleep(call.args.seconds * 1000, this.turn.signal);
+          await this.waitFor(call.args.seconds);
           return { text: 'Waited.', look: true };
         case 'draw': return this.draw(call.args);
         case 'set_plan':
@@ -686,6 +812,17 @@ export class AgentEngine {
     } catch (err) {
       if (err instanceof Interrupted || this.turn.signal.aborted) throw new Interrupted();
       return { text: `Error: ${(err as Error).message}`, look: true, halt: true };
+    }
+  }
+
+  /** A short wait between two moves is over once the screen has followed and is at rest. A long one is meant for a download and the like. */
+  private async waitFor(seconds: number): Promise<void> {
+    if (seconds > 3 || !this.actedSinceLook) return this.d.sleep(seconds * 1000, this.turn.signal);
+    // A page is blank for a moment before it is there.
+    const quietMs = seconds > 1 ? 400 : 150;
+    for (const end = Date.now() + seconds * 1000; Date.now() < end;) {
+      if (await this.d.perception.settle({ since: this.actedAt, quietMs, maxMs: end - Date.now() }, this.turn.signal)) return;
+      await this.d.sleep(30, this.turn.signal);
     }
   }
 
@@ -705,11 +842,23 @@ export class AgentEngine {
     return f?.role === 'textbox' && Math.abs(f.bounds.x - target.bounds.x) < 2 && Math.abs(f.bounds.y - target.bounds.y) < 2 && Math.abs(f.bounds.width - target.bounds.width) < 2;
   }
 
+  /** The next key of a keypad: the control is there as before, and just like the one that was clicked last. Such a click changes nothing about the others. */
+  private async onSamePad(at: Point): Promise<boolean> {
+    const last = this.clickedOn, listed = this.listedAt(at);
+    if (!last || !listed?.name || listed.role !== 'button' || last.role !== 'button') return false;
+    const [live, front] = await Promise.all([this.d.perception.controlAt(at).then(hit), this.d.perception.frontWindow()]);
+    this.check();
+    const near = (x: number, y: number): boolean => Math.abs(x - y) <= 2;
+    const same = (p: UiElement, q: UiElement): boolean => near(p.bounds.width, q.bounds.width) && near(p.bounds.height, q.bounds.height);
+    return front?.id === this.observation?.front?.id && live?.name === listed.name && live.role === listed.role && same(live, last) &&
+      near(live.bounds.x, listed.bounds.x) && near(live.bounds.y, listed.bounds.y);
+  }
+
   private async click(a: Extract<ParsedCall, { name: 'click' }>['args']): Promise<Outcome> {
     const at = this.where(a);
     if (!a.element) {
       // The first click may change everything, such as close the window. The next one is only good if its place still looks the same.
-      if (this.clicked) {
+      if (this.clicked && !(await this.onSamePad(at))) {
         await this.d.perception.settle({ since: this.actedAt, quietMs: 60, maxMs: 600 }, this.turn.signal);
         this.check();
         if ((await this.d.perception.drift(at)) > 0.2) return { text: 'Not clicked yet: look at the new screenshot first.', look: true, halt: true };
@@ -745,6 +894,8 @@ export class AgentEngine {
 
     if (a.count === 1 && a.button === 'left' && !modifiers.length && (await this.hasCursor(target))) return { text: 'Not needed: this field has the cursor already. Type now.', look: true };
 
+    this.touches((this.trace && this.actedSinceLook ? await this.d.perception.frontWindow() : front) ?? null, hit(live), at);
+    this.clickedOn = hit(live);
     this.selected = /^select all\b/i.test(target?.name ?? '');
     return this.perform({ kind: 'click', at, button: a.button, count: a.count, modifiers }, a.why || action,
       a.button === 'left' && /^save\b(?! as)/i.test(target?.name ?? '') ? SAVED : a.button === 'left' && /^close( window)?$/i.test(target?.name ?? '') ? CLOSED : `Clicked${target?.name ? ` "${target.name}" (${target.role})` : ''}.`);
@@ -762,10 +913,10 @@ export class AgentEngine {
     return refused ?? this.perform({ kind: 'drag', from, to }, a.why || 'Drag', 'Dragged.');
   }
 
-  private async context(): Promise<{ app: string; name: string; title: string; focused: UiElement | null }> {
+  private async context(): Promise<{ front: WindowInfo | null; app: string; name: string; title: string; focused: UiElement | null }> {
     const [front, focused] = await Promise.all([this.d.perception.frontWindow(), this.d.perception.focusedControl()]);
     this.check();
-    return { app: front?.app ?? '', name: front?.name || 'the active app', title: front?.title ?? '', focused };
+    return { front, app: front?.app ?? '', name: front?.name || 'the active app', title: front?.title ?? '', focused };
   }
 
   /**
@@ -788,6 +939,7 @@ export class AgentEngine {
     );
     if (refused) return refused;
 
+    this.touches(ctx.front, ctx.focused, null);
     this.selected = false;
     this.d.overlay.send({ t: 'typing', text: a.text.replace(/\s+/g, ' ').slice(0, 60) });
     const typed = await this.perform({ kind: 'type', text: a.text }, a.why || 'Type', `Typed ${a.text.length} characters.`);
@@ -805,6 +957,7 @@ export class AgentEngine {
     const input: RiskInput = { kind: 'keys', combos, app: ctx.app, title: ctx.title, focused: ctx.focused, declared: a.effect, selected: this.selected };
     const refused = this.wouldWipe([input]) ?? await this.guard([assess(input)], `Press ${label} in ${ctx.name}`, undefined, ctx.focused?.bounds);
     if (refused) return refused;
+    this.touches(ctx.front, ctx.focused, null);
     this.selected = followSelection(combos, this.selected).selected;
     const last = combos.at(-1)!;
     const atEnd = last.key === 'end' && !last.modifiers.includes('shift') && /^(textbox|document)$/.test(ctx.focused?.role ?? '');
@@ -840,6 +993,8 @@ export class AgentEngine {
     this.log('action', `Open ${r.name}`, r.ok ? 'done' : r.message);
     // It asked for the Start menu in the first place, and gets it when the quick way finds nothing.
     if (!r.ok && this.d.platform === 'win32') return this.searchStart(a);
+    this.touch = { front: null, control: null };
+    this.touchedAt = null;
     return { text: r.message, look: true, halt: !r.ok };
   }
 
@@ -901,6 +1056,8 @@ export class AgentEngine {
       this.log('approval', action, 'refused');
       return { text: `Refused: ${refuse.reason}`, look: true, halt: true };
     }
+    // What has consequences is looked at every time, also when the user allowed it for good.
+    if (verdicts.some((v) => v.action !== 'allow')) this.trace?.cut();
     const policy = this.d.settings().approvals;
     const needs = (c: Category): boolean => ALWAYS_ASK.includes(c) || policy[c as keyof typeof policy] !== 'allow';
     const ask = verdicts.find((v) => v.action === 'ask' && needs(v.category));

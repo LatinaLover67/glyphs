@@ -13,7 +13,7 @@
 | 7. Interface | Glass panel, cursor, drawings, settings, animations, light and dark | Done on Windows 11. Solid instead of glass elsewhere |
 | 8. Packaging | Standalone Windows app, installer, self-check | Done, unsigned |
 
-Version 0.16.0 finds a new version within ten minutes, shows it beside the gear, and can be uninstalled from Settings. Version 0.14.0 updates itself, and its installer can repair and uninstall. Version 0.13.0 sets everything up in the installer: colour, key to talk, voice and Claude. The installer moves like the app, and purple is the colour from the start. Version 0.12.0 is much quicker, and has an installer that looks like the app. Version 0.11.0 puts the choice of model on the panel, finds the models of the plan by itself, connects Claude right from the panel, and has a gear that looks like one. Version 0.10.0 brings back "Hey Glyphs, wake up", but only while it is in the system tray. It thinks only with Claude: the small model on this computer is gone. Settings show less at once, and what is seldom needed opens with a click. Version 0.9.0 listens while a key is held. The listening for its name while the panel is open, described below, went with it: it lost too much of what was said. Version 0.8.1 starts with Windows, in the system tray. Version 0.8.0 takes files and pictures, and fixes a panel that could no longer be clicked. Version 0.7.3 listens for "Glyphs" anywhere in a sentence and ignores all other talk; 0.7.2 took any speech for a request while the panel was open, which was too much. Since 0.7.2 three seconds of silence switch voice off. Version 0.7.1 made the panel follow the accent colour and understands "Hey Glyphs, wake up". Version 0.7.0 added "Hey Glyphs", the noise filter and more colours, and the cross now leads to the system tray. Version 0.6.0 added a button to close Glyphs and made the panel easy to drag. Version 0.5.0 added the choice of model and effort. Version 0.4.0 added Claude. Version 0.3.0 removed every online model. Up to 0.2.0 Glyphs could also use models at OpenRouter.
+Version 0.17.0 remembers tasks that worked, waits less, and sees through invisible windows that lie over the screen. Version 0.16.0 finds a new version within ten minutes, shows it beside the gear, and can be uninstalled from Settings. Version 0.14.0 updates itself, and its installer can repair and uninstall. Version 0.13.0 sets everything up in the installer: colour, key to talk, voice and Claude. The installer moves like the app, and purple is the colour from the start. Version 0.12.0 is much quicker, and has an installer that looks like the app. Version 0.11.0 puts the choice of model on the panel, finds the models of the plan by itself, connects Claude right from the panel, and has a gear that looks like one. Version 0.10.0 brings back "Hey Glyphs, wake up", but only while it is in the system tray. It thinks only with Claude: the small model on this computer is gone. Settings show less at once, and what is seldom needed opens with a click. Version 0.9.0 listens while a key is held. The listening for its name while the panel is open, described below, went with it: it lost too much of what was said. Version 0.8.1 starts with Windows, in the system tray. Version 0.8.0 takes files and pictures, and fixes a panel that could no longer be clicked. Version 0.7.3 listens for "Glyphs" anywhere in a sentence and ignores all other talk; 0.7.2 took any speech for a request while the panel was open, which was too much. Since 0.7.2 three seconds of silence switch voice off. Version 0.7.1 made the panel follow the accent colour and understands "Hey Glyphs, wake up". Version 0.7.0 added "Hey Glyphs", the noise filter and more colours, and the cross now leads to the system tray. Version 0.6.0 added a button to close Glyphs and made the panel easy to drag. Version 0.5.0 added the choice of model and effort. Version 0.4.0 added Claude. Version 0.3.0 removed every online model. Up to 0.2.0 Glyphs could also use models at OpenRouter.
 
 ## What was tested
 
@@ -33,6 +33,21 @@ Version 0.16.0 finds a new version within ten minutes, shows it beside the gear,
 What Glyphs itself needs before the first question fell from 1.4 to 0.5 s, on the real screen. Claude's answer, about a second, is now most of what is left.
 
 **The installer, 23 December 2026.** A copy under another name and in a folder of its own was installed, brought up to date while it ran, and removed. All files arrived bit for bit, a file of somebody else's in the folder stayed, a damaged installer was noticed and left the old version alone, and a folder with other things in it was refused. The buttons were pressed through Windows' accessibility interface. Not tried: another computer, Windows 10, a scaled screen, dragging it with a real mouse, and the *Browse* dialog.
+
+**Real apps, 24 December 2026.** The real Claude Opus 5.6 with low effort in real apps on one Windows 11 computer, with a browser profile of its own and a folder made for it. From the request to the answer, one run each, so take the numbers as rough. All of them came out right.
+
+| Task | With Claude | Again, from memory |
+|---|---|---|
+| Rename report to summary | 3.6 s | 2.1 s, first move after 0.2 s |
+| Go to the part about its climbing history (Wikipedia) | 2.2 s | 1.6 s, first move after 0.6 s |
+| Zoom the page in twice | 1.6 s | 0.9 s, first move after 0.2 s |
+| Work out 18 * 240 in the calculator | 2.8 s, before the changes 5.2 s | 2.8 s, first move after 0.1 s; Claude reads the result |
+| Make a new folder called holiday here | 3.7 s, before 4.2 s | not remembered |
+| Show me this article in German | 7.0 s, before 9.7 s | not remembered |
+| Show me where I can change the screen resolution | 4.1 s | not remembered |
+| Which version of Windows is this? | 1.2 s | a question is always looked at |
+
+Also right: switching the calculator to scientific and back, sorting files by size, how tall K2 is, opening an article, and going to another window and back. Not tried: apps with an account, Office, games, and tasks of more than about five steps.
 
 **Signing, 23 December 2026.** SignPath has not accepted the project yet, so their own steps on GitHub have never run. Everything around them was rehearsed with a throwaway certificate that Windows does not trust: the release was built step by step, its two programs signed, packed, and the installer signed after that. It installed in a folder of its own with both signatures intact, the signed app started, and the signed uninstaller took it off again. `scripts/signed.ps1` turned away the untrusted signature, a missing one, and noticed a single changed bit. The privacy page and the options of the installer were gone through off the screen with the real buttons.
 
@@ -138,7 +153,7 @@ What the second run showed:
 - **Claude's limit being reached for real.** Tested with a stand-in.
 - **Fable.** Whether it appears on plans that include it was tested with a stand-in, because the plan at hand is Pro. There, the real list named it and Glyphs left it out.
 - **The older models.** They were found on the real account, but none was asked anything.
-- **Claude in real apps.** So far it has only been measured on the practice desktop, which is simpler than real Windows and never surprises it.
+- **Long tasks in real apps.** Short ones were tried in Calculator, File Explorer, Edge and Settings. Anything longer, and apps with an account, were not.
 - **A real microphone and speakers**, for the phrase and for the key, including whether spoken replies are picked up as speech, and languages other than English.
 - **Anything on macOS.**
 - **More than one screen**, or a screen scaled to anything but 100%. The coordinate conversion has unit tests only.
@@ -170,7 +185,7 @@ Claude cannot be trained from here. What helps instead:
 
 ## Next steps, in order
 
-1. Try ten everyday tasks in real apps. Expect to adjust the instructions in `claude/talk.ts`.
+1. Try longer tasks and more apps, such as Office and mail. Expect to adjust the instructions in `claude/talk.ts`.
 2. Try voice with a real microphone and speakers.
 3. Try it with two screens at different scaling.
 4. Build and run it on a Mac, one permission at a time.

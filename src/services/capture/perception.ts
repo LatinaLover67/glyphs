@@ -6,7 +6,7 @@ import type { Observation, Perception } from '../agent/ports.ts';
 import type { Point, WindowInfo } from '../input/driver.ts';
 import type { InputController } from '../input/controller.ts';
 import type { Rect } from '../input/protocol.ts';
-import type { UiElement } from '../ui-tree/types.ts';
+import type { UiElement, UiSnapshot } from '../ui-tree/types.ts';
 import type { UiTreeService } from '../ui-tree/service.ts';
 import type { CaptureCalls, GrabResult } from './protocol.ts';
 import { viewOf } from './view.ts';
@@ -200,20 +200,34 @@ export class PerceptionService implements Perception {
     // When something has the keyboard that is not in the list, such as an open menu of the system, it could be anywhere.
     const around = front && windows.some((w) => w.focused) ? this.d.desktop.rectFromNative(front.bounds) : null;
     const view = viewOf(b, around, o.frame);
-    const readable = settings.capture.readControls && front && !front.protected && !isHiddenApp(front, settings.privacy.hiddenApps);
-    const [full, tree] = await Promise.all([
-      worker.grab({ quality: QUALITY, hide, frame: o.frame, region: fraction(view, b) }),
-      readable ? this.d.uiTree.read(front, 400) : { elements: [], truncated: false },
-    ]);
+    const [full, tree] = await Promise.all([worker.grab({ quality: QUALITY, hide, frame: o.frame, region: fraction(view, b) }), this.tree(front)]);
     signal.throwIfAborted();
+    return { ...this.scene(tree, all, front, display, MAX_ELEMENTS), view, image: { width: full.width, height: full.height }, images: [dataUrl(full)], hidden: names };
+  }
 
+  async controls(signal: AbortSignal): Promise<Observation> {
+    const all = (await this.d.input.windows()).filter((w) => w.pid !== this.d.ownPid);
+    const front = all.find((w) => w.focused) ?? all.find((w) => !w.minimized) ?? null;
+    const display = this.pick(front, this.d.desktop.displays()), tree = await this.tree(front);
+    signal.throwIfAborted();
+    return { ...this.scene(tree, all, front, display, Infinity), view: display.bounds, image: { width: 0, height: 0 }, images: [], hidden: [] };
+  }
+
+  private async tree(front: WindowInfo | null): Promise<UiSnapshot> {
+    const { capture, privacy } = this.d.settings();
+    return capture.readControls && front && !front.protected && !isHiddenApp(front, privacy.hiddenApps) ? this.d.uiTree.read(front, 400) : { elements: [], truncated: false };
+  }
+
+  /** What is on the screen besides the picture. */
+  private scene(tree: UiSnapshot, all: WindowInfo[], front: WindowInfo | null, display: Display, most: number): Omit<Observation, 'view' | 'image' | 'images' | 'hidden'> {
+    const { hiddenApps } = this.d.settings().privacy, displays = this.d.desktop.displays(), b = display.bounds;
     const elements = new Map<string, UiElement>();
     let dropped = false;
     for (const e of tree.elements) {
       const bounds = this.d.desktop.rectFromNative(e.bounds);
       const cx = bounds.x + bounds.width / 2, cy = bounds.y + bounds.height / 2;
       if (cx < b.x || cy < b.y || cx > b.x + b.width || cy > b.y + b.height) continue;
-      if (elements.size >= MAX_ELEMENTS) {
+      if (elements.size >= most) {
         dropped = true;
         break;
       }
@@ -222,14 +236,10 @@ export class PerceptionService implements Perception {
 
     return {
       screen: { id: String(display.id), index: displays.findIndex((d) => d.id === display.id) + 1, count: displays.length, label: this.d.desktop.label(display), bounds: b },
-      view,
-      image: { width: full.width, height: full.height },
-      images: [dataUrl(full)],
       elements,
       truncated: tree.truncated || dropped,
-      windows: new Map(all.map((w, i) => [`w${i + 1}`, isHiddenApp(w, settings.privacy.hiddenApps) ? { ...w, title: 'Private' } : w])),
+      windows: new Map(all.map((w, i) => [`w${i + 1}`, isHiddenApp(w, hiddenApps) ? { ...w, title: 'Private' } : w])),
       front,
-      hidden: names,
     };
   }
 
@@ -260,7 +270,7 @@ export class PerceptionService implements Perception {
   }
 
   private fromNative(e: UiElement | null): UiElement | null {
-    return e && { ...e, bounds: this.d.desktop.rectFromNative(e.bounds) };
+    return e && { ...e, bounds: this.d.desktop.rectFromNative(e.bounds), ...(e.within && { within: this.fromNative(e.within)! }) };
   }
 
   async controlAt(at: Point): Promise<UiElement | null> {

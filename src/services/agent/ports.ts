@@ -41,6 +41,8 @@ export interface Perception {
   stop(): void;
   /** The image has exactly the size of `frame` and shows the part of the screen around the front window. */
   observe(o: { frame: { width: number; height: number }; screen?: number }, signal: AbortSignal): Promise<Observation>;
+  /** The same without a picture: which window is in front, and all its controls. Takes a fraction of the time. */
+  controls(signal: AbortSignal): Promise<Observation>;
   /** Resolves once the screen has reacted to what was done at `since` and is at rest again. False when nothing changed at all. */
   settle(o: { since: number; quietMs: number; maxMs: number }, signal: AbortSignal): Promise<boolean>;
   /** How much the area around a point changed since the last observation, 0 to 1. */

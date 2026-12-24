@@ -15,13 +15,17 @@ const SIG_W = 96;
 const SIG_H = 54;
 const MEMO_W = 640;
 const REACT_MS = 220;
+/** So many of the small squares of the signature are a menu, a page or a window. Fewer are a loading circle or a moving picture, which may go on for ever. */
+const BIG = 40;
+/** After this long, only something big is still waited for. */
+const SMALL_MS = 350;
 
 let stream: MediaStream | null = null;
 let reader: ReadableStreamDefaultReader<VideoFrame> | null = null;
 let latest: VideoFrame | null = null;
 let firstFrame: { promise: Promise<void>; resolve: () => void } | null = null;
 /** Time of day. */
-let lastChange = 0;
+let lastChange = 0, lastBig = 0;
 let signature: Uint8ClampedArray | null = null;
 let memo: { data: Uint8ClampedArray; w: number; h: number } | null = null;
 
@@ -44,7 +48,8 @@ function onFrame(frame: VideoFrame): void {
     for (let i = 0; i < next.length; i++) if (Math.abs(next[i]! - signature[i]!) > 10) changed++;
     // A blinking caret or a clock digit stays below this; a menu opening does not.
     if (changed > 3) lastChange = Date.now();
-  } else lastChange = Date.now();
+    if (changed > BIG) lastBig = Date.now();
+  } else lastChange = lastBig = Date.now();
   signature = next;
   firstFrame?.resolve();
 }
@@ -131,7 +136,7 @@ const calls: CaptureCalls = {
     for (;;) {
       const now = Date.now(), changed = lastChange >= since;
       // Something that has not reacted by now is probably not going to.
-      if (now - t0 >= maxMs || (changed ? now - lastChange >= quietMs : now - t0 >= Math.max(REACT_MS, quietMs))) return changed;
+      if (now - t0 >= maxMs || (changed ? now - (now - since > Math.max(SMALL_MS, 2 * quietMs) ? lastBig : lastChange) >= quietMs : now - t0 >= Math.max(REACT_MS, quietMs))) return changed;
       await new Promise((r) => setTimeout(r, 12));
     }
   },

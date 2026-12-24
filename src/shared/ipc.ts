@@ -16,6 +16,13 @@ export interface DisplayInfo {
   primary: boolean;
 }
 
+/** A task Glyphs can do from memory. */
+export interface Known {
+  ask: string;
+  steps: string[];
+  used: number;
+}
+
 /** Request/response calls available to the panel and settings windows. */
 interface Area { x: number; y: number; width: number; height: number }
 
@@ -63,6 +70,10 @@ export interface Api {
   /** Looks for a new version, or installs the one that was found. */
   'update:check': () => void;
   'update:install': () => void;
+  /** What it can do from memory, the one used last first. */
+  'memory:list': () => Known[];
+  /** Forgets one request, or all of them. */
+  'memory:forget': (ask?: string) => Known[];
   'permissions:list': () => PermissionInfo[];
   'permissions:request': (id: PermissionId) => PermissionInfo[];
   'displays:list': () => DisplayInfo[];

@@ -10,9 +10,12 @@ import type { UiElement, UiSnapshot, UiTreeReader } from './types.ts';
  */
 
 const PROP = {
-  BoundingRectangle: 30001, ControlType: 30003, Name: 30005, HasKeyboardFocus: 30008, IsEnabled: 30010,
+  ProcessId: 30002, BoundingRectangle: 30001, ControlType: 30003, Name: 30005, HasKeyboardFocus: 30008, IsEnabled: 30010,
   AutomationId: 30011, IsPassword: 30019, IsOffscreen: 30022, ValueValue: 30045,
 };
+
+/** Whether it is on, chosen or open. Read for single controls only: a whole window full of them would take longer. */
+const STATE = { ToggleState: 30086, IsSelected: 30079, ExpandCollapseState: 30070 };
 
 /** Interactive control types only; static text and containers add noise and tokens. */
 const ROLES: Record<number, string> = {
@@ -24,6 +27,9 @@ const ROLES: Record<number, string> = {
 export function createUiaReader(): UiTreeReader {
   const ole32 = koffi.load('ole32.dll');
   const oleaut32 = koffi.load('oleaut32.dll');
+  const user32 = koffi.load('user32.dll');
+  const WindowFromPoint = user32.func('int64 __stdcall WindowFromPoint(int64 pt)');
+  const GetWindowThreadProcessId = user32.func('uint32 __stdcall GetWindowThreadProcessId(int64 hwnd, _Out_ uint32 *pid)');
   const CoInitializeEx = ole32.func('int32 __stdcall CoInitializeEx(void *r, uint32 flags)');
   const CoCreateInstance = ole32.func('int32 __stdcall CoCreateInstance(const uint8 *clsid, void *outer, uint32 ctx, const uint8 *iid, _Out_ void **out)');
   const SysFreeString = oleaut32.func('void __stdcall SysFreeString(void *s)');
@@ -42,6 +48,7 @@ export function createUiaReader(): UiTreeReader {
     findAll: koffi.proto('int32 __stdcall UiaFindAll(void *self, int32 scope, void *cond, void *cache, _Out_ void **out)'),
     getAt: koffi.proto('int32 __stdcall UiaGetAt(void *self, int32 i, _Out_ void **out)'),
     cachedProp: koffi.proto('int32 __stdcall UiaCachedProp(void *self, int32 prop, _Out_ uint8 *variant)'),
+    parent: koffi.proto('int32 __stdcall UiaParent(void *self, void *el, void *cache, _Out_ void **out)'),
     propCond: koffi.proto('int32 __stdcall UiaPropCond(void *self, int32 prop, uint8 *variant, _Out_ void **out)'),
     andCond: koffi.proto('int32 __stdcall UiaAndCond(void *self, void *a, void *b, _Out_ void **out)'),
   };
@@ -84,6 +91,11 @@ export function createUiaReader(): UiTreeReader {
   const cache = getPtr(automation, 20, P.outPtr)!;
   for (const id of Object.values(PROP)) call(cache, 3, P.setInt, id);
 
+  const fine = getPtr(automation, 20, P.outPtr)!;
+  for (const id of [...Object.values(PROP), ...Object.values(STATE)]) call(fine, 3, P.setInt, id);
+
+  const walker = getPtr(automation, 14, P.outPtr);
+
   const boolVariant = (v: boolean): Buffer => {
     const b = Buffer.alloc(24);
     b.writeUInt16LE(11 /* VT_BOOL */, 0);
@@ -120,6 +132,17 @@ export function createUiaReader(): UiTreeReader {
     return text;
   }
 
+  /** A number or a yes, as text. What a control does not have comes back as the same thing every time. */
+  function state(obj: Ptr): string {
+    return Object.values(STATE).map((id) => {
+      const v = Buffer.alloc(24);
+      if (call(obj, 12, P.cachedProp, id, v) < 0) return '';
+      const type = v.readUInt16LE(0), n = type === 3 /* VT_I4 */ ? v.readInt32LE(8) : type === 11 /* VT_BOOL */ ? Math.abs(v.readInt16LE(8)) : '';
+      VariantClear(v);
+      return n;
+    }).join();
+  }
+
   function toElement(el: Ptr): UiElement {
     const rect = new Int32Array(4);
     call(el, 75, P.outRect, rect);
@@ -135,6 +158,50 @@ export function createUiaReader(): UiTreeReader {
       focused: int(el, 58) !== 0,
       secret,
     };
+  }
+
+  /** Goes from a window down to the smallest thing at a point. */
+  function below(window: bigint, x: number, y: number): UiElement | null {
+    const deadline = Date.now() + 400;
+    let at = getPtr(automation, 10, P.fromHandle, window, fine), within: UiElement | undefined;
+    if (!at) return null;
+    for (let depth = 0; depth < 60 && Date.now() < deadline; depth++) {
+      const list = getPtr(at, 8, P.findAll, 2 /* children */, condition, fine);
+      if (!list) break;
+      let best: Ptr | null = null, size = Infinity;
+      for (let i = 0, n = int(list, 3); i < n; i++) {
+        const el = getPtr(list, 4, P.getAt, i);
+        if (!el) continue;
+        const r = new Int32Array(4);
+        call(el, 75, P.outRect, r);
+        const area = (r[2]! - r[0]!) * (r[3]! - r[1]!);
+        if (x >= r[0]! && x < r[2]! && y >= r[1]! && y < r[3]! && area > 0 && area <= size) {
+          release(best);
+          [best, size] = [el, area];
+        } else release(el);
+      }
+      release(list);
+      if (!best) break;
+      release(at);
+      at = best;
+      if (ROLES[int(at, 53)]) within = { ...toElement(at), state: state(at) };
+    }
+    const e: UiElement = { ...toElement(at), state: state(at) };
+    release(at);
+    return e.role === 'other' && within ? { ...e, within } : e;
+  }
+
+  /** The nearest control around something that is none itself. */
+  function around(el: Ptr): UiElement | undefined {
+    let at: Ptr | null = el, found: UiElement | undefined;
+    for (let i = 0; walker && at && !found && i < 4; i++) {
+      const up: Ptr | null = getPtr(walker, 9, P.parent, at, fine);
+      if (at !== el) release(at);
+      at = up;
+      if (at && ROLES[int(at, 53)]) found = { ...toElement(at), state: state(at) };
+    }
+    if (at !== el) release(at);
+    return found;
   }
 
   return {
@@ -164,9 +231,9 @@ export function createUiaReader(): UiTreeReader {
     },
 
     focused(): UiElement | null {
-      const el = getPtr(automation, 12, P.focusedCached, cache);
+      const el = getPtr(automation, 12, P.focusedCached, fine);
       if (!el) return null;
-      const e = toElement(el);
+      const e = { ...toElement(el), state: state(el) };
       release(el);
       return e;
     },
@@ -174,9 +241,17 @@ export function createUiaReader(): UiTreeReader {
     at(x, y): UiElement | null {
       // POINT is two 32-bit integers, which x64 passes packed in one register.
       const packed = BigInt.asIntN(64, (BigInt.asUintN(32, BigInt(Math.round(y))) << 32n) | BigInt.asUintN(32, BigInt(Math.round(x))));
-      const el = getPtr(automation, 11, P.fromPoint, packed, cache);
+      const el = getPtr(automation, 11, P.fromPoint, packed, fine);
+      const window = BigInt(WindowFromPoint(packed) as number | bigint), pid = new Uint32Array(1);
+      if (window) GetWindowThreadProcessId(window, pid);
+      // An invisible window over the whole screen, such as that of a graphics driver, answers for everything below it. Clicks go through it.
+      if (window && (!el || int(el, 52) !== pid[0])) {
+        release(el);
+        return below(window, Math.round(x), Math.round(y));
+      }
       if (!el) return null;
-      const e = toElement(el);
+      const e: UiElement = { ...toElement(el), state: state(el) };
+      if (e.role === 'other') e.within = around(el);
       release(el);
       return e;
     },
