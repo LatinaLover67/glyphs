@@ -22,6 +22,8 @@ interface Area { x: number; y: number; width: number; height: number }
 export interface Api {
   'app:state': () => AppState;
   'app:quit': () => void;
+  /** Opens the uninstaller, which asks once more. */
+  'app:uninstall': () => void;
   'agent:send': (text: string) => void;
   'agent:stop': () => void;
   'agent:pause': () => void;

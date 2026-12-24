@@ -116,6 +116,8 @@ export interface AppState {
   local: LocalState;
   claude: ClaudeState;
   update: UpdateState;
+  /** Put here by the installer, so there is an uninstaller as well. */
+  installed: boolean;
   /** The system blurs what is behind the panel. Without it the panel is drawn solid. */
   glass: boolean;
   /** True only while frames are actually being captured. */
@@ -136,6 +138,7 @@ export function initialState(): AppState {
     local: { status: 'absent', hears: false, done: 0, total: 0, error: '' },
     claude: { status: 'absent', plan: '', done: 0, total: 0, error: '', until: 0, models: [], model: 'sonnet' },
     update: { status: 'off', version: '', next: '', done: 0, total: 0, error: '', checked: 0 },
+    installed: false,
     glass: false,
     watching: { active: false, screen: '' },
     task: null,

@@ -383,7 +383,7 @@ function Updates({ u: { status, version, next, done, total, error, checked }, s,
   );
 }
 
-function AppSection({ s, save, update }: Props & { update: UpdateState }) {
+function AppSection({ s, save, update, installed }: Props & { update: UpdateState; installed: boolean }) {
   return (
     <Section id="app" title="App">
       <Updates u={update} s={s} save={save} />
@@ -396,6 +396,7 @@ function AppSection({ s, save, update }: Props & { update: UpdateState }) {
         <button className="same" role="radio" aria-checked={!s.cursorInk} onClick={() => void save({ cursorInk: '' })}>Like the accent</button>
       </Colour>
       <div className="field"><div><strong>Quit {APP_NAME}</strong><p>The cross on the panel only puts it in the {mac ? 'menu bar' : 'system tray'}.</p></div><div className="control"><button className="quiet" onClick={() => send('app:quit')}>Quit</button></div></div>
+      {installed && <div className="field"><div><strong>Uninstall {APP_NAME}</strong><p>Asks you once more first, and whether your settings should go, too.</p></div><div className="control"><button className="quiet" onClick={() => send('app:uninstall')}>Uninstall</button></div></div>}
     </Section>
   );
 }
@@ -462,7 +463,7 @@ function App() {
         <Voice s={s} save={save} local={state.local} />
         <Control s={s} save={save} />
         <Privacy s={s} save={save} />
-        <AppSection s={s} save={save} update={state.update} />
+        <AppSection s={s} save={save} update={state.update} installed={state.installed} />
       </main>
     </Asked>
   );

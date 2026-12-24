@@ -51,7 +51,7 @@ Each file is pinned to one version and one SHA-256 fingerprint in `src/services/
 | Apple Developer account | Signing for macOS. Without it, macOS asks for permissions again after each build | Paid, optional |
 | Code signing by [SignPath Foundation](https://signpath.org) | A known publisher, and in time no more SmartScreen warning | Free for open source, if they accept the project. See [SIGNING.md](SIGNING.md) |
 
-Writing down speech needs no service. There is no server of our own, no analytics, and no crash reporting. New versions come from the releases of a GitHub repository, which is asked for `latest.json` at each start and every four hours. Nothing about you or your computer is sent with it, but GitHub sees your IP address, as with any page.
+Writing down speech needs no service. There is no server of our own, no analytics, and no crash reporting. New versions come from the releases of a GitHub repository, which is asked for `latest.json` at each start, every ten minutes, and when the panel opens. Nothing about you or your computer is sent with it, but GitHub sees your IP address, as with any page.
 
 ## System functions
 

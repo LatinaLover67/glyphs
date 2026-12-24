@@ -118,7 +118,7 @@ html, body, #root { background: transparent; overflow: hidden; }
 .entry textarea, .hint, .ghost { padding: 8px 6px; font-size: 15px; line-height: 22px; }
 .entry textarea {
   width: 100%; field-sizing: content; max-height: 132px;
-  resize: none; border: 0; outline: 0; background: none;
+  resize: none; border: 0; outline: 0; background: none; overflow-x: hidden;
   user-select: text; caret-color: var(--text);
 }
 .entry textarea::placeholder { color: transparent; white-space: nowrap; }
@@ -133,8 +133,20 @@ html, body, #root { background: transparent; overflow: hidden; }
 
 .icon { flex: none; width: 38px; height: 38px; border-radius: 50%; display: grid; place-items: center; color: var(--muted); transition: background 0.16s, color 0.16s, transform 0.12s; }
 .icon:hover { background: var(--fill); color: var(--text); }
-.icon.news { position: relative; }
-.icon.news::after { content: ''; position: absolute; top: 8px; right: 8px; width: 7px; height: 7px; border-radius: 50%; background: var(--ink); }
+/* A disc in the accent colour, as large as the other buttons. While the update is on its way it is a ring that fills. */
+@property --part { syntax: '<percentage>'; inherits: true; initial-value: 0%; }
+.update { position: relative; color: var(--on-ink); transition: color 0.3s, transform 0.12s, --part 0.4s linear; animation: icon-in 0.4s var(--settle) backwards; }
+.update:hover { background: none; color: var(--on-ink); }
+.update > * { grid-area: 1 / 1; }
+.update > svg { position: relative; }
+.update > i { position: relative; width: 28px; height: 28px; border-radius: 50%; background: var(--ink); transition: background 0.3s, transform 0.2s var(--settle); }
+.update:hover:enabled > i { transform: scale(1.1); }
+.update > i::before { content: ''; position: absolute; inset: 0; border-radius: 50%; padding: 2px; background: conic-gradient(var(--ink) var(--part), var(--fill-strong) 0); mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0); opacity: 0; transition: opacity 0.3s; }
+.update:is(.loading, .installing, .failed), .update:is(.loading, .installing, .failed):hover { color: var(--text); }
+.update:is(.loading, .installing) > i { background: transparent; }
+.update:is(.loading, .installing) > i::before { opacity: 1; }
+.update.installing > i { animation: turn 0.9s linear infinite; }
+.update.failed > i { background: var(--fill-strong); }
 .icon:active, .stop:active { transform: scale(0.94); }
 .mic.on, .mic.on:hover { color: var(--on-ink); background: var(--ink); }
 .go, .go:hover { background: var(--solid); color: var(--on-solid); }

@@ -4,6 +4,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, 
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
+import { openRemover } from '../../src/main/remove.ts';
 import { newer, Updater, type UpdaterOptions } from '../../src/services/update/updater.ts';
 import type { UpdateState } from '../../src/shared/state.ts';
 
@@ -58,6 +59,72 @@ test('a new version is fetched, waits for a calm moment, and is installed by its
   // The next start is the new version, and clears up.
   make({ dir, version: '1.3.0' });
   assert.deepEqual(readdirSync(dir), []);
+});
+
+test('it looks every few minutes, and when the user comes back to it', async () => {
+  const idle = { version: '1.2.9', size: 5000, sha256 };
+  const often = make({ first: 5, every: 20 }, idle);
+  often.u.start();
+  await until(() => often.urls.length > 2);
+  often.u.stop();
+  const { u, urls } = make({}, idle);
+  u.look();
+  assert.equal(urls.length, 0, 'not before it has started');
+  u.start();
+  u.look();
+  await until(() => u.state.checked > 0);
+  u.look();
+  assert.equal(urls.length, 1, 'but not each time the panel comes');
+});
+
+test('a panel that was on the screen is there again afterwards', async () => {
+  const { u, ran } = make({ visible: () => true });
+  u.start();
+  await u.check();
+  await until(() => ran.length === 1);
+  assert.equal(ran[0]!.shown, true);
+});
+
+test('a download that fails is not begun anew every few minutes, unless the user asks', async () => {
+  const { u, urls } = make({}, undefined, Buffer.alloc(5000, 8));
+  await u.check();
+  await u.check();
+  assert.equal(urls.filter((x) => x.endsWith('.exe')).length, 1);
+  assert.match(u.state.error, /not the file it should be/, 'and what went wrong can still be read');
+  await u.install();
+  assert.equal(urls.filter((x) => x.endsWith('.exe')).length, 2);
+});
+
+test('a press while it is looking is not lost, and is not done twice', async () => {
+  const manual = make();
+  manual.world.auto = false;
+  manual.u.start();
+  await manual.u.check();
+  const looking = manual.u.check();
+  void manual.u.install();
+  await looking;
+  await until(() => manual.ran.length === 1);
+
+  const { u, ran, world } = make();
+  world.calm = false;
+  u.start();
+  await u.check();
+  assert.equal(u.state.status, 'ready');
+  const again = u.check();
+  void u.install();
+  await again;
+  await new Promise((r) => setTimeout(r, 60));
+  assert.deepEqual([u.state.status, ran.length], ['installing', 1]);
+});
+
+test('the uninstaller is opened, and without it the list of apps in Windows', async () => {
+  let instead = 0, forward = 0;
+  const f = (): void => { forward++; };
+  openRemover(process.execPath, () => { instead++; }, f)();
+  await new Promise((r) => setTimeout(r, 100));
+  assert.deepEqual([instead, forward], [0, 1]);
+  openRemover(join(temp, 'gone.exe'), () => { instead++; }, f)();
+  await until(() => instead === 1);
 });
 
 test('nothing newer, nothing published, nonsense, no connection', async () => {

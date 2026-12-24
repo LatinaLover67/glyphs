@@ -1,6 +1,6 @@
 # A higher version number in package.json, pushed to main, becomes a release:
 # checked, built and published here, from exactly the code that everybody can read.
-# Every installed Glyphs finds it within four hours.
+# Every installed Glyphs that is running finds it within ten minutes.
 #
 # With the variable SIGNPATH_ORGANIZATION_ID it is also signed (docs/SIGNING.md).
 # Then nothing is published unless a person approved it at SignPath, twice: first

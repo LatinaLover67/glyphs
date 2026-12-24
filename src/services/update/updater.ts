@@ -26,6 +26,8 @@ export interface UpdaterOptions {
   free: () => boolean;
   /** Nobody would even notice. */
   calm: () => boolean;
+  /** The panel is on the screen, so it has to be there again afterwards. */
+  visible?: () => boolean;
   /** Runs the installer, which closes this app. Only when that fails, it comes back, with what went wrong. */
   run: (installer: string, o: { shown: boolean; log: string }) => Promise<void>;
   /** How often it looks for a new version, and whether it is a good moment. */
@@ -34,7 +36,13 @@ export interface UpdaterOptions {
   first?: number;
 }
 
-const HOUR = 3_600_000;
+const MINUTE = 60_000;
+/** It asks for a file of 127 bytes, so it may ask often. */
+const EVERY = 10 * MINUTE;
+/** When the user comes back to Glyphs it looks again, but not each time. */
+const LATELY = MINUTE;
+/** After a download that failed. The next one could be another hundred megabytes for nothing. */
+const REST = 30 * MINUTE;
 const FAILED = 'The update did not work. Press Update now to try again.';
 
 export function newer(a: string, b: string): boolean {
@@ -58,6 +66,8 @@ export class Updater {
   /** The user pressed the button. */
   private asked = false;
   private busy = false;
+  private looked = 0;
+  private restUntil = 0;
   private stopped = new AbortController();
   private timers: NodeJS.Timeout[] = [];
 
@@ -72,9 +82,14 @@ export class Updater {
 
   start(): void {
     if (this.state_.status === 'off') return;
-    const { first = 15_000, every = 4 * HOUR, watch = 10_000 } = this.o;
+    const { first = 15_000, every = EVERY, watch = 10_000 } = this.o;
     this.timers = [setTimeout(() => void this.check(), first), setInterval(() => void this.check(), every), setInterval(() => void this.settle(), watch)];
     for (const t of this.timers) t.unref();
+  }
+
+  /** The user is there, or the computer is awake again: has anything come out meanwhile? */
+  look(): void {
+    if (this.timers.length && Date.now() - this.looked > LATELY) void this.check();
   }
 
   stop(): void {
@@ -86,10 +101,13 @@ export class Updater {
   async check(asked = false): Promise<void> {
     if (this.busy || this.state_.status === 'off') return;
     this.busy = true;
+    this.looked = Date.now();
     const before = this.state_;
     if (asked) this.show({ status: 'checking', error: '' });
     try {
       const found = await this.ask();
+      // The button was pressed meanwhile, and the installer is at work.
+      if ((this.state_.status as UpdateState['status']) === 'installing') return;
       if (!newer(found.version, this.o.version)) {
         this.next = null;
         this.tidy();
@@ -97,11 +115,12 @@ export class Updater {
       } else if (before.status === 'ready' && before.next === found.version) this.show({ ...before, checked: Date.now() });
       else {
         this.next = found;
-        this.show({ status: 'found', next: found.version, done: 0, total: found.size, error: this.failed === found.version ? before.error || FAILED : '', checked: Date.now() });
-        if (this.willful()) await this.get();
+        const rests = Date.now() < this.restUntil && !this.asked;
+        this.show({ status: 'found', next: found.version, done: 0, total: found.size, error: this.failed === found.version ? before.error || FAILED : rests ? before.error : '', checked: Date.now() });
+        if ((this.asked || this.willful()) && !rests) await this.get();
       }
     } catch (err) {
-      if (!this.stopped.signal.aborted) this.show({ ...before, error: asked ? (err instanceof DownloadError ? err.message : 'GitHub cannot be reached. Check your connection.') : before.error });
+      if (!this.stopped.signal.aborted && this.state_.status !== 'installing') this.show({ ...before, error: asked ? (err instanceof DownloadError ? err.message : 'GitHub cannot be reached. Check your connection.') : before.error });
     } finally {
       this.busy = false;
     }
@@ -156,6 +175,7 @@ export class Updater {
       this.show({ status: 'ready', done: size });
     } catch (err) {
       this.asked = false;
+      this.restUntil = Date.now() + REST;
       if (!this.stopped.signal.aborted) this.show({ status: 'found', error: err instanceof DownloadError ? err.message : 'The update could not be downloaded.' });
     }
   }
@@ -164,7 +184,7 @@ export class Updater {
   private async settle(): Promise<void> {
     const { status, next } = this.state_;
     if (status !== 'ready' || !(this.asked ? this.o.free() : this.willful() && this.o.calm())) return;
-    const shown = this.asked;
+    const shown = this.asked || Boolean(this.o.visible?.());
     this.show({ status: 'installing', error: '' });
     let problem = FAILED;
     try {

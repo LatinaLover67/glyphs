@@ -41,6 +41,8 @@ export interface AppOptions {
   onStartup?: (on: boolean, asked: boolean) => void;
   /** Only the installed app can update itself. */
   update?: Pick<UpdaterOptions, 'repo' | 'run'> & Partial<UpdaterOptions>;
+  /** Opens the uninstaller. Only there when Glyphs was installed. */
+  uninstall?: () => void;
   /** Only tests pass these. */
   registerShortcut?: boolean;
   local?: Partial<LocalModelOptions>;
@@ -50,8 +52,8 @@ export interface AppOptions {
 
 /** Which window may call what. Anything not listed is refused. */
 const ALLOWED: Record<Role, RegExp> = {
-  panel: /^(app:state|agent:|voice:|panel:|files:|settings:(open|get|set)$|claude:(connect|cancel|quicker)$)/,
-  settings: /^(app:(state|quit)$|settings:(get|set)$|local:|claude:|update:|permissions:|displays:|history:)/,
+  panel: /^(app:state|agent:|voice:|panel:|files:|settings:(open|get|set)$|claude:(connect|cancel|quicker)$|update:install$)/,
+  settings: /^(app:(state|quit|uninstall)$|settings:(get|set)$|local:|claude:|update:|permissions:|displays:|history:)/,
   overlay: /^settings:get$/,
   capture: /^$/,
   voice: /^$/,
@@ -165,6 +167,8 @@ export async function startApp(options: AppOptions) {
 
   /** When the user last had it on the screen. */
   let used = Date.now();
+  /** Something may stand in the text field. */
+  let drafted = false;
   /** Nothing is going on that closing Glyphs would break off. */
   const free = (): boolean => {
     const s = store.get();
@@ -175,11 +179,13 @@ export async function startApp(options: AppOptions) {
     onState: (update) => store.update({ update }),
     auto: () => settings.get().autoUpdate,
     free,
-    // A conversation is lost when it closes, so that one gets some time.
+    // A conversation is lost when it closes, so that one gets some time. A panel that is always there is no obstacle, as long as nothing is on it and nobody is at the computer.
     calm: () => {
-      const s = store.get();
-      return free() && arrived && !panel.visible && !settingsWindow && Date.now() - used > (s.messages.length || s.files.length ? 600_000 : 30_000);
+      const s = store.get(), empty = !s.messages.length && !s.files.length;
+      if (!free() || !arrived || settingsWindow) return false;
+      return panel.visible ? empty && !drafted && powerMonitor.getSystemIdleTime() > 180 : Date.now() - used > (empty ? 30_000 : 600_000);
     },
+    visible: () => panel.visible,
     run: async () => { throw new Error('This copy was not installed.'); },
     ...options.update,
   });
@@ -195,7 +201,7 @@ export async function startApp(options: AppOptions) {
   });
   const overlays = new Overlays(paths, roles, settings.get, desktop);
   const panel = new PanelWindow(paths, roles, settings.get(), (rects, focused) => input.setZones(rects, focused));
-  store.update({ glass: panel.hasGlass, local: local.state, claude: claude.state, update: updater.state });
+  store.update({ glass: panel.hasGlass, local: local.state, claude: claude.state, update: updater.state, installed: Boolean(options.uninstall) });
 
   /** Hidden windows start on first use. The microphone is opened by the voice window and by nothing else: while the key is held or the microphone button is on, and in the tray to wait for "Hey Glyphs". */
   const workers = new Map<Role, { win: BrowserWindow; calls: Promise<unknown> }>();
@@ -292,6 +298,7 @@ export async function startApp(options: AppOptions) {
 
   panel.onVisible = () => {
     if (!panel.visible) perception.glance(false);
+    else updater.look();
     arrived = true;
     used = Date.now();
     voice.attend();
@@ -372,7 +379,9 @@ export async function startApp(options: AppOptions) {
   const api: { [K in keyof Api]: (...args: Parameters<Api[K]>) => ReturnType<Api[K]> | Promise<ReturnType<Api[K]>> } = {
     'app:state': () => store.get(),
     'app:quit': () => app.quit(),
+    'app:uninstall': () => options.uninstall?.(),
     'agent:send': (text) => {
+      drafted = false;
       voice.typed();
       const missing = missingForControl();
       if (missing) return notice(missing, 'permissions');
@@ -396,7 +405,10 @@ export async function startApp(options: AppOptions) {
         wake();
       } else if (engine.isRunning) panel.setFocusable(false);
     },
-    'panel:writing': () => perception.glance(canThink(store.get())),
+    'panel:writing': () => {
+      drafted = true;
+      perception.glance(canThink(store.get()));
+    },
     'panel:grab': () => panel.grab(),
     'panel:drag': (dx, dy) => panel.drag(Number(dx) || 0, Number(dy) || 0),
     'panel:drop': () => panel.drop(),
@@ -508,6 +520,7 @@ export async function startApp(options: AppOptions) {
   const awake = (): void => {
     voice.renew(1500);
     claude.renew();
+    setTimeout(() => updater.look(), 15_000).unref(); // the network takes a moment
   };
   const unlocked = (): void => voice.renew(500);
   powerMonitor.on('resume', awake);

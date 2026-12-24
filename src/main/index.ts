@@ -1,8 +1,9 @@
-import { app, dialog } from 'electron';
+import { app, dialog, shell } from 'electron';
 import { existsSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { installerRunner } from '../services/update/run.ts';
 import { APP_NAME } from '../shared/brand.ts';
+import { openRemover } from './remove.ts';
 import { registerScheme, startApp, type RunningApp } from './app.ts';
 import { selfCheck } from './self-check.ts';
 import { installerIn } from './setup.ts';
@@ -38,7 +39,7 @@ else {
       // A copy that is being developed or tested, with a profile of its own, does not belong there.
       const real = app.isPackaged && !app.commandLine.hasSwitch('user-data-dir');
       const installed = real && process.platform === 'win32' && existsSync(join(dirname(process.execPath), 'installed.txt'));
-      running = await startApp({ dist: __dirname, hidden, installer: installerIn(process.argv), ...(installed && { update: { repo: __UPDATES__, run: installerRunner() } }), ...(real && { onStartup: (on, asked) => startWithSystem(app, process.execPath, on, asked) }) });
+      running = await startApp({ dist: __dirname, hidden, installer: installerIn(process.argv), ...(installed && { update: { repo: __UPDATES__, run: installerRunner() }, uninstall: openRemover(join(dirname(process.execPath), `Uninstall ${APP_NAME}.exe`), () => void shell.openExternal('ms-settings:appsfeatures')) }), ...(real && { onStartup: (on, asked) => startWithSystem(app, process.execPath, on, asked) }) });
     })
     .catch((err: Error) => {
       dialog.showErrorBox(`${APP_NAME} could not start`, err.message);

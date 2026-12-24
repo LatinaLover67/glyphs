@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { LIMITS, type Chip, type Given } from '../../shared/files.ts';
-import { clock, updateWaits, type AppState, type ChatMessage } from '../../shared/state.ts';
+import { clock, type AppState, type ChatMessage, type UpdateState } from '../../shared/state.ts';
 import { APP_NAME } from '../../shared/brand.ts';
 import { talkKey, talkKeyName } from '../../shared/talk.ts';
 import { Menu } from '../menu.tsx';
@@ -80,8 +80,22 @@ function Connect({ claude: { status, done, total, error } }: { claude: AppState[
   );
 }
 
-/** `news`: a new version waits for the user. */
-function Panel({ s, held, news, setModel }: { s: AppState; held: string; news: boolean; setModel: (model: string) => void }) {
+/** A new version: how far it is, and one press to have it now instead of when Glyphs is not in use. */
+function Update({ u: { status, next, done, total, error }, talking }: { u: UpdateState; talking: boolean }) {
+  if (!['found', 'loading', 'ready', 'installing'].includes(status)) return null;
+  const loading = status === 'loading', installing = status === 'installing', part = loading && total ? Math.floor((done / total) * 100) : 0;
+  const what = `${APP_NAME} ${next}`;
+  const title = error ? `${error.replace(/\.?$/, '.')} Opens Settings` : installing ? `Installing ${what}` : loading ? `Getting ${what}, ${part}%. Press to install it as soon as it is here` : `Update to ${what}. It takes a few seconds${talking ? ', and this conversation ends' : ''}`;
+  return (
+    <button className={`icon update ${error ? 'failed' : status}`} style={{ '--part': `${installing ? 25 : part}%` } as React.CSSProperties} title={title} aria-label={error ? 'The update did not work. See more in Settings' : installing ? title : `Update to ${what}`} disabled={installing}
+      onClick={() => (error ? send('settings:open', 'updates') : send('update:install'))}>
+      <i aria-hidden="true" />
+      <Icon name="down" size={16} />
+    </button>
+  );
+}
+
+function Panel({ s, held, setModel }: { s: AppState; held: string; setModel: (model: string) => void }) {
   const [draft, setDraft] = useState('');
   const [sent, setSent] = useState<{ text: string; n: number; width: number } | null>(null);
   /** Between pressing Send and the first sign of life. Without it the resting buttons would flash by. */
@@ -324,7 +338,8 @@ function Panel({ s, held, news, setModel }: { s: AppState; held: string; news: b
     <>
       {hasLog && <button className="icon" aria-label="New conversation" title="New conversation" onClick={() => send('agent:new')}><Icon name="plus" /></button>}
       {models}
-      <button className={`icon ${news ? 'news' : ''}`} aria-label={news ? 'Settings, there is an update' : 'Settings'} title={news ? 'There is an update' : 'Settings'} onClick={() => send('settings:open', news ? 'updates' : undefined)}><Icon name="gear" /></button>
+      <Update u={s.update} talking={hasLog} />
+      <button className="icon" aria-label="Settings" title="Settings" onClick={() => send('settings:open')}><Icon name="gear" /></button>
       <button className="icon" aria-label="Close" title="Close. Glyphs waits in the system tray" onClick={() => send('panel:hide')}><Icon name="close" /></button>
     </>
   );
@@ -410,7 +425,7 @@ function Panel({ s, held, news, setModel }: { s: AppState; held: string; news: b
 function App() {
   const state = useAppState();
   const [settings, save] = useSettings(); // also for the accent colour and whether things move
-  return state && <Panel s={state} held={talkKeyName(talkKey(settings?.voice.key ?? '', mac), mac)} news={updateWaits(state.update, settings?.autoUpdate ?? true)} setModel={(model) => void save({ claude: { model } })} />;
+  return state && <Panel s={state} held={talkKeyName(talkKey(settings?.voice.key ?? '', mac), mac)} setModel={(model) => void save({ claude: { model } })} />;
 }
 
 createRoot(document.getElementById('root')!).render(<App />);

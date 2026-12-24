@@ -21,11 +21,11 @@ The installer needs no administrator rights, brings an older Glyphs up to date, 
 If Glyphs is installed already, `Glyphs.exe` offers two things:
 
 - **Repair** checks every file, replaces the broken ones and renews the shortcuts. Your settings stay.
-- **Uninstall** takes Glyphs off the computer. Your settings stay unless you switch on *Remove my settings, too*. The list of installed apps in Windows does the same.
+- **Uninstall** takes Glyphs off the computer. Your settings stay unless you switch on *Remove my settings, too*. *Uninstall* in Settings, App, and the list of installed apps in Windows do the same.
 
 ## Updates
 
-The installed Glyphs looks for a new version when it starts and every four hours, and installs it while you are not using it: no task, no voice, panel and Settings closed. It is gone for a few seconds and comes back in the system tray. If that does not work, a dot appears on the gear, and Settings, App has *Update now* and says what went wrong. *Update automatically* switches it off there.
+The installed Glyphs looks for a new version when it starts, every ten minutes, when you open the panel and when the computer wakes up. It fetches it at once, and a round button with an arrow appears beside the gear: one press installs it. Otherwise it installs itself while you are not using it: no task, no voice, Settings closed, and the panel closed or empty with nobody at the computer. After a conversation it waits ten minutes, because that ends with it. Glyphs is gone for a few seconds and comes back the way it was. If that does not work, the button turns grey and leads to Settings, App, which has *Update now* and says what went wrong. *Update automatically* switches it off there.
 
 **To publish a new version:**
 

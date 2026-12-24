@@ -58,7 +58,7 @@ export function createWorkerWindow(paths: WindowPaths, roles: Roles, role: 'capt
   return create(paths, roles, role, { width: 320, height: 200, skipTaskbar: true });
 }
 
-const PANEL = { width: 468, height: 680, margin: 14 };
+const PANEL = { width: 508, height: 680, margin: 14 };
 /** A little longer than the "leave" animation in panel.css. */
 const LEAVE_MS = 150;
 /** How often it is checked whether the mouse is on the panel. */
