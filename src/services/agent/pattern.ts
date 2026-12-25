@@ -124,10 +124,13 @@ export function vary(r: Routine, text: string): Routine | null {
     fresh.set(old, { said: words(raw).join(' '), raw });
   }
   if (same) return r;
+  // All names at once, so that a new one is not taken for the old one of another.
+  const olds = [...fresh.keys()].sort((a, b) => b.length - a.length).map((old) => old.replace(/ /g, '\\s+'));
+  const old = new RegExp(`(?<![\\p{L}\\p{N}])(?:${olds.join('|')})(?![\\p{L}\\p{N}])`, 'giu');
   const steps: Step[] = [];
   for (const s of r.steps) {
     const t = taken(s), now = t && fresh.get(t.said.split(' ').map((w) => ALIKE[w] ?? w).join(' '));
-    const why = [...fresh].reduce((w, [old, { raw }]) => w.replace(new RegExp(`(?<![\\p{L}\\p{N}])${old.replace(/ /g, '\\s+')}(?![\\p{L}\\p{N}])`, 'giu'), () => raw), s.why);
+    const why = s.why.replace(old, (w) => fresh.get(w.toLowerCase().replace(/\s+/g, ' '))?.raw ?? w);
     if (!now) steps.push({ ...s, why });
     else if (s.do === 'type') {
       const { ext } = bare(s.text);

@@ -21,6 +21,7 @@ test('other names in the same request go to the same places', () => {
     ['rename the report to summary', 'the same'], ['Rename report to Summary please', 'the same'], ['rename report to ideas', '[report.txt] ideas.txt'],
   ] as const) assert.equal(now(RENAME, said), what, said);
   assert.equal(vary(RENAME, 'rename notes to ideas')!.steps[1]!.why, 'Rename notes to ideas', 'the line it shows says so, too');
+  assert.equal(vary(RENAME, 'rename summary to Big Ideas')!.steps[1]!.why, 'Rename summary to Big Ideas', 'a new name that was an old one stays');
   assert.equal(RENAME.steps[1]!.do === 'type' && RENAME.steps[1]!.text, 'summary.txt', 'what was learnt stays as it is');
 });
 
