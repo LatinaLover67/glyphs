@@ -1,5 +1,6 @@
 import { app, dialog, shell } from 'electron';
-import { existsSync } from 'node:fs';
+import { existsSync, mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { installerRunner } from '../services/update/run.ts';
 import { APP_NAME } from '../shared/brand.ts';
@@ -13,6 +14,8 @@ import { HIDDEN, QUIT, startWithSystem } from './startup.ts';
 declare const __UPDATES__: string;
 
 app.setName(APP_NAME);
+// The check has a profile of its own, so that it never touches the one of a Glyphs that is running.
+if (process.argv.includes('--self-check')) app.setPath('userData', mkdtempSync(join(tmpdir(), 'glyphs-check-')));
 registerScheme();
 
 if (process.argv.includes('--self-check')) {

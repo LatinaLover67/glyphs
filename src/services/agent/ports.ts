@@ -81,13 +81,41 @@ export interface Opened {
 export interface Opening {
   name: string;
   open(): Promise<Opened>;
+  /** What is to be looked up there, with the search bar of the site. `anew`: in a certain browser, so not in the page that is there. */
+  seek?: { what: string; site: string; anew: boolean };
 }
 
 export interface AppsPort {
-  /** What the user's words ask to open, as far as there is no doubt about it, and what is left to do then. */
-  plan(request: string): Promise<{ things: Opening[]; rest: string } | null>;
+  /** What the user's words ask to open, as far as there is no doubt about it, and what is left to do then. `here` is the website in front. */
+  plan(request: string, here?: string | null): Promise<{ things: Opening[]; rest: string } | null>;
   /** An app, website or settings page by the name the model gives it. */
   open(name: string): Promise<Opened>;
+}
+
+export type Folder = 'desktop' | 'documents' | 'downloads' | 'pictures' | 'music' | 'videos';
+
+/** What the system itself can be told, without a mouse. */
+export type SystemDo =
+  | { do: 'volume'; to: number }
+  | { do: 'mute'; on: boolean }
+  | { do: 'dark'; on: boolean }
+  | { do: 'folder'; name: string; in: Folder }
+  /** Takes away a folder it made itself, as long as nothing is in it. */
+  | { do: 'unfolder'; path: string }
+  /** The same for one that was made by hand in this window of File Explorer. */
+  | { do: 'unfolder-here'; window: string; name: string; since: number }
+  | { do: 'lock' };
+
+export interface SystemPort {
+  /** `back` undoes it. Rejects with words for the user when it did not work. */
+  do(what: SystemDo): Promise<{ said: string; back?: SystemDo }>;
+}
+
+/** Reminders and tasks with a time. */
+export interface TimersPort {
+  /** Null when it is about something else. `id` when one was set. */
+  hear(text: string): { said: string; id?: string } | null;
+  drop(id: string): void;
 }
 
 export interface OverlayPort {

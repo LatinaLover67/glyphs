@@ -30,6 +30,8 @@ Each file is pinned to one version and one SHA-256 fingerprint in `src/services/
 |---|---|---|---|
 | Cohere Transcribe 2.0 Nano, 8-bit (`cohere-transcribe-2.0-nano-Q8_0.gguf`) | 0.09 GB | Apache-2.0 | Cohere, converted by ggml-org, huggingface.co |
 | Its sound reader (`mmproj-cohere-transcribe-2.0-nano-Q8_0.gguf`) | 0.38 GB | Apache-2.0 | Same |
+| Kokoro 82M (`Kokoro-82M-F32.gguf`), by itself after the others, if answers are spoken | 62 MB | Apache-2.0 | hexgrad, converted by ggml-org, huggingface.co |
+| What turns it into sound (`mmproj-Kokoro-82M-F16.gguf`) | 208 MB | Apache-2.0 | Same |
 | llama.cpp b13590, Vulkan build | 31 MB | MIT | github.com/ggml-org/llama.cpp |
 
 ## Used only to build

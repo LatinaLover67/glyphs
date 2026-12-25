@@ -11,7 +11,7 @@ It thinks with Claude, through your own Claude plan: no key and no extra cost. Y
 Run it and press *Install*. Then it sets everything up with you:
 
 1. **Your colour**, for the cursor and the light. Purple is chosen already.
-2. **The key you hold to talk.** Click one or press it. *Next* also downloads the voice, 504 MB, once. It writes down what you say, on this computer. *Without voice* leaves it out.
+2. **The key you hold to talk.** Click one or press it. *Next* also downloads what writes down your words on this computer, 504 MB, once. A natural voice for the answers follows by itself, 270 MB. *Without voice* leaves both out.
 3. **Claude.** *Connect* fetches Claude Code once, 169 MB, and opens Anthropic's page, where you sign in with your Claude plan. The rest happens by itself, also finding the models your plan includes.
 
 After that Glyphs is ready. What you skip can be done later in its settings.
@@ -67,6 +67,7 @@ The accent colour, a colour for its cursor, light or dark, and animations are un
 | Model | Job | Uses |
 |---|---|---|
 | Claude, by Anthropic: Opus with low effort at first, or any other model your plan includes | Looks at the screen and decides what to do | Your Claude plan, and about 100 MB of memory all the time |
+| Kokoro, 82 million parameters | Reads the answers aloud, in English | The processor for a moment, and about 0.6 GB of memory until ten minutes after its last words |
 | Cohere Transcribe 2.0 Nano | Writes down what you say, in 14 languages | The processor and about 0.6 GB of memory, all the time while it waits for "Hey Glyphs" |
 
 - **An answer takes about a second**, and Glyphs begins to act while the rest of it is still arriving. On the practice desktop most tasks took 2 to 5 seconds. What needs no thinking, such as "scroll down" or "close this window", is done at once. When the model and effort you chose keep you waiting, Glyphs says so once and offers a quicker choice.
@@ -76,6 +77,8 @@ The accent colour, a colour for its cursor, light or dark, and animations are un
 - **It is meant for your own plan on your own computer.** Anthropic does not allow offering its sign-in in a product for other people.
 
 **Claude cannot do the listening.** Its models take text and pictures, not sound. So the small speech model stays on this computer. While "Hey Glyphs" is on, it stays in the memory, so that it understands you at once even after hours. Otherwise, and on computers with less than 8 GB of memory, it leaves ten minutes after its last use.
+
+**The answers are read by a natural voice.** It is made on this computer, too, and nothing of what it says goes anywhere. It begins after about a second. Settings, Voice has nine of them, and the one of Windows, which speaks at once but sounds like a machine. The natural ones know only English; an answer in another language is read by the one of Windows. *Speak aloud* there turns it off.
 
 **No model on this computer watches the screen.** One that could was built in up to 0.9.0: it took about 4 seconds for each answer and failed at harder tasks, where Claude takes about 1.2.
 
@@ -95,13 +98,36 @@ Glyphs opens these itself, without the model and without clicking around:
 
 - websites: "open Google Docs in my browser", "go to github.com"
 - something new: "open a new Google doc"
-- searches: "search YouTube for lo-fi"
+- searches: "search YouTube for lo-fi", "search Amazon for a red lamp", or just "search for a red lamp" when such a website is in front
 - apps: "open Spotify and Notepad"
 - folders and settings pages: "open my downloads", "open the sound settings"
 
 Websites open in your default browser, where you are already signed in.
 
-It also does these at once, in the window in front: scroll, go to the top or bottom, back, forward, reload, new tab, zoom, copy, paste, undo, select all, close this window, show the desktop, volume, next song, "press Ctrl+S", and `type "hello"`.
+**On a website it uses the search bar of the website itself**: it clicks it, types your words and presses Enter, as you would. When it cannot find one, Claude looks for it. Only a search of the whole web, such as "google black tea", opens the results right away.
+
+It also does these at once, in the window in front: scroll, go to the top or bottom, back, forward, reload, new tab, zoom, copy, paste, undo, select all, save, full screen, "put it on the left", close this window, show the desktop, next song, "press Ctrl+S", and `type "hello"`. In a browser also "find black tea on this page".
+
+And without touching the mouse at all:
+
+- "set the volume to 30", "mute"
+- "turn on dark mode"
+- "make a new folder called Trip on my desktop"
+- "take a screenshot", "lock my computer"
+- "what is 18 times 240", "what time is it"
+
+## Reminders and timed tasks
+
+- "Remind me at 5 to call Mom", "remind me tomorrow morning about the dentist"
+- "Set a timer for 10 minutes", "set an alarm for 7 am", and "snooze" when it rings
+- "Open my homework every weekday at 4", "turn on night light at 9 pm"
+- "What reminders do I have?", "cancel the reminder to call Mom"
+
+Glyphs says the exact time back, so you notice a misunderstanding. When the time comes, the panel appears and rings. The computer has to be on; Glyphs in the tray is enough. A reminder that was missed is shown as soon as the computer is back. A task that is more than ten minutes late is not done anymore, only mentioned. Before a timed task sends, buys, deletes or changes anything important, it asks you, even if you allowed that for good. All of them are under Settings, Teach.
+
+## Taking it back
+
+Say "undo that", "undo everything you just did", or press *Undo* under the answer. Glyphs takes back its whole last task, step by step, and says what cannot be taken back, such as a message that was sent. Plain "undo" does the same for two minutes after a task; later it is the undo of the app in front. It knows the last five tasks of the conversation.
 
 ## Teaching it
 
@@ -112,7 +138,7 @@ Tell it what you mean by your words, in the chat or under Settings, Teach:
 
 It keeps what you teach on this computer and uses it from then on. This does not change Claude itself.
 
-Tasks that worked are remembered as well. Ask for the same thing again and Glyphs begins at once, with the steps from last time. It checks that every button is there and in the same state, and asks Claude as soon as something is different. Sending, deleting, buying and the like are never done from memory. Under Settings, Teach you can see what it remembers, forget it, or switch this off.
+Tasks that worked are remembered as well. Ask for the same thing again and Glyphs begins at once, with the steps from last time. Other names work as well: after "rename report to summary", it can do "rename notes to ideas" at once. It checks that every button is there and in the same state, and asks Claude as soon as something is different. If it got one wrong, say "no, wrong". Sending, deleting, buying and the like are never done from memory. Under Settings, Teach you can see what it remembers, forget it, or switch this off.
 
 ## Staying in control
 

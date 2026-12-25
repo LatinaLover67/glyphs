@@ -24,6 +24,7 @@ flowchart LR
   main <-->|text and stills| claude[Claude Code, no tools]
   claude <-->|your Claude plan| anthropic[(Anthropic<br/>Claude)]
   main <-->|this computer only| hear[llama.cpp, processor<br/>Cohere Transcribe]
+  main <-->|this computer only| speak[llama.cpp, processor<br/>Kokoro]
 ```
 
 ## The parts
@@ -34,7 +35,7 @@ flowchart LR
 | Screen capture | `src/renderer/capture`, `src/services/capture` | Keeps a video stream of one screen open during a task, hands out stills, notices when the screen settles, blacks out private apps |
 | Agent engine | `src/services/agent` | The loop: look, think, check the risk, act, look again. Knows nothing about Electron, so it is tested with fakes |
 | Claude | `src/services/claude` | Fetching and signing in, finding the models of the plan, one background conversation per task, its short answers turned into our own tools, the limit of the plan |
-| Speech model | `src/services/local` | Download with resume and fingerprint check, starting and stopping it, cutting long recordings where the speaker pauses |
+| Speech models | `src/services/local` | Download with resume and fingerprint check, starting and stopping them, cutting long recordings where the speaker pauses, making the sound of the answers |
 | Opening things | `src/services/apps` | Understands "open Google Docs in my browser" without a model: apps, websites, searches, settings pages, folders |
 | Input control | `src/services/input` | Pacing and coordinates in the main process; the actual events in the input host |
 | Voice | `src/renderer/voice`, `src/services/voice` | Microphone, the phrase in the tray, captions, spoken commands, spoken replies |
@@ -66,6 +67,8 @@ Before the first step, `AgentEngine.take` looks for what needs no model: a lesso
 
 **The sure things do not need a model.** Opening is what people ask for most, and it needs no thinking. `apps/request.ts` reads such requests with plain rules, `apps/places.ts` knows the usual websites, new documents, searches, settings pages and folders, and `apps/launcher.ts` knows what is installed. It only acts when every word is accounted for: "open the last email from Dana" goes to the model as it is.
 
+**A website is searched with its own search bar.** `apps/searchbar.ts` finds it among the controls of the window: a field that says it searches, near the top, and never the bar of the browser. `AgentEngine.seek` clicks it, makes sure that the keyboard is in it, types, reads back what it holds and presses Enter. It only says that it looked something up when the words then stand in the title or the address. When anything is not as it should be, Claude gets the picture, with the same rule. Remembered tasks from before 0.18.0 that went through the address are forgotten.
+
 **What worked is done again without thinking.** `agent/routines.ts` writes down the steps of a task by the name, kind and state of each control, never by position. The next time the same request comes, `AgentEngine.replay` looks for each control in the list Windows gives, without a picture, and does the step through the same checks as any other. When a control is missing, there twice or in another state, Claude gets a picture and goes on from there. Glyphs says "Done" by itself only when the window then looks the way it did last time and that differs from before. Otherwise Claude looks once more.
 
 **Invisible windows.** Some programs, such as NVIDIA's overlay, lay an invisible window over the whole screen, and Windows then names that one as the control under the mouse. `ui-tree/win32-uia.ts` compares it with the window a click would really reach, and looks inside that one instead.
@@ -90,6 +93,8 @@ Before the first step, `AgentEngine.take` looks for what needs no model: a lesso
 
 **The glass is Windows' own.** A web page cannot blur what is behind its window. `src/main/glass.ts` asks the Windows compositor for a blurred backdrop inside the panel's window and gives it the panel's shape. The page (`renderer/panel/surface.ts`) reports that shape on every frame in which it changes. The blur is about 30 ms behind while the panel grows, because the page takes that long to reach the screen and bare glass looks worse than a late one. Settings uses the acrylic that Windows offers to ordinary windows. The overlay lies over other apps and cannot blur them, so its labels are dark and nearly solid.
 
+**The answer is spoken while it is still being made.** The natural voice takes about half as long to make a sentence as to say it. So `voice/aloud.ts` cuts the text where a speaker breathes: a short part first, because it is waited for, then longer ones, each made while the one before is heard. The voice window puts them together without a gap. It uses the whole processor for these moments; the graphics card would need seconds for every new length. If anything goes wrong before the first word, the voice of the system says it all.
+
 **Holding a key to talk.** `main/talk-key.ts` asks Windows about that one key every 15 ms. It does not listen to the keyboard, so what the user types never passes through it. A key that joins within 0.4 s makes it a shortcut, and the recording is dropped; later on people may type or play while they talk. The voice window has everything ready except the microphone, which then opens in 25 to 60 ms. Pressing this key during a task is not a takeover.
 
 **Nothing decides what counts as speech while the key is down.** Up to 0.8.1 a detector, a limit on loudness and a limit on pauses stood between the microphone and the speech model, and each of them lost words. Now everything between pressing the key and letting go is recorded, plus a quarter of a second for the last word, and goes to the model as one piece. Noise alone gives no words. The browser takes out background noise and evens out the loudness.
@@ -99,6 +104,14 @@ Before the first step, `AgentEngine.take` looks for what needs no model: a lesso
 **A microphone can be dead without anybody saying so.** A wireless headset that is switched off stays the chosen device and gives perfect silence, and after the computer has slept an open microphone may give nothing more. `renderer/voice/line.ts` watches for both. After four seconds of perfect silence, or a quarter of a second while the key is held, another microphone listens as well, and whichever hears something counts. If no sound arrives at all, or the list of microphones changes, or Windows wakes up or is unlocked, the microphone is opened anew.
 
 **Listening for its name happens only in the tray.** While the panel is hidden, the voice window keeps the microphone open and `renderer/voice/ear.ts` cuts out what stands out from the quiet. Only the first 2.2 s of each piece are written down, and `wakes` in `voice/intents.ts` looks whether they begin with "Hey Glyphs". If not, they are forgotten: not shown, not stored, not sent. The rest of a piece is written down only after a call. Who says the phrase and then takes a breath may go on within 5 s after the panel has come; that is timed by the sound itself, so a slow computer does not cut anybody off. Up to 0.14.2 it was 1.8 s from the end of the phrase, and most of that was over before the panel was to be seen. A new noise that never lets up, such as a fan, counts as silence after 1.6 s. Losing a word matters little here, because the phrase can be said again, and requests are best given with the key. The key takes the microphone over at any time and gives it back.
+
+**The same steps, with other names.** `agent/pattern.ts` compares a new request with those that worked. A word may change only if it turns up in exactly one step, as the name of what was clicked or the text that was typed; all others have to be the same, and there must be one way only to lay the new words over the old. Names that ask for more ("something funny", "ideas in the documents folder") go to Claude. Whether it worked is checked without the names: the window has to look the way it did, and the new name has to stand where the old one stood.
+
+**What Windows can be told is not clicked.** `main/system.ts` sets the volume through Core Audio, light and dark through the registry and a message to all windows, and makes folders itself. Each of these returns its opposite, which is what *Undo* does later. `agent/quick.ts` decides, by the whole sentence, whether a request is one of them.
+
+**Undo is a list.** While a task runs, `agent/undo.ts` notes each step with what the control held and whether it was on. If every step has an exact opposite, they are done in reverse. If not, Claude gets the list as a new task. Ctrl+Z is refused in File Explorer then, because its undo is one list for all windows and would reach what the user did there, too. A folder made in a window is looked up by its place and age, and only taken away while it is empty.
+
+**Times are read without a model.** `services/timers/when.ts` reads the time, `timers.ts` decides whether a sentence is about one. A time counts only at the beginning or the end, and "send Sam a message that I come at 5" is left alone. `main/timers.ts` keeps them on the disk, writes down that one has come before it acts, so that none comes twice, and looks at the clock every 30 seconds, because a computer that sleeps does not count.
 
 **The slow parts are done beforehand.** The input process, the control reader and the capture window start when you begin to type or speak, together with Claude. So does the picture of the screen, because opening it takes 0.5 to 0.8 s; it stays in the capture window and is closed again if no task follows. With 8 GB of memory or more, one Claude is kept ready all the time and replaced every three hours, and the speech model gets a moment of silence to write down every ten minutes, so that Windows does not move it to the disk. The list of screens is fetched a few seconds after the start, because asking Windows for it holds up the whole app for 0.4 s.
 

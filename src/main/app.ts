@@ -10,12 +10,16 @@ import { APP_ID, APP_NAME } from '../shared/brand.ts';
 import { AgentEngine } from '../services/agent/engine.ts';
 import { learn } from '../services/agent/lessons.ts';
 import { openRoutines, sayRoutines } from './routines.ts';
+import { windowsSystem } from './system.ts';
+import { TimerDesk } from './timers.ts';
 import { AppLauncher, type LauncherDeps } from '../services/apps/launcher.ts';
 import { PerceptionService } from '../services/capture/perception.ts';
 import type { CaptureCalls } from '../services/capture/protocol.ts';
 import { Claude, type ClaudeOptions } from '../services/claude/claude.ts';
 import { InputController } from '../services/input/controller.ts';
 import { LocalModel, type LocalModelOptions } from '../services/local/model.ts';
+import { Speaker } from '../services/local/speaker.ts';
+import { isEnglish } from '../services/voice/aloud.ts';
 import { Journal } from '../services/security/journal.ts';
 import { listPermissions, missingForControl, requestPermission } from '../services/security/permissions.ts';
 import { UiTreeService } from '../services/ui-tree/service.ts';
@@ -54,7 +58,7 @@ export interface AppOptions {
 /** Which window may call what. Anything not listed is refused. */
 const ALLOWED: Record<Role, RegExp> = {
   panel: /^(app:state|agent:|voice:|panel:|files:|settings:(open|get|set)$|claude:(connect|cancel|quicker)$|update:install$)/,
-  settings: /^(app:(state|quit|uninstall)$|settings:(get|set)$|local:|claude:|update:|permissions:|displays:|history:|memory:)/,
+  settings: /^(app:(state|quit|uninstall)$|settings:(get|set)$|local:|voice:sample$|claude:|update:|permissions:|displays:|history:|memory:|timers:)/,
   overlay: /^settings:get$/,
   capture: /^$/,
   voice: /^$/,
@@ -118,9 +122,21 @@ export async function startApp(options: AppOptions) {
       const { hears } = store.get().local;
       store.update({ local: s });
       if (s.hears !== hears) voice.refresh();
+      if (s.hears && !hears) getSpeaker();
     },
     ...options.local,
   });
+  const speaker = new Speaker({
+    dir: options.local?.dir ?? join(heavy, 'models'), fetch: systemFetch, program: () => local.program(),
+    onState: (s) => store.update({ speaker: s }),
+  });
+  /** Whether answers are read by the natural voice, once it is here. */
+  const natural = (): boolean => {
+    const { speak, who, language } = settings.get().voice;
+    return speak !== 'off' && who !== 'system' && (!language || language === 'en') && store.get().local.hears;
+  };
+  /** It comes by itself for whoever has set up voice. Checks with a profile of their own fetch nothing. */
+  const getSpeaker = (): void => { if (!options.dataDir && natural()) void speaker.install(); };
   const claude = new Claude({
     dir: join(heavy, 'claude'),
     stay: () => roomy,
@@ -184,7 +200,7 @@ export async function startApp(options: AppOptions) {
     // A conversation is lost when it closes, so that one gets some time. A panel that is always there is no obstacle, as long as nothing is on it and nobody is at the computer.
     calm: () => {
       const s = store.get(), empty = !s.messages.length && !s.files.length;
-      if (!free() || !arrived || settingsWindow) return false;
+      if (!free() || !arrived || settingsWindow || desk.soon) return false;
       return panel.visible ? empty && !drafted && powerMonitor.getSystemIdleTime() > 180 : Date.now() - used > (empty ? 30_000 : 600_000);
     },
     visible: () => panel.visible,
@@ -203,7 +219,7 @@ export async function startApp(options: AppOptions) {
   });
   const overlays = new Overlays(paths, roles, settings.get, desktop);
   const panel = new PanelWindow(paths, roles, settings.get(), (rects, focused) => input.setZones(rects, focused));
-  store.update({ glass: panel.hasGlass, local: local.state, claude: claude.state, update: updater.state, installed: Boolean(options.uninstall) });
+  store.update({ glass: panel.hasGlass, local: local.state, speaker: speaker.state, claude: claude.state, update: updater.state, installed: Boolean(options.uninstall) });
 
   /** Hidden windows start on first use. The microphone is opened by the voice window and by nothing else: while the key is held or the microphone button is on, and in the tray to wait for "Hey Glyphs". */
   const workers = new Map<Role, { win: BrowserWindow; calls: Promise<unknown> }>();
@@ -266,8 +282,13 @@ export async function startApp(options: AppOptions) {
       load: () => local.wake(),
       wake: () => {
         local.wake();
+        if (natural()) speaker.wake(settings.get().voice.who, settings.get().voice.rate);
         wake();
       },
+    },
+    natural: {
+      fits: (text) => natural() && store.get().speaker.status === 'ready' && isEnglish(text),
+      say: (text, signal) => speaker.say(text, settings.get().voice.who, settings.get().voice.rate, signal),
     },
     hidden: () => arrived && !setup && !panel.visible,
     expect: (on) => perception.glance(on && canThink(store.get())),
@@ -349,9 +370,30 @@ export async function startApp(options: AppOptions) {
       },
     },
     perception, input, apps, overlay: overlays, speech: voice, journal,
-    routines,
+    routines, timers: { hear: (text) => desk.timers.hear(text), drop: (id) => desk.timers.drop(id) },
+    ...(process.platform === 'win32' && { system: windowsSystem((which) => app.getPath(which)) }),
     trouble: (err) => journal.trouble(err),
     teach: (lesson) => settings.set({ lessons: learn(settings.get().lessons, lesson) }),
+  });
+
+  /** What has its time. It comes up without taking the keyboard away from what the user is doing. */
+  const desk: TimerDesk = new TimerDesk({
+    dir: dataDir,
+    busy: () => !free() || powerMonitor.getSystemIdleState(60) === 'locked',
+    tell: (text, rings) => {
+      panel.show(false);
+      say(text, 'hush');
+      journal.write({ kind: 'answer', text });
+      voice.announce(text, rings);
+    },
+    run: (task) => {
+      const missing = missingForControl();
+      panel.show(false);
+      notice(missing ?? `It is time for this: ${task}`, missing ? 'permissions' : undefined);
+      if (missing) return;
+      voice.announce('', 1);
+      engine.begin(task);
+    },
   });
 
   input.on('takeover', () => engine.userTookOver());
@@ -423,6 +465,7 @@ export async function startApp(options: AppOptions) {
     'files:remove': (id) => files.remove(String(id)),
     'panel:hide': () => {
       panel.hide();
+      voice.hush();
       voice.stop();
     },
     'settings:open': (section) => openSettings(section),
@@ -432,8 +475,10 @@ export async function startApp(options: AppOptions) {
     'local:pause': () => local.pause(),
     'local:remove': () => {
       voice.stop();
+      speaker.remove();
       local.remove();
     },
+    'voice:sample': () => voice.sample(),
     'claude:connect': () => void claude.connect(),
     'claude:cancel': () => claude.cancel(),
     'claude:quicker': () => {
@@ -456,6 +501,11 @@ export async function startApp(options: AppOptions) {
       if (typeof ask === 'string') routines.drop(ask);
       else routines.clear();
       return sayRoutines(routines);
+    },
+    'timers:list': () => desk.said,
+    'timers:remove': (id) => {
+      desk.timers.drop(String(id));
+      return desk.said;
     },
     'history:clear': () => journal.clear(),
     'history:open': async () => {
@@ -504,6 +554,7 @@ export async function startApp(options: AppOptions) {
     if (now.autoUpdate !== before.autoUpdate) void updater.changed();
     if (now.startup !== before.startup) options.onStartup?.(now.startup, true);
     if (now.voice.wake !== before.voice.wake || now.voice.microphone !== before.voice.microphone || now.voice.noise !== before.voice.noise) voice.attend();
+    if (now.voice.who !== before.voice.who || now.voice.speak !== before.voice.speak || now.voice.language !== before.voice.language) getSpeaker();
     if (now.voice.key !== before.voice.key) input.setTalkKey(keyNumber(heldKey()));
     if (now.ink !== before.ink || now.cursorInk !== before.cursorInk || now.motion !== before.motion) overlays.send({ t: 'style', ink: now.ink, cursorInk: now.cursorInk, motion: now.motion });
     if (now.privacy.visibleInRecordings !== before.privacy.visibleInRecordings) {
@@ -529,7 +580,9 @@ export async function startApp(options: AppOptions) {
   const awake = (): void => {
     voice.renew(1500);
     claude.renew();
+    desk.start();
     setTimeout(() => updater.look(), 15_000).unref(); // the network takes a moment
+    setTimeout(getSpeaker, 20_000).unref();
   };
   const unlocked = (): void => voice.renew(500);
   powerMonitor.on('resume', awake);
@@ -542,10 +595,12 @@ export async function startApp(options: AppOptions) {
     setup = null;
     last?.end();
     updater.stop();
+    desk.stop();
     talk.stop();
     engine.stop();
     input.dispose();
     uiTree.stop();
+    speaker.stop();
     local.stop();
     claude.cancel();
     claude.stop();
@@ -561,10 +616,15 @@ export async function startApp(options: AppOptions) {
   voice.refresh();
   options.onStartup?.(settings.get().startup, false);
   updater.start();
+  // What came due while the computer was off is told once the panel is ready.
+  setTimeout(() => desk.start(), 3000).unref();
+  // What broke off, for example without a network, carries on by itself.
+  setTimeout(getSpeaker, 20_000).unref();
+  setInterval(getSpeaker, 15 * 60_000).unref();
   if (!options.hidden) {
     panel.win.once('ready-to-show', () => panel.show(true));
     if (!panel.win.webContents.isLoading()) panel.show(true);
   }
 
-  return { engine, voice, talk, input, perception, overlays, panel, settings, store, local, claude, updater, known, desktop, openSettings, toggle, worker, followInstaller, getSettingsWindow: () => settingsWindow };
+  return { engine, voice, talk, input, perception, overlays, panel, settings, store, local, claude, updater, desk, known, desktop, openSettings, toggle, worker, followInstaller, getSettingsWindow: () => settingsWindow };
 }

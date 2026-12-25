@@ -1,3 +1,5 @@
+import { availableParallelism } from 'node:os';
+
 /** A file from somewhere else. It is only ever used when it is exactly this one. */
 export interface RemoteFile {
   name: string;
@@ -34,6 +36,17 @@ export const filesFor = (platform: string, arch: string): ModelFiles => ({
   ears: file(COHERE, 'mmproj-cohere-transcribe-2.0-nano-Q8_0.gguf', 383_457_888, '8d63b09ac86cea21f190e35a3e7dabd0a1357499590fa9c7984c6e72c51ef90c'),
   runner: RUNNERS[`${platform}-${arch}`],
 });
+
+const KOKORO = `${HUB}/Kokoro-82M-GGUF/resolve/ed4a98eab16351c7d803ff011e88267a5b036666`;
+
+/** Kokoro, 82 million parameters, speaks English with many voices (Apache 2.0). First the model, then what turns its thoughts into sound. */
+export const VOICE_FILES: RemoteFile[] = [
+  file(KOKORO, 'Kokoro-82M-F32.gguf', 61_774_240, 'be19298184f1a2577eb20e4689f1e2b315cbf474c39e113f192991fef3c85c6e'),
+  file(KOKORO, 'mmproj-Kokoro-82M-F16.gguf', 208_456_512, '071d20f53b7c5d64b08a24bff5dfb77c2ea0df843a7c6c2356998a735ec6929d'),
+];
+
+/** On the processor, too, and on all of it: these are short moments, and somebody waits for the words. The graphics card would need seconds to get ready for every new length of a sentence. */
+export const SPEAKING_ARGS = ['--threads', String(availableParallelism()), '--parallel', '1', '--cache-ram', '0', '--no-ui', '--n-gpu-layers', '0', '--no-mmproj-offload', '--device', 'none'];
 
 /** On the processor: it is quick enough there, and the graphics card is left to the user's games. */
 export const HEARING_ARGS = [

@@ -6,15 +6,16 @@ import { initialState, type AppState } from '../../src/shared/state.ts';
 import { ModelError } from '../../src/services/local/errors.ts';
 import { dropName } from '../../src/services/voice/intents.ts';
 import { createEar, createPause } from '../../src/renderer/voice/ear.ts';
-import { VoiceService } from '../../src/services/voice/service.ts';
+import { isEnglish, parts, spoken, trim } from '../../src/services/voice/aloud.ts';
+import { VoiceService, type VoiceDeps } from '../../src/services/voice/service.ts';
 
 const READY = { status: 'ready' as const, hears: true, done: 1, total: 1, error: '' };
 const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 
 /** `answers` is what the model writes down, one after the other; `hang` waits until it is cut off. */
-function rig(answers: (string | Error)[], over: { local?: object; settings?: object; microphone?: boolean; broken?: string; loud?: number; openMs?: number; hidden?: boolean; earMs?: number; modelMs?: number; followMs?: number; clip?: object } = {}) {
+function rig(answers: (string | Error)[], over: { local?: object; settings?: object; microphone?: boolean; broken?: string; loud?: number; openMs?: number; hidden?: boolean; earMs?: number; modelMs?: number; followMs?: number; clip?: object; natural?: VoiceDeps['natural'] } = {}) {
   let state: AppState = { ...initialState(), local: { ...READY, ...over.local } };
-  const asked: string[] = [], said: string[] = [], intents: string[] = [], held: boolean[] = [], spoken: string[] = [], captions: string[] = [], mic: string[] = [];
+  const asked: string[] = [], said: string[] = [], intents: string[] = [], held: boolean[] = [], spoken: string[] = [], played: string[] = [], captions: string[] = [], mic: string[] = [];
   const notices: { text: string; fix?: string }[] = [];
   const woken: boolean[] = [], meter: boolean[] = [], expected: boolean[] = [];
   let cut = 0, calls = 0, hidden = over.hidden ?? false;
@@ -42,8 +43,10 @@ function rig(answers: (string | Error)[], over: { local?: object; settings?: obj
       attend: async () => { await sleep(over.earMs ?? 0); if (over.broken) throw new Error(over.broken); mic.push('waiting'); return true; },
       ignore: async () => { mic.push('not waiting'); },
       meter: async ({ on }) => { meter.push(on); },
-      speak: async ({ text }) => { spoken.push(text); }, hush: async () => {},
+      speak: async ({ text }) => { spoken.push(text); }, hush: async () => { played.push('hush'); },
+      play: async ({ id, pcm, last, rings }) => { played.push([id, pcm && `${pcm.length}`, last && 'last', rings && `rings ${rings}`].filter(Boolean).join(' ')); },
     }),
+    ...(over.natural && { natural: over.natural }),
     ensureMicrophone: async () => over.microphone ?? true, hold: (on) => held.push(on), onCall: () => { calls++; show(true); }, expect: (on) => { expected.push(on); },
     hidden: () => hidden,
     onIntent: (i) => { intents.push(i); return true; }, onMessage: (t) => said.push(t),
@@ -59,7 +62,7 @@ function rig(answers: (string | Error)[], over: { local?: object; settings?: obj
     show,
     /** Somebody spoke near the waiting microphone. */
     heard: async (more = false): Promise<void> => { voice.onEvent({ t: 'heard', head: new Uint8Array(60), all: more ? new Uint8Array(90) : null }); await sleep(10); },
-    voice, asked, said, notices, intents, meter, expected, held, spoken, captions, woken, mic,
+    voice, asked, said, notices, intents, meter, expected, held, spoken, played, captions, woken, mic,
     get calls() { return calls; }, get state() { return state; }, get cut() { return cut; },
     soFar: async (whole = true): Promise<void> => { voice.onEvent({ t: 'so-far', wav: new Uint8Array(60), whole }); await sleep(5); },
     /** Holds the key for a moment. */
@@ -287,11 +290,12 @@ test('waiting: the microphone is opened anew after the computer has slept, and w
   await sleep(5);
   r.voice.renew(20);
   assert.equal(r.state.voice.waiting, false);
-  await sleep(35);
+  const opened = async (n: number): Promise<void> => { for (let i = 0; i < 200 && !(r.state.voice.waiting && r.mic.filter((m) => m === 'waiting').length >= n); i++) await sleep(5); };
+  await opened(2);
   assert.deepEqual([r.mic, r.state.voice.waiting], [['ready', 'waiting', 'waiting'], true]);
   r.voice.gone();
   r.voice.renew(5);
-  await sleep(20);
+  await opened(3);
   assert.equal(r.mic.filter((m) => m === 'waiting').length, 3, 'also when the window with it has crashed');
   // The panel comes at that very moment: then the old one must not stay open.
   r.voice.renew(50);
@@ -427,6 +431,83 @@ test('voice: a spoken request gets a spoken answer, a typed one does not, and no
   r.voice.say('Midnight.', 'answer');
   await sleep(5);
   assert.equal(r.spoken.length, 1);
+});
+
+test('natural voice: part by part, cut off when somebody talks, and the voice of the system when it fails', async () => {
+  let fail = 0, gate = Promise.resolve();
+  const cuts: boolean[] = [];
+  const natural: VoiceDeps['natural'] = {
+    fits: (t) => !/[äöü]/.test(t),
+    say: async function* (text, signal) {
+      for (const [i] of parts(text).entries()) {
+        await gate;
+        if (signal.aborted) { cuts.push(true); return; }
+        if (fail && i >= fail - 1) throw new ModelError('memory');
+        yield new Uint8Array(10 * (i + 1));
+      }
+    },
+  };
+  const r = rig(['Hi.'], { natural });
+  await r.talk();
+  r.played.length = 0;
+  r.voice.say('It is 65 degrees. Tomorrow it will rain in the morning.', 'answer');
+  await sleep(10);
+  assert.deepEqual([r.played, r.spoken], [['1 10', '1 20', '1 last'], []]);
+
+  r.voice.say('Schöne Grüße.', 'answer');
+  await sleep(5);
+  assert.deepEqual(r.spoken, ['Schöne Grüße.'], 'it only knows English');
+
+  // Pressing the key stops it, even while the first part is still being made.
+  let open = (): void => {};
+  gate = new Promise((ok) => { open = ok; });
+  r.played.length = 0;
+  r.voice.say('Done.', 'answer');
+  await sleep(5);
+  r.voice.press();
+  await sleep(5);
+  open();
+  await sleep(320);
+  await r.voice.release();
+  await sleep(5);
+  assert.deepEqual([r.played, cuts], [['hush'], [true]]);
+
+  [fail, gate] = [1, Promise.resolve()];
+  r.voice.say('Now it breaks.', 'answer');
+  await sleep(5);
+  assert.equal(r.spoken.at(-1), 'Now it breaks.', 'nothing was heard yet, so the other voice says all of it');
+  fail = 2;
+  r.played.length = 0;
+  r.voice.say('This is the first one. And this is the second one, which is quite a bit longer than the first one was.', 'answer');
+  await sleep(5);
+  assert.deepEqual([r.played, r.spoken.length], [['4 10', '4 last'], 2], 'nothing is said twice');
+  fail = 0;
+  r.played.length = 0;
+  r.voice.announce('Your tea is ready.', 3);
+  await sleep(5);
+  assert.deepEqual(r.played, ['5 rings 3', '5 10', '5 last']);
+});
+
+test('natural voice: how a text is read', () => {
+  for (const [written, said] of [
+    ['12 × 5.5 = 66', '12 times 5.5 is 66'], ['It is in “summary.txt”.', 'It is in "summary dot txt".'], ['See https://www.nike.com/w?q=1 now.', 'See nike.com now.'], ['It is 21 °C.', 'It is 21 degrees Celsius.'],
+    ['Done 🎉', 'Done'], ['Press Ctrl+Shift+N.', 'Press Control Shift N.'], ['1+1', '1+1'], ['One.\nTwo', 'One. Two'], ['Mount Everest is 8,849 m high.', 'Mount Everest is 8,849 meters high.'], ['Look at this:\n- one', 'Look at this: - one'],
+  ]) assert.equal(spoken(written!).replace('nike dot com', 'nike.com'), said);
+  assert.ok(['Done.', 'Looked up “red lamp” on YouTube.', 'Beyoncé was born in Houston.', 'The word is “naïve”.'].every(isEnglish));
+  assert.ok(!['Привет, как дела?', 'Das Fenster ist jetzt offen und der Text steht drin.', '…', '15'].some(isEnglish));
+  const long = 'The highest mountain in Africa is Kilimanjaro, which stands in Tanzania, and it is about 5,895 meters high. It has three volcanic cones. Many people climb it every year.';
+  assert.equal(parts(long).join(' '), long);
+  assert.ok(parts(long)[0]!.length <= 60 && parts(long).length <= 6 && parts(long).slice(1).every((p, i) => p.length <= [60, 80, 110, 160][Math.min(i, 3)]!), JSON.stringify(parts(long)));
+  assert.deepEqual([parts('Done.'), parts(''), parts('Call Dr. Smith at 9 a.m. on Friday. Then rest.')], [['Done.'], [], ['Call Dr. Smith at 9 a.m. on Friday.', 'Then rest.']]);
+});
+
+test('natural voice: silence goes off both ends, and a quiet voice gets louder', () => {
+  const at = 24_000, sound = new Int16Array(at * 2);
+  for (let i = at * 0.3; i < at * 1.3; i++) sound[i] = Math.sin(i / 9) * 12_000;
+  const out = trim(new Uint8Array(sound.buffer), true), v = new Int16Array(out.buffer);
+  assert.ok(Math.abs(v.length / at - 1.285) < 0.01, `${v.length / at}`);
+  assert.ok(Math.abs(Math.max(...v) - 23_592) < 50);
+  assert.equal(trim(new Uint8Array(1001), true).length, 0);
 });
 
 test('voice: its name is left out where it is only an address, and everything else stays', () => {

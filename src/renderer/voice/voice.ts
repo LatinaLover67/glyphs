@@ -1,10 +1,11 @@
 import type { Clip, VoiceCalls, VoiceEvent } from '../../services/voice/service.ts';
+import { VOICE_RATE } from '../../services/voice/aloud.ts';
 import { serve } from '../serve.ts';
 import { createEar, createPause, volume } from './ear.ts';
 import { inputsNow, NOTHING, openLine, spares, type Line } from './line.ts';
 
 /**
- * Hidden voice window: the microphone, and the system's voice. It cannot reach
+ * Hidden voice window: the microphone, and what is spoken. It cannot reach
  * the network; it hands recordings to the main process, which has them written
  * down on this computer. The microphone is open between `start` and `finish`,
  * and everything it hears in between is kept. It is also open between `attend`
@@ -202,6 +203,74 @@ navigator.mediaDevices.addEventListener('devicechange', () => void inputsNow().t
   if (wait) emit({ t: 'deaf', soon: true });
 }).catch(() => {}));
 
+// ---- Reading out -------------------------------------------------------------------------------
+
+/** One text of the natural voice. Its parts follow each other without a gap, as long as they come in time. */
+interface Reading { id: number; mine: number; sound: AudioContext; until: number; left: number; last: boolean; rung: Promise<boolean> }
+let reading: Reading | null = null;
+/** Parts of this text, or of an older one, are not wanted anymore. */
+let over = 0;
+
+function endReading(): void {
+  if (!reading) return;
+  over = Math.max(over, reading.id);
+  void reading.sound.close().catch(() => {});
+  reading = null;
+}
+
+function finished(r: Reading): void {
+  if (reading !== r) return;
+  endReading();
+  if (r.mine === said) emit({ t: 'speaking', on: false });
+}
+
+function queue(r: Reading, pcm: Uint8Array): void {
+  const from = new Int16Array(pcm.slice().buffer), buffer = r.sound.createBuffer(1, from.length, VOICE_RATE), to = buffer.getChannelData(0);
+  for (let i = 0; i < from.length; i++) to[i] = from[i]! / 32_768;
+  const node = new AudioBufferSourceNode(r.sound, { buffer }), at = Math.max(r.sound.currentTime + 0.03, r.until);
+  node.connect(r.sound.destination);
+  node.onended = () => { if (!--r.left && r.last) finished(r); };
+  if (!r.until) emit({ t: 'speaking', on: true });
+  r.until = at + buffer.duration;
+  r.left++;
+  node.start(at);
+}
+
+// ---- Ringing -----------------------------------------------------------------------------------
+
+let quiet = (): void => {};
+/** Counts what is rung or spoken. Only the newest may say that it is over. */
+let said = 0;
+
+/** Two soft notes like glass, again and again. False when the user wanted quiet before it was over. */
+async function ring(times: number): Promise<boolean> {
+  const c = new AudioContext(), end = c.currentTime + 0.05 + times * 1.3;
+  for (let i = 0; i < times; i++) {
+    for (const [n, hz] of [[0, 1046.5], [0.16, 1568]] as const) {
+      const from = c.currentTime + 0.05 + i * 1.3 + n;
+      for (const [part, loud] of [[1, 0.16], [2.76, 0.035]] as const) {
+        const tone = new OscillatorNode(c, { frequency: hz * part }), level = new GainNode(c, { gain: 0 });
+        level.gain.setValueAtTime(0, from);
+        level.gain.linearRampToValueAtTime(loud, from + 0.008);
+        level.gain.exponentialRampToValueAtTime(0.0001, from + 1 / part);
+        tone.connect(level).connect(c.destination);
+        tone.start(from);
+        tone.stop(from + 1.05);
+      }
+    }
+  }
+  return new Promise((done) => {
+    const over = (whole: boolean) => (): void => {
+      clearTimeout(timer);
+      quiet = () => {};
+      void c.close();
+      done(whole);
+    };
+    const timer = setTimeout(over(true), (end - c.currentTime) * 1000);
+    quiet = over(false);
+  });
+}
+
 const calls: VoiceCalls = {
   async prepare() {
     context ??= (async () => {
@@ -343,16 +412,44 @@ const calls: VoiceCalls = {
     if (!on) emit({ t: 'level', value: 0 });
   },
 
-  async speak({ text, rate }) {
+  async speak({ text, rate, rings = 0 }) {
+    endReading();
+    quiet();
+    const mine = ++said;
     speechSynthesis.cancel();
+    if (rings) {
+      emit({ t: 'speaking', on: true });
+      if (!(await ring(rings))) return;
+      if (!text) return emit({ t: 'speaking', on: false });
+    }
     const u = new SpeechSynthesisUtterance(text);
     u.rate = rate;
-    u.onend = u.onerror = () => emit({ t: 'speaking', on: false });
+    // The end of one that was cut short comes when the next has begun already.
+    u.onend = u.onerror = () => { if (mine === said) emit({ t: 'speaking', on: false }); };
     emit({ t: 'speaking', on: true });
     speechSynthesis.speak(u);
   },
 
+  async play({ id, pcm, last = false, rings = 0 }) {
+    if (id <= over) return;
+    if (reading?.id !== id) {
+      endReading();
+      quiet();
+      speechSynthesis.cancel();
+      const mine = ++said;
+      if (rings) emit({ t: 'speaking', on: true });
+      reading = { id, mine, sound: new AudioContext({ sampleRate: VOICE_RATE }), until: 0, left: 0, last: false, rung: rings ? ring(rings) : Promise.resolve(true) };
+    }
+    const r = reading;
+    if (!(await r.rung) || reading !== r) return;
+    if (pcm?.byteLength) queue(r, pcm);
+    r.last ||= last;
+    if (r.last && !r.left) finished(r);
+  },
+
   async hush() {
+    endReading();
+    quiet();
     speechSynthesis.cancel();
     emit({ t: 'speaking', on: false });
   },

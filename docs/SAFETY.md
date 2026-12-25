@@ -54,7 +54,7 @@ Whatever else is visible in that window is in the picture. Close or black out wh
 
 Glyphs does this through Claude Code, Anthropic's own program, unchanged. It is started without any tools, so it cannot read files or run commands on this computer; it can only answer. It saves no chats. You sign in on Anthropic's page in your browser. The sign-in is kept by that program in `%LOCALAPPDATA%\Glyphs\claude\account`; Glyphs never reads it. *Disconnect* signs out and deletes it. An API key that happens to be set on this computer is kept away from it, so nothing is billed there.
 
-**Recordings of your voice never leave this computer.** The model that writes down what you say runs here, as a program of its own that listens only on the computer's internal address, with a password that is new for every start. What it wrote down goes to Anthropic only when it was a request, and one that needs thinking.
+**Recordings of your voice never leave this computer.** The model that writes down what you say runs here, as a program of its own that listens only on the computer's internal address, with a password that is new for every start. What it wrote down goes to Anthropic only when it was a request, and one that needs thinking. The voice that reads the answers is made the same way, on this computer.
 
 Besides Claude, Glyphs goes online for these only:
 
@@ -63,7 +63,8 @@ Besides Claude, Glyphs goes online for these only:
 | Downloading Claude Code | Once, when you press *Connect* | registry.npmjs.org. Checked against a fixed fingerprint before it is used |
 | Finding the models of your plan | At the start, and once a day | Anthropic, through Claude Code. For this one greeting its usage statistics are not switched off, because it fetches the list only then. It runs in an empty folder and is told nothing about you or your requests |
 | Downloading voice | Once, when you press *Download voice* | huggingface.co and github.com. Every file is checked against a fixed fingerprint before it is used |
-| Pages you ask for | "Open Google Docs", "search YouTube for cats" | Your own browser opens them, with your words in the address when you asked for a search |
+| Downloading the natural voice | Once, by itself, when voice is set up and answers are spoken with it | huggingface.co. Checked the same way |
+| Pages you ask for | "Open Google Docs", "search YouTube for cats" | Your own browser opens them. Words to look for go into the search bar of the website, or into the address for a search of the whole web |
 
 Between tasks nobody sees your screen. While you hold the key to talk, have just called it, or write a request, Glyphs already opens the picture of the screen, so that its first look takes no time. That picture stays in the memory of this computer, no still is taken from it, and it is closed again when the panel is closed, or after half a minute without a task. The blur behind the panel is not a capture: Windows draws it, and Glyphs cannot read it. Coloured corners mark the screen being watched, and the microphone button is filled while it records.
 
@@ -83,7 +84,11 @@ Between tasks nobody sees your screen. While you hold the key to talk, have just
 
 **What you taught it** is stored in plain text in `settings.json` on this computer. Do not teach it passwords.
 
-**What it remembers.** For a task that worked, `routines.json` on this computer keeps your request, which buttons and keys it took, and what was typed, but only when those were your own words. It is plain text. Requests with a password, code, card or a long number in them are not kept, and neither is what Claude wrote. Steps that send, delete, buy, share, install or need your OK are never done from memory. You find the list under Settings, Teach, where you can forget one, all, or switch it off.
+**What it remembers.** For a task that worked, `routines.json` on this computer keeps your request, which buttons and keys it took, and what was typed, but only when those were your own words. It is plain text. Requests with a password, code, card or a long number in them are not kept, and neither is what Claude wrote. Asked with other names, it does the same steps with those, but only when each name has one clear place, exactly one file or button fits, and nothing about it has consequences. Otherwise Claude looks first. Steps that send, delete, buy, share, install or need your OK are never done from memory. You find the list under Settings, Teach, where you can forget one, all, or switch it off.
+
+**Reminders and timed tasks** are kept in plain text in `timers.json` on this computer until they are over or you remove them. A timed task goes to Claude like any other request, at its time. You may not be there then, so everything that sends, shares, buys, deletes, installs or changes something important waits for your OK, also when you allowed it for good. It waits while the screen is locked, and after ten minutes it is not done anymore.
+
+**Undoing is a task like any other.** Glyphs keeps a list of the steps of the last five tasks in its memory, never on the disk, and forgets it with the conversation. Where a step has an exact opposite, such as the volume, it does that. Otherwise Claude gets the list and takes the steps back by hand, with the same checks and approvals. It can miss something, so look at the result. What was sent or bought cannot be undone, and Glyphs says so itself instead of leaving that to Claude.
 
 **Private apps.** Windows of the apps listed under Settings, Privacy are painted black before the model gets the picture, and their contents are not read. Password managers are listed from the start. Matching is by app name or window title, so check it with your own apps.
 

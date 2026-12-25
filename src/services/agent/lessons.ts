@@ -12,7 +12,7 @@ const MOST_CHARS = 900;
 const MOST_LESSONS = 60;
 
 export const words = (s: string): string[] => s.toLowerCase().normalize('NFKC').replace(/[’']/g, '').match(/[\p{L}\p{N}]+/gu) ?? [];
-const POLITE = new Set('please pls hey hi ok okay glyphs can could would will you just now thanks'.split(' '));
+export const POLITE = new Set('please pls hey hi ok okay glyphs can could would will you just now thanks'.split(' '));
 /** What is left of a request without its politeness. */
 export const core = (s: string): string => words(s).filter((w) => !POLITE.has(w)).join(' ');
 

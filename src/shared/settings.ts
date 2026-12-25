@@ -20,6 +20,12 @@ export const CATEGORY_LABEL: Record<Category, string> = {
   credentials: 'Passwords and card details',
 };
 
+/** Who can speak: the voices of Kokoro that sound best in English, and the one that comes with the computer. */
+export const VOICES: [id: string, name: string][] = [
+  ['af_heart', 'Heart'], ['af_bella', 'Bella'], ['af_nicole', 'Nicole'], ['af_sarah', 'Sarah'], ['am_michael', 'Michael'], ['am_fenrir', 'Fenrir'], ['am_puck', 'Puck'],
+  ['bf_emma', 'Emma, British'], ['bm_george', 'George, British'],
+];
+
 const lessonSchema = z.object({ when: z.string().max(120), then: z.string().min(1).max(600) });
 export type Lesson = z.infer<typeof lessonSchema>;
 
@@ -78,6 +84,8 @@ export const settingsSchema = z.object({
     noise: z.boolean().default(true),
     speak: z.enum(['off', 'answers', 'everything']).default('answers'),
     rate: z.number().min(0.6).max(2).default(1.05),
+    /** Who speaks, see VOICES. */
+    who: z.string().regex(/^(?:system|[a-z]{2}_[a-z]{2,12})$/).default('af_heart'),
   }).prefault({}),
 
   /** What the user taught Glyphs. Without `when` it is a rule for every task. */

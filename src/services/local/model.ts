@@ -71,8 +71,8 @@ export class LocalModel {
     return join(this.o.dir, (this.f.runner?.name ?? 'runner').replace(/\.(zip|tar\.gz)$/, ''));
   }
 
-  /** Archives differ in whether everything sits in a folder of its own. */
-  private program(): string | null {
+  /** The program that runs models. Archives differ in whether everything sits in a folder of its own. */
+  program(): string | null {
     if (!existsSync(this.unpacked)) return null;
     const name = this.o.platform === 'win32' ? 'llama-server.exe' : 'llama-server';
     const found = readdirSync(this.unpacked, { recursive: true, encoding: 'utf8' }).find((f) => f.split(/[\\/]/).at(-1) === name);

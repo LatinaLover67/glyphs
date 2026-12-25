@@ -7,7 +7,8 @@
 export type Browser = 'default' | 'chrome' | 'edge' | 'firefox' | 'brave' | 'opera' | 'vivaldi' | 'safari';
 
 export type Place =
-  | { kind: 'web'; name: string; url: string }
+  /** `seek`: to be looked up there, with the search bar of the site itself. */
+  | { kind: 'web'; name: string; url: string; seek?: string }
   | { kind: 'settings'; name: string; url: string }
   | { kind: 'folder'; name: string; folder: 'home' | 'downloads' | 'documents' | 'pictures' | 'videos' | 'music' | 'desktop' };
 
@@ -118,15 +119,47 @@ export function readAddress(text: string): URL | null {
 /** An address that can carry nothing away with it. The model may only open those: it could have read the address on a page that wants something. */
 export const isHarmless = (url: URL): boolean => !url.search && !url.hash && url.href.length <= 100;
 
-const web = (name: string, url: string): Place => ({ kind: 'web', name, url });
+const web = (name: string, url: string): Extract<Place, { kind: 'web' }> => ({ kind: 'web', name, url });
 
 export const isSite = (name: string): boolean => known.has(plain(name));
-export const hasSearch = (name: string): boolean => Boolean(known.get(plain(name))?.search);
+export const hasSearch = (name: string): boolean => Boolean(known.get(plain(name))?.search) || readAddress(name) !== null;
 
+/** For these, the address of the results is what everybody means by looking something up on the web. */
+const WEB = new Set(['google', 'google images', 'bing', 'duckduckgo']);
+
+/** Looks something up. On a website that is done with its own search bar, the way a person would. */
 export function searchFor(what: string, where = 'google'): Place | null {
-  const site = known.get(plain(where));
-  return site?.search && what.trim() ? web(`${site.name}, looking for “${what.trim()}”`, site.search + encodeURIComponent(what.trim())) : null;
+  const site = known.get(plain(where)), words = what.trim();
+  if (!words) return null;
+  if (site?.search) return WEB.has(plain(site.name)) ? web(`${site.name}, looking for “${words}”`, site.search + encodeURIComponent(words)) : { ...web(site.name, site.url), seek: words };
+  const address = readAddress(where);
+  return address ? { ...web(address.hostname.replace(/^www\./, ''), address.origin), seek: words } : null;
 }
+
+const BROWSER = /^(chrome|google chrome|chromium|msedge|microsoft edge|firefox|brave|opera|vivaldi|arc|safari|zen|librewolf|waterfox)/i;
+export const isBrowser = (app: string): boolean => BROWSER.test(app);
+
+/** The parts of a window's title that come from the page: "Cats - YouTube and 3 more pages - Personal - Microsoft Edge" has two. */
+function partsOf(title: string): string[] {
+  const all = title.replace(/[\u200b\u200e\u200f\ufeff]/g, '').split(/\s+[-–—]\s+/);
+  const end = all.findLastIndex((p) => /^(?:google chrome|chromium|microsoft ?edge|(?:mozilla )?firefox|brave|opera|vivaldi|safari)\b/i.test(p));
+  return (end > 0 ? all.slice(0, end) : all).flatMap((p) => p.replace(/ and \d+ more pages?$/i, '').replace(/^\(\d+\+?\)\s*/, '').split(/\s+[|·•/:]\s+|:\s+/)).map(plain).filter(Boolean);
+}
+
+/** The website a window shows, when its title says so. What comes last counts: "YouTube - Google Docs" is a document. */
+export function siteIn(title: string): string | null {
+  for (const part of partsOf(title).toReversed()) {
+    const site = known.get(part) ?? known.get(part.replace(/ com\b.*$/, '')) ?? known.get(part.replace(/ search$/, ''));
+    if (site) return site.name;
+  }
+  return null;
+}
+
+/** Whether a page that was just opened has arrived. */
+export const shows = (title: string, site: string): boolean => {
+  const close = (s: string): string => plain(s.replace(/^www\.|\.[a-z.]+$/gi, '').replace(/ (?:store|web)$/i, '')).replace(/ /g, '');
+  return partsOf(title).some((p) => p === plain(site) || (close(site).length > 1 && p.replace(/ /g, '').includes(close(site))));
+};
 
 // ---- Settings pages and folders -----------------------------------------------------------------
 

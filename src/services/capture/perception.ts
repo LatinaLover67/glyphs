@@ -8,6 +8,7 @@ import type { InputController } from '../input/controller.ts';
 import type { Rect } from '../input/protocol.ts';
 import type { UiElement, UiSnapshot } from '../ui-tree/types.ts';
 import type { UiTreeService } from '../ui-tree/service.ts';
+import { isHiddenApp } from './hidden.ts';
 import type { CaptureCalls, GrabResult } from './protocol.ts';
 import { viewOf } from './view.ts';
 
@@ -31,15 +32,6 @@ export interface PerceptionDeps {
   worker: () => Promise<CaptureCalls>;
   onWatching: (w: AppState['watching']) => void;
   ownPid: number;
-}
-
-export function isHiddenApp(w: Pick<WindowInfo, 'app' | 'name' | 'title'>, hidden: string[]): string | null {
-  const clean = (s: string): string => s.trim().toLowerCase().replace(/\.(exe|app)$/, '');
-  const known = [clean(w.app), clean(w.name)];
-  return hidden.find((h) => {
-    const name = clean(h);
-    return name.length > 1 && (known.some((k) => k === name || k.startsWith(`${name} `)) || w.title.toLowerCase().includes(name));
-  }) ?? null;
 }
 
 /** Combines the picture, the window list and the control tree into one observation. */

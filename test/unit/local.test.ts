@@ -1,17 +1,18 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
-import type { LocalState } from '../../src/shared/state.ts';
+import type { LocalState, SpeakerState } from '../../src/shared/state.ts';
 import { ModelClient } from '../../src/services/local/client.ts';
 import { download, DownloadError } from '../../src/services/local/download.ts';
 import { ModelError } from '../../src/services/local/errors.ts';
 import { LocalModel } from '../../src/services/local/model.ts';
+import { Speaker } from '../../src/services/local/speaker.ts';
 import { LocalServer } from '../../src/services/local/server.ts';
 import { isQuiet, silence, split } from '../../src/services/local/sound.ts';
-import { filesFor, HEARING_ARGS, type RemoteFile } from '../../src/services/local/spec.ts';
+import { filesFor, HEARING_ARGS, VOICE_FILES, type RemoteFile } from '../../src/services/local/spec.ts';
 
 const temp = mkdtempSync(join(tmpdir(), 'glyphs-local-'));
 after(() => rmSync(temp, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }));
@@ -21,13 +22,13 @@ const fake = join(import.meta.dirname, 'fake-runner.mjs');
 
 test('every file is pinned to one version and one fingerprint', () => {
   const seen = new Set<string>();
-  for (const [platform, arch] of [['win32', 'x64'], ['win32', 'arm64'], ['darwin', 'arm64']] as const) for (const f of Object.values(filesFor(platform, arch)) as RemoteFile[]) {
+  for (const [platform, arch] of [['win32', 'x64'], ['win32', 'arm64'], ['darwin', 'arm64']] as const) for (const f of [...Object.values(filesFor(platform, arch)), ...VOICE_FILES] as RemoteFile[]) {
     seen.add(f.sha256);
     assert.match(f.sha256, /^[0-9a-f]{64}$/);
     assert.match(f.url, /^https:\/\/(huggingface\.co\/ggml-org\/.*\/resolve\/[0-9a-f]{40}\/|github\.com\/ggml-org\/llama\.cpp\/releases\/download\/b\d+\/)/);
     assert.ok(f.size > 1e7);
   }
-  assert.equal(seen.size, 5, 'no fingerprint stands for two files');
+  assert.equal(seen.size, 7, 'no fingerprint stands for two files');
   assert.equal(filesFor('linux', 'x64').runner, undefined);
 });
 
@@ -108,6 +109,36 @@ test('installing: progress, a pause that keeps what is there, and removing every
   m.remove();
   assert.equal(states.at(-1)!.status, 'absent');
   assert.ok(existsSync(join(dir, 'not-ours.txt')) && !existsSync(join(dir, 's.gguf')) && !existsSync(join(dir, 'run')));
+});
+
+test('the natural voice comes by itself, speaks part by part, and goes again', async () => {
+  const dir = join(temp, 'speaking'), data = { 'k.gguf': Buffer.alloc(3000, 4), 'm.gguf': Buffer.alloc(1500, 5) };
+  const s = shop(data, 1), states: SpeakerState[] = [];
+  let here: string | null = null;
+  const v = new Speaker({ dir, fetch: s.fetch, files: Object.entries(data).map(([n, d]) => file(n, d)), program: () => here, onState: (x) => states.push(x) });
+  assert.deepEqual(v.state, { status: 'absent', done: 0, total: 4500, error: '' });
+  const never = new AbortController().signal, all = async (text: string, signal = never): Promise<number[]> => { const out = []; for await (const p of v.say(text, 'af_heart', 1, signal)) out.push(p.length / 200); return out; };
+  await assert.rejects(all('Hi.'), (e) => e instanceof ModelError && e.kind === 'missing');
+  await Promise.all([v.install(), v.install()]);
+  assert.deepEqual([v.state.status, states[0]!.status, states.at(-1)!.done], ['ready', 'downloading', 4500]);
+  await v.install();
+  assert.equal(s.ranges.length, 3, 'what is here is not fetched again');
+
+  // The stand-in for the program is a script, so it is started by a small one that is a program.
+  here = process.execPath;
+  (v as unknown as { server: LocalServer }).server.stop();
+  Object.assign(v, { server: new LocalServer({ command: () => ({ exe: process.execPath, args: [fake] }) }) });
+  try {
+    assert.deepEqual(await all('Done.'), [5]);
+    assert.deepEqual(await all('It is warm today. Tomorrow it will rain in the morning, and later on the sun comes out again for a while.'), [17, 37, 49]);
+    const stop = new AbortController();
+    stop.abort();
+    await assert.rejects(all('Done.', stop.signal));
+  } finally {
+    v.stop();
+  }
+  v.remove();
+  assert.deepEqual([v.state.status, readdirSync(dir)], ['absent', []]);
 });
 
 // ---- Running it -------------------------------------------------------------------------------------

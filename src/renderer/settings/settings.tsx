@@ -2,9 +2,9 @@ import { createContext, useContext, useEffect, useId, useRef, useState, type Rea
 import { createRoot } from 'react-dom/client';
 import { learn } from '../../services/agent/lessons.ts';
 import { APP_NAME } from '../../shared/brand.ts';
-import type { DisplayInfo, Known, PermissionInfo } from '../../shared/ipc.ts';
-import { CATEGORY_LABEL, type Settings } from '../../shared/settings.ts';
-import { clock, updateWaits, type ClaudeState, type LocalState, type UpdateState } from '../../shared/state.ts';
+import type { DisplayInfo, Known, Planned, PermissionInfo } from '../../shared/ipc.ts';
+import { CATEGORY_LABEL, VOICES, type Settings } from '../../shared/settings.ts';
+import { clock, updateWaits, type ClaudeState, type LocalState, type SpeakerState, type UpdateState } from '../../shared/state.ts';
 import { TALK_KEY, talkKey, talkKeyName } from '../../shared/talk.ts';
 import { Menu, type Choice } from '../menu.tsx';
 import { shake } from '../motion.tsx';
@@ -149,7 +149,30 @@ function Teach({ s, save }: Props) {
         <button className="primary">Teach</button>
       </form>
       <Memory s={s} save={save} />
+      <Timed />
     </Section>
+  );
+}
+
+/** Reminders and what it will do by itself at a certain time. */
+function Timed() {
+  const [list, setList] = useState<Planned[]>([]);
+  useEffect(() => {
+    const load = (): void => void bridge.call('timers:list').then(setList);
+    load();
+    window.addEventListener('focus', load); // one may have come or gone while the window was open
+    return () => window.removeEventListener('focus', load);
+  }, []);
+  return (
+    <Fold id="timers" title="Reminders and timed tasks" now={list.length || 'None'}>
+      <p className="lead">Just say it: “Remind me at 5 to call Mom”, “Set a timer for 10 minutes”, or “Open my homework every weekday at 4”. The computer has to be on. A timed task asks you before it sends, buys or deletes anything.</p>
+      {list.map((t) => (
+        <div className="field lesson" key={t.id}>
+          <div><strong>{t.what[0]!.toUpperCase() + t.what.slice(1)}</strong><p>{t.when[0]!.toUpperCase() + t.when.slice(1)}</p></div>
+          <div className="control"><button className="quiet" aria-label={`Remove ${t.what}`} onClick={() => void bridge.call('timers:remove', t.id).then(setList)}>Remove</button></div>
+        </div>
+      ))}
+    </Fold>
   );
 }
 
@@ -220,7 +243,7 @@ function Speech({ local: { status, done, total, error } }: { local: LocalState }
   return (
     <Fetch
       title={loading ? `${mb(done)} of ${mb(total)}` : done ? `Paused at ${mb(done)} of ${mb(total)}` : `Download voice, ${mb(total)}`}
-      text={loading || done ? 'You can close this window meanwhile.' : 'Writes down what you say on this computer, so recordings never leave it. Free: Cohere Transcribe from huggingface.co and llama.cpp from github.com.'}
+      text={loading || done ? 'You can close this window meanwhile.' : 'Writes down what you say on this computer, so recordings never leave it. A natural voice for the answers follows, 270 MB. Free: Cohere Transcribe and Kokoro from huggingface.co, llama.cpp from github.com.'}
       part={loading || done ? done / total : null} error={loading ? '' : error}
     >
       {loading ? <button className="quiet" onClick={() => send('local:pause')}>Pause</button> : <button className="primary" onClick={() => send('local:install')}>{done ? 'Continue' : 'Download'}</button>}
@@ -229,7 +252,12 @@ function Speech({ local: { status, done, total, error } }: { local: LocalState }
   );
 }
 
-function Voice({ s, save, local }: Props & { local: LocalState }) {
+/** What the row about the natural voice has to say while it is not here yet. */
+const comes = ({ status, done, total, error }: SpeakerState): string =>
+  status === 'ready' ? 'Made on this computer. It reads English, everything else is read by the voice of the system.'
+    : error || (status === 'downloading' || done ? `${mb(done)} of ${mb(total)} are here. Until then the voice of the system speaks.` : `Comes by itself, ${mb(total)}, once voice is set up. Until then the voice of the system speaks.`);
+
+function Voice({ s, save, local, speaker }: Props & { local: LocalState; speaker: SpeakerState }) {
   const [mics, setMics] = useState<MediaDeviceInfo[]>([]);
   useEffect(() => {
     void navigator.mediaDevices.enumerateDevices().then((d) => setMics(d.filter((x) => x.kind === 'audioinput' && x.deviceId && !['default', 'communications'].includes(x.deviceId))));
@@ -242,6 +270,10 @@ function Voice({ s, save, local }: Props & { local: LocalState }) {
       <Row label="Hold to talk" hint={`In any app. It can be ${mac ? 'right Option, right Ctrl' : 'right Ctrl'}, F1 to F24, Insert, Pause or Scroll Lock.`}>{(id) => <HeldKey id={id} value={v.key} set={(key) => set({ key })} />}</Row>
       <Toggle label={`Come when I say “Hey ${APP_NAME}, wake up”`} hint={`Only while it is in the ${mac ? 'menu bar' : 'system tray'}. The microphone stays open there to listen for it, and nothing leaves this computer.`} on={v.wake} set={(wake) => set({ wake })} />
       <Pick label="Speak aloud" value={v.speak} set={(speak) => set({ speak })} options={[['off', 'Never'], ['answers', 'Answers and questions'], ['everything', 'Everything it says']]} />
+      {v.speak !== 'off' && (
+        <Pick<string> label="Voice" hint={v.who === 'system' ? undefined : comes(speaker)} value={v.who} options={[...VOICES, ['system', mac ? 'The one of this Mac' : 'The one of Windows']]}
+          set={(who) => void save({ voice: { who } }).then(() => { if (speaker.status === 'ready' || who === 'system') send('voice:sample'); })} />
+      )}
       <Fold title="More">
         <Pick label="Microphone" value={v.microphone} set={(microphone) => set({ microphone })} options={[['', 'System default'], ...mics.map((m, i) => [m.deviceId, m.label || `Microphone ${i + 1}`] as const)]} />
         <Pick<string> label="Language" hint="Choosing yours avoids mix-ups in short sentences." value={v.language} set={(language) => set({ language })} options={LANGUAGES} />
@@ -250,7 +282,7 @@ function Voice({ s, save, local }: Props & { local: LocalState }) {
         <Pick label="Speaking speed" value={near(v.rate, [0.8, 1.05, 1.3, 1.6])} set={(rate) => set({ rate })} options={[[0.8, 'Slow'], [1.05, 'Normal'], [1.3, 'Fast'], [1.6, 'Very fast']]} />
         {local.hears && (
           <div className="field">
-            <div><strong>Download for voice</strong><p>{mb(local.total)}. It writes down what you say, on this computer.</p></div>
+            <div><strong>Download for voice</strong><p>{mb(local.total + speaker.done)}. It writes down what you say{speaker.done > 0 && ' and reads the answers'}, on this computer.</p></div>
             <div className="control"><button className="quiet" onClick={() => send('local:remove')}>Remove</button></div>
           </div>
         )}
@@ -489,7 +521,7 @@ function App() {
       <main ref={page} onScroll={onScroll}>
         <Model claude={state.claude} s={s} save={save} />
         <Teach s={s} save={save} />
-        <Voice s={s} save={save} local={state.local} />
+        <Voice s={s} save={save} local={state.local} speaker={state.speaker} />
         <Control s={s} save={save} />
         <Privacy s={s} save={save} />
         <AppSection s={s} save={save} update={state.update} installed={state.installed} />

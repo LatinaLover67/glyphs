@@ -23,7 +23,7 @@ export interface ChatMessage {
   text: string;
   files?: Chip[];
   /** The part of Settings this is about. */
-  fix?: 'model' | 'permissions' | 'voice' | 'teach' | 'quicker';
+  fix?: 'model' | 'permissions' | 'voice' | 'teach' | 'quicker' | 'undo' | 'timers' | 'hush';
 }
 
 export interface PlanStep {
@@ -59,6 +59,14 @@ export interface VoiceState {
 export interface LocalState {
   status: 'unsupported' | 'absent' | 'downloading' | 'ready';
   hears: boolean;
+  done: number;
+  total: number;
+  error: string;
+}
+
+/** The natural voice that reads the answers. */
+export interface SpeakerState {
+  status: 'absent' | 'downloading' | 'ready';
   done: number;
   total: number;
   error: string;
@@ -114,6 +122,7 @@ export interface AppState {
   question: QuestionRequest | null;
   voice: VoiceState;
   local: LocalState;
+  speaker: SpeakerState;
   claude: ClaudeState;
   update: UpdateState;
   /** Put here by the installer, so there is an uninstaller as well. */
@@ -136,6 +145,7 @@ export function initialState(): AppState {
     question: null,
     voice: { status: 'off', waiting: false, speaking: false, caption: '' },
     local: { status: 'absent', hears: false, done: 0, total: 0, error: '' },
+    speaker: { status: 'absent', done: 0, total: 0, error: '' },
     claude: { status: 'absent', plan: '', done: 0, total: 0, error: '', until: 0, models: [], model: 'sonnet' },
     update: { status: 'off', version: '', next: '', done: 0, total: 0, error: '', checked: 0 },
     installed: false,

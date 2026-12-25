@@ -1,7 +1,9 @@
 import { createHash } from 'node:crypto';
+import { isHarmless, readAddress } from '../apps/places.ts';
 import type { WindowInfo } from '../input/driver.ts';
 import type { UiElement } from '../ui-tree/types.ts';
 import { core, words } from './lessons.ts';
+import { bare, vary } from './pattern.ts';
 import type { Observation } from './ports.ts';
 import type { ParsedCall } from './tools.ts';
 
@@ -21,6 +23,11 @@ interface Spot {
   state: string;
   /** A fingerprint of what stood in it, when several have the same name, such as the name fields of files. */
   holds?: string;
+  /** What stood in it, when the request named it: "report", and its ending. */
+  about?: string;
+  ext?: string;
+  /** Another name than last time. */
+  says?: string;
 }
 
 type Doing =
@@ -39,17 +46,26 @@ export interface Routine {
   /** Nothing is left to do after these steps. */
   whole: boolean;
   /** How the last thing it touched looked before and after, as fingerprints: what it was is nobody's business. */
-  proof?: { before: string; after: string };
+  proof?: { before: string; after: string; /** The window alone, when what was typed last stood in the control afterwards. */ shape?: string };
   /** The rules the user had taught for it, as a fingerprint. With others it is a different task. */
   rules: string;
   used: number;
   at: number;
+  /** It went wrong with other names, so it is good for its own ones only. */
+  stiff?: true;
+  /** With other names than it was learnt with. Never kept like this. */
+  varied?: true;
 }
 
 export interface RoutinesPort {
-  find(ask: string, rules: string): Routine | null;
+  /** `text` is the request in the user's own words. */
+  find(ask: string, rules: string, text?: string): Routine | null;
   keep(r: Routine): void;
+  /** It worked once more. */
+  worked(ask: string): void;
   drop(ask: string): void;
+  /** Only for its own names from now on. */
+  stiffen(ask: string): void;
 }
 
 const MOST = 200;
@@ -97,7 +113,30 @@ export function hit(e: UiElement | null): UiElement | null {
 
 /** Whether this is the control of the step, in the same state as then. */
 export const fits = (step: Step, e: UiElement | null): boolean =>
-  step.do !== 'click' || (e !== null && e.role === step.on.role && plain(e.name) === step.on.name && (e.state ?? '') === step.on.state);
+  step.do !== 'click' || (e !== null && meant(step.on, e) && (e.state ?? '') === step.on.state);
+
+/** The control by its role and name, and by what stands in it where the request says that. */
+function meant(on: Spot, e: UiElement): boolean {
+  if (e.role !== on.role || (on.says ? words(e.name).join(' ') !== on.says : plain(e.name) !== on.name)) return false;
+  if (!on.about) return true;
+  const { said, ext } = bare(e.value ?? '');
+  return said === on.about && ext === (on.ext ?? '');
+}
+
+/** Looked up with the bar of the browser, or with the address of the results. Websites have a search bar of their own for that. */
+const pastTheSite = (r: Routine): boolean => r.steps.some((s, i) => {
+  const next = r.steps[i + 1];
+  if (s.do !== 'keys' || next?.do !== 'type' || !/^(?:(?:ctrl|meta)\+[lk]|alt\+d|ctrl\+e|f6)$/i.test(s.keys.at(-1) ?? '')) return false;
+  const address = readAddress(next.text);
+  return !address || !isHarmless(address);
+});
+
+/** Whether these words stand in the control or are its name. */
+const shows = (e: UiElement | null, text: string): boolean => {
+  const { said } = bare(text);
+  return Boolean(said && e && [e.value ?? '', e.name].some((v) => bare(v).said === said));
+};
+export const typedLast = (steps: Step[]): string => steps.findLast((s) => s.do === 'type')?.text ?? '';
 
 /** What a step was done to. */
 export interface Touched {
@@ -119,6 +158,7 @@ export class Trace {
   private before = '';
   private scene = '';
   private after = '';
+  private shape = '';
 
   constructor(ask: string, taught: string[] = []) {
     this.ask = ask;
@@ -156,7 +196,7 @@ export class Trace {
         const { button, count, modifiers } = call.args;
         // One of several, with nothing to tell it by: next time it could be another file or row.
         if (among > 1 && !control.value) return null;
-        return { do: 'click', app, button, count, modifiers, on: { role: control.role, name: plain(control.name), state: control.state ?? '', ...(among > 1 && { holds: print(control.value!) }) } };
+        return { do: 'click', app, button, count, modifiers, on: { role: control.role, name: plain(control.name), state: control.state ?? '', ...(among > 1 && { holds: print(control.value!) }), ...(control.value && named(control.value, this.ask) && { about: bare(control.value).said, ext: bare(control.value).ext }) } };
       }
       // Only the user's own words. What Claude made up is made up anew, and is kept nowhere.
       case 'type_text': return named(call.args.text, this.ask) ? { do: 'type', app, text: call.args.text, submit: call.args.submit, into } : null;
@@ -166,22 +206,29 @@ export class Trace {
   }
 
   /** How things look once the screen has settled. */
-  settled(scene: string): void {
-    if (this.whole) this.after = scene;
+  settled({ scene, shape, control }: Scene): void {
+    if (!this.whole) return;
+    this.after = scene;
+    this.shape = shows(control, typedLast(this.steps)) ? shape : '';
   }
 
   /** What is worth keeping, once the task has ended with these words. */
   result(said: string, now = Date.now()): Routine | null {
     if (this.spoiled || !this.steps.length || FAILED.test(said)) return null;
-    const { ask, rules, steps, whole, before, after, scene } = this;
+    const { ask, rules, steps, whole, before, after, scene, shape } = this;
     return { ask, rules, steps, whole, // Without a difference there is nothing to know it by.
-      ...(whole && before && after && scene && scene !== after && { proof: { before: print(before), after } }), used: 1, at: now };
+      ...(whole && before && after && scene && scene !== after && { proof: { before: print(before), after, ...(shape && { shape }) } }), used: 1, at: now };
   }
 }
 
 /** Which window it is, what can be done in it, and how the control that was touched looks. */
 export const sceneOf = (o: Pick<Observation, 'front' | 'elements'>, control: UiElement | null): string =>
   print([appOf(o.front), plain(o.front?.title ?? ''), looks(control), ...[...o.elements.values()].filter((e) => !CONTENT.has(e.role)).slice(0, 60).map((e) => `${e.role} ${plain(e.name)}`)].join('|'));
+
+/** How everything looks, how the window alone looks, and the control it is about. */
+export interface Scene { scene: string; shape: string; control: UiElement | null }
+export const sceneAt = (o: Observation, control: UiElement | null): Scene =>
+  ({ scene: sceneOf(o, control), shape: sceneOf(o, control && { ...control, name: '', value: '', state: '' }), control });
 
 /** How many controls look like this one by role and name. */
 export const count = (o: Observation | null, e: UiElement | null): number =>
@@ -190,7 +237,11 @@ export const count = (o: Observation | null, e: UiElement | null): number =>
 export const lookOf = (e: UiElement | null): string => print(looks(e));
 
 /** Whether it may say "done" without another look, if everything also looks the way it did then. */
-export const speaksForItself = (r: Routine): boolean => r.whole && Boolean(r.proof) && DOES.test(r.ask) && !ASKS.test(r.ask);
+export const speaksForItself = (r: Routine): boolean => r.whole && Boolean(r.varied ? r.proof?.shape : r.proof) && DOES.test(r.ask) && !ASKS.test(r.ask);
+
+/** Whether everything looks the way it did when it had worked. With other names, the window has to look the same and the new name has to stand there. */
+export const lookedRight = (r: Routine, now: Scene): boolean =>
+  (r.varied ? now.shape === r.proof?.shape && shows(now.control, typedLast(r.steps)) : now.scene === r.proof?.after);
 
 /** The same step on the screen as it is now, in the words of the tools. Null as long as something is missing. */
 export function match(step: Step, o: Observation, focused: UiElement | null): { name: string; args: Record<string, unknown> } | null {
@@ -202,7 +253,7 @@ export function match(step: Step, o: Observation, focused: UiElement | null): { 
     return step.do === 'type' ? { name: 'type_text', args: { text: step.text, submit: step.submit, why } } : { name: 'press_keys', args: { keys: step.keys, why } };
   }
   const { on, button, count, modifiers } = step;
-  const same = [...o.elements].filter(([, e]) => e.enabled && e.role === on.role && plain(e.name) === on.name && (!on.holds || print(e.value ?? '') === on.holds));
+  const same = [...o.elements].filter(([, e]) => e.enabled && meant(on, e) && (on.about || !on.holds || print(e.value ?? '') === on.holds));
   // Of several, nobody knows which one was meant.
   if (same.length !== 1) return null;
   return { name: 'click', args: { element: same[0]![0], button, count, modifiers, why } };
@@ -214,7 +265,7 @@ export class Routines implements RoutinesPort {
   private readonly save: (all: Routine[]) => void;
 
   constructor(all: unknown, save: (all: Routine[]) => void) {
-    this.all = Array.isArray(all) ? (all as Routine[]).filter((r) => r && typeof r.ask === 'string' && Array.isArray(r.steps)) : [];
+    this.all = Array.isArray(all) ? (all as Routine[]).filter((r) => r && typeof r.ask === 'string' && Array.isArray(r.steps) && !pastTheSite(r)) : [];
     this.save = save;
   }
 
@@ -222,9 +273,21 @@ export class Routines implements RoutinesPort {
     return this.all;
   }
 
-  find(ask: string, rules: string): Routine | null {
-    const r = this.all.find((o) => o.ask === ask && o.rules === rules);
-    return r?.steps.length ? r : null;
+  find(ask: string, rules: string, text = ask): Routine | null {
+    const mine = this.all.filter((o) => o.rules === rules && o.steps.length);
+    const exact = mine.find((o) => o.ask === ask);
+    if (exact) return exact;
+    const near = mine.toReversed().flatMap((r) => vary(r, text) ?? []).filter((r) => !(r.varied && r.stiff));
+    return near.find((r) => !r.varied) ?? near[0] ?? null;
+  }
+
+  worked(ask: string): void {
+    const r = this.all.find((o) => o.ask === ask);
+    if (r) this.set([...this.all.filter((o) => o !== r), { ...r, used: r.used + 1, at: Date.now() }]);
+  }
+
+  stiffen(ask: string): void {
+    this.set(this.all.map((r) => (r.ask === ask ? { ...r, stiff: true } : r)));
   }
 
   keep(r: Routine): void {

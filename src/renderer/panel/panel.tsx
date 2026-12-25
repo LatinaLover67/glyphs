@@ -11,7 +11,7 @@ import { readGiven } from './read.ts';
 import { useSurface } from './surface.ts';
 import { Wave } from './wave.tsx';
 
-const FIX_LABEL = { model: 'Connect Claude', permissions: 'Open permissions', voice: 'Open voice settings', teach: 'See what you taught me', quicker: 'Switch to the quick one' } as const;
+const FIX_LABEL = { model: 'Connect Claude', permissions: 'Open permissions', voice: 'Open voice settings', teach: 'See what you taught me', quicker: 'Switch to the quick one', undo: 'Undo', timers: 'See all of them', hush: 'Stop the sound' } as const;
 
 function Files({ files, onRemove }: { files: Chip[]; onRemove?: (id: string) => void }) {
   return (
@@ -27,7 +27,7 @@ function Files({ files, onRemove }: { files: Chip[]; onRemove?: (id: string) => 
   );
 }
 
-function Message({ m, seen, onFix }: { m: ChatMessage; seen: Set<string>; onFix: (fix: NonNullable<ChatMessage['fix']>) => void }) {
+function Message({ m, idle, seen, onFix }: { m: ChatMessage; /** Its button has nothing to do anymore. */ idle: boolean; seen: Set<string>; onFix: (fix: NonNullable<ChatMessage['fix']>) => void }) {
   // Only what is said now moves. Reopening the conversation does not replay it.
   const [fresh] = useState(() => !seen.has(m.id));
   useEffect(() => { seen.add(m.id); }, [seen, m.id]);
@@ -35,7 +35,7 @@ function Message({ m, seen, onFix }: { m: ChatMessage; seen: Set<string>; onFix:
     <div className={`msg ${m.role} ${fresh ? 'fresh' : ''}`}>
       {m.files && <Files files={m.files} />}
       {fresh && m.role === 'agent' ? <Reveal text={m.text} /> : m.text}
-      {m.fix && <button className="link" onClick={() => onFix(m.fix!)}>{FIX_LABEL[m.fix]}</button>}
+      {m.fix && !idle && <button className="link" onClick={() => onFix(m.fix!)}>{FIX_LABEL[m.fix]}</button>}
     </div>
   );
 }
@@ -273,7 +273,7 @@ function Panel({ s, held, setModel }: { s: AppState; held: string; setModel: (mo
       onScroll={(e) => { const t = e.currentTarget; pinned.current = t.scrollHeight - t.scrollTop - t.clientHeight < 24; }}
     >
       <div className="rows">
-        {s.messages.map((m) => <Message key={m.id} m={m} seen={seen} onFix={(f) => (f === 'model' ? send('claude:connect') : f === 'quicker' ? send('claude:quicker') : send('settings:open', f))} />)}
+        {s.messages.map((m, i) => <Message key={m.id} m={m} idle={m.fix === 'undo' ? running || i < s.messages.length - 1 : m.fix === 'hush' && !(s.voice.speaking && i === s.messages.length - 1)} seen={seen} onFix={(f) => (f === 'model' ? send('claude:connect') : f === 'undo' ? send('agent:send', 'Undo what you just did') : f === 'quicker' ? send('claude:quicker') : f === 'hush' ? send('voice:hush') : send('settings:open', f))} />)}
         {s.plan.length > 0 && (
           <ol className="plan" aria-label="Steps">
             {s.plan.map((p, i) => <li key={i} className={p.status}><i aria-hidden="true">{p.status === 'done' && <Tick size={13} />}</i>{p.title}<span className="sr"> {p.status}</span></li>)}

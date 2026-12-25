@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { apply, learn, readLesson } from '../../src/services/agent/lessons.ts';
 import { AppLauncher, matchApp, type LauncherDeps } from '../../src/services/apps/launcher.ts';
-import { readAddress } from '../../src/services/apps/places.ts';
+import { readAddress, shows, siteIn } from '../../src/services/apps/places.ts';
+import { findSearchBar } from '../../src/services/apps/searchbar.ts';
 import type { WindowInfo } from '../../src/services/input/driver.ts';
 
 const APPS = ['Google Chrome', 'Firefox', 'Notepad', 'Notepad++', 'Spotify', 'Discord', 'Settings', 'File Explorer', 'Visual Studio Code', 'Calculator', 'Uninstall Spotify', 'Docs Viewer'];
@@ -20,10 +21,13 @@ function rig(over: Partial<LauncherDeps> = {}) {
     ...over,
   });
   /** What a request opens, and what it leaves for the model. */
-  const ask = async (request: string): Promise<string[]> => {
+  const ask = async (request: string, here: string | null = null): Promise<string[]> => {
     did.length = 0;
-    const plan = await launcher.plan(request);
-    for (const t of plan?.things ?? []) await t.open();
+    const plan = await launcher.plan(request, here);
+    for (const t of plan?.things ?? []) {
+      await t.open();
+      if (t.seek) did.push(`${t.seek.anew ? 'anew' : 'seek'} ${t.seek.site}: ${t.seek.what}`);
+    }
     return plan ? [...did, ...(plan.rest ? [`> ${plan.rest}`] : [])] : ['> all'];
   };
   return { launcher, did, ask };
@@ -51,18 +55,54 @@ test('opening: names of websites, apps, settings and folders are understood with
   for (const [said, ...want] of cases) assert.deepEqual(await ask(said), want, said);
 });
 
-test('opening: searches go straight to the results', async () => {
+test('opening: websites are searched with their own search bar, the web by its address', async () => {
   const { ask } = rig();
-  const tube = 'https://www.youtube.com/results?search_query=', google = 'https://www.google.com/search?q=';
+  const google = 'https://www.google.com/search?q=';
   const cases: [string, ...string[]][] = [
-    ['search youtube for funny cats', `${tube}funny%20cats`], ['look up funny cats on youtube', `${tube}funny%20cats`],
-    ['open youtube and search for cats and dogs', `${tube}cats%20and%20dogs`],
-    ['open youtube, search for cats and play the first one', `${tube}cats`, '> play the first one'],
+    ['search youtube for funny cats', TUBE, 'seek YouTube: funny cats'], ['look up funny cats on youtube', TUBE, 'seek YouTube: funny cats'],
+    ['open youtube and search for cats and dogs', TUBE, 'seek YouTube: cats and dogs'],
+    ['open youtube, search for cats and play the first one', TUBE, 'seek YouTube: cats', '> play the first one'],
+    ['search amazon for a red lamp in chrome', 'https://www.amazon.com/', 'anew Amazon: a red lamp'],
+    ['find running shoes on nike.com', 'https://nike.com', 'seek nike.com: running shoes'], ['open nike.com and search for socks', 'https://nike.com', 'seek nike.com: socks'],
     ['google the weather in paris', `${google}the%20weather%20in%20paris`], ['look up how tall is everest', `${google}how%20tall%20is%20everest`],
     ['open my browser and search for red shoes', `${google}red%20shoes`],
     ['open the crunchy taco website', `${google}crunchy%20taco`],
   ];
   for (const [said, ...want] of cases) assert.deepEqual(await ask(said), want, said);
+});
+
+test('opening: "search for" means the website in front, and nothing else does', async () => {
+  const { ask } = rig();
+  assert.deepEqual(await ask('search for funny cats', 'YouTube'), [TUBE, 'seek YouTube: funny cats']);
+  for (const said of ['search for the word banana', 'search for errors on this page', 'search for cats in this video and tell me about it', 'find the settings']) assert.deepEqual(await ask(said, 'YouTube'), ['> all'], said);
+  assert.deepEqual(await ask('look up how tall is everest', 'YouTube'), ['https://www.google.com/search?q=how%20tall%20is%20everest']);
+  assert.deepEqual(await ask('search for funny cats'), ['> all']);
+});
+
+test('which website a window shows is read from its title', () => {
+  const cases: [string, string | null][] = [
+    ['YouTube - Google Chrome', 'YouTube'], ['(3) cats - YouTube - Google Chrome', 'YouTube'], ['cats - YouTube and 3 more pages - Personal - Microsoft\u200b Edge', 'YouTube'],
+    ['YouTube - Google Docs - Google Chrome', 'Google Docs'], ['Amazon.com : red lamp - Google Chrome', 'Amazon'], ['Home / X - Google Chrome', 'X'], ['red lamp | eBay — Mozilla Firefox', 'eBay'],
+    ['cats - Google Search - Google Chrome', 'Google'], ['New Tab - Google Chrome', null], ['How YouTube works, and why - Google Chrome', null], ['notes.txt - Notepad', null],
+  ];
+  for (const [title, want] of cases) assert.equal(siteIn(title), want, title);
+  assert.ok(shows('Wikipedia - Google Chrome', 'Wikipedia') && shows('Amazon.com. Spend less. Smile more. - Google Chrome', 'Amazon') && shows('Nike. Just Do It - Google Chrome', 'nike.com'));
+  assert.ok(!shows('New Tab - Google Chrome', 'YouTube') && !shows('Untitled - Google Chrome', 'Google Maps'));
+});
+
+test('the search bar of a page is found, and the one of the browser never', () => {
+  const at = (role: string, name: string, y: number, over = {}) => ({ role, name, bounds: { x: 100, y, width: 300, height: 30 }, enabled: true, focused: false, secret: false, ...over });
+  const chrome = at('textbox', 'Address and search bar', 50), tabs = at('button', 'Search tabs', 5), field = at('combobox', 'Search', 120), voice = at('button', 'Search with your voice', 110);
+  assert.equal(findSearchBar([chrome, tabs, voice, field])?.on, field);
+  assert.equal(findSearchBar([chrome, tabs, voice]), null);
+  assert.equal(findSearchBar([at('textbox', 'Search or enter web address', 50), at('textbox', 'Search with Google or enter address', 50)]), null);
+  assert.equal(findSearchBar([at('textbox', 'Search in this document', 90), at('textbox', 'Add a comment', 200), at('textbox', 'Search', 90, { secret: true })]), null);
+  const button = at('button', 'Search or jump to…', 90);
+  // As Windows lists them on Amazon and eBay: the list of departments sits beside the bar and is a combo box, too.
+  const amazon = at('textbox', 'Search Amazon', 90);
+  assert.equal(findSearchBar([chrome, at('combobox', 'Search in', 90), at('combobox', 'Select a category for search', 90), amazon])?.on, amazon);
+  assert.deepEqual([findSearchBar([chrome, button])?.button, findSearchBar([chrome, button], true)], [true, null]);
+  assert.equal(findSearchBar([at('textbox', 'What do you want to play?', 90)])?.button, false);
 });
 
 test('opening: what is left goes to the model, and whatever is not certain goes to it whole', async () => {

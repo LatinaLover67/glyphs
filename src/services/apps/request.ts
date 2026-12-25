@@ -50,8 +50,12 @@ export function takeBrowser(text: string): { text: string; browser: Browser | nu
   return { text: t.trim(), browser };
 }
 
-/** `site` is the page that was just opened, where "search for cats" belongs. Without one, a search has to say that it means the web. */
-function readSearch(text: string, browser: Browser | null, site: string | null): Target | null {
+/**
+ * `site` is the page that was just opened, where "search for cats" belongs, and
+ * `here` the one that was in front already, where only these very words do.
+ * Without one, a search has to say that it means the web.
+ */
+function readSearch(text: string, browser: Browser | null, site: string | null, here: string | null): Target | null {
   const found = (what: string, on: string): Target => ({ kind: 'search', what: what.trim().replace(/\s+online$/i, ''), on, browser });
   let m = /^google\s+(?:for\s+)?(.+)$/i.exec(text);
   // "Google Docs" and "Google Drive" are names of their own.
@@ -63,12 +67,15 @@ function readSearch(text: string, browser: Browser | null, site: string | null):
   m = /^(?:look\s+up|search\s+up|do\s+a\s+(?:google|web)\s+search\s+for|search\s+(?:the\s+)?(?:web|internet)\s+for)\s+(.+)$/i.exec(text);
   if (m) return found(m[1]!, site ?? 'google');
   m = /^search(?:\s+for)?\s+(.+)$/i.exec(text);
-  return m && (browser || site || /\s+online$/i.test(text)) ? found(m[1]!, site ?? 'google') : null;
+  if (!m) return null;
+  if (browser || site || /\s+online$/i.test(text)) return found(m[1]!, site ?? 'google');
+  // Words on the page itself are for Claude to find.
+  return here && !/^(?:the\s+)?(?:words?|phrase|text|letters?)\b|\b(?:page|document|file|folder|here|this|it|that)$|\b(?:in|on|within)\s+(?:this|that|the|my)\s+\S+(?:\s|$)/i.test(m[1]!) ? found(m[1]!, here) : null;
 }
 
-function readTarget(piece: string, first: boolean, site: string | null): Target | null {
+function readTarget(piece: string, first: boolean, site: string | null, here: string | null): Target | null {
   const { text, browser } = takeBrowser(piece.replace(/^(?:please|also|now)\s+/i, ''));
-  const search = readSearch(text, browser, site);
+  const search = readSearch(text, browser, site, here);
   if (search) return search;
   const make = MAKE.exec(text);
   if (make && /^(?:(?:a|an|me|new|blank|empty)\s+)*google\b/i.test(text.slice(make[0].length))) return { kind: 'open', what: text.slice(make[0].length).replace(/^me\s+/i, ''), browser, create: true };
@@ -87,7 +94,7 @@ const isNothing = (rest: string): boolean => /^(?:please|thanks|thank you|thx|fo
  * know for certain is left to the model. `guess` gets the last word on names
  * that were asked for in a browser. Returns null when nothing can be opened.
  */
-export async function readRequest<T>(text: string, find: (t: Target) => Promise<T | null>, guess: (t: Target) => T | null, siteOf: (thing: T) => string | null): Promise<Plan<T> | null> {
+export async function readRequest<T>(text: string, find: (t: Target) => Promise<T | null>, guess: (t: Target) => T | null, siteOf: (thing: T) => string | null, here: string | null = null): Promise<Plan<T> | null> {
   const whole = text.trim().replace(GREETING, '');
   if (/\n/.test(whole) || whole.length > 600) return null;
   const joints = [...whole.matchAll(JOINT)];
@@ -100,7 +107,7 @@ export async function readRequest<T>(text: string, find: (t: Target) => Promise<
   let at = 0;
   while (at < starts.length) {
     const site = steps.length ? siteOf(steps.at(-1)!.thing) : null;
-    const read = (to: number): Target | null => readTarget(whole.slice(starts[at], ends[to]), at === 0, site);
+    const read = (to: number): Target | null => readTarget(whole.slice(starts[at], ends[to]), at === 0, site, at === 0 ? here : null);
     let hit: Step<T> | null = null, to = starts.length - 1;
     // The longest name first: "date and time settings" is one thing.
     for (; to >= at && !hit; to--) {

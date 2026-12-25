@@ -23,6 +23,14 @@ export interface Known {
   used: number;
 }
 
+/** A reminder or a task with a time. */
+export interface Planned {
+  id: string;
+  when: string;
+  what: string;
+  task: boolean;
+}
+
 /** Request/response calls available to the panel and settings windows. */
 interface Area { x: number; y: number; width: number; height: number }
 
@@ -61,6 +69,8 @@ export interface Api {
   'local:install': () => void;
   'local:pause': () => void;
   'local:remove': () => void;
+  /** Lets the chosen voice say a few words. */
+  'voice:sample': () => void;
   /** Fetches Claude Code if needed, then opens Anthropic's page to sign in. How it goes is part of the state. */
   'claude:connect': () => void;
   'claude:cancel': () => void;
@@ -74,6 +84,9 @@ export interface Api {
   'memory:list': () => Known[];
   /** Forgets one request, or all of them. */
   'memory:forget': (ask?: string) => Known[];
+  /** Reminders and timed tasks, the next one first. */
+  'timers:list': () => Planned[];
+  'timers:remove': (id: string) => Planned[];
   'permissions:list': () => PermissionInfo[];
   'permissions:request': (id: PermissionId) => PermissionInfo[];
   'displays:list': () => DisplayInfo[];

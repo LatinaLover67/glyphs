@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
+import { Timers } from '../../src/services/timers/timers.ts';
 import { test } from 'node:test';
 import { defaultSettings, mergeSettings, type Lesson } from '../../src/shared/settings.ts';
 import { initialState, type AppState, type OverlayEvent } from '../../src/shared/state.ts';
 import { AgentEngine } from '../../src/services/agent/engine.ts';
-import type { DesktopOp, Observation, OpResult } from '../../src/services/agent/ports.ts';
+import type { DesktopOp, Observation, OpResult, SystemDo, TimersPort } from '../../src/services/agent/ports.ts';
 import type { Rect } from '../../src/services/input/protocol.ts';
 import { readClaude, tell } from '../../src/services/claude/talk.ts';
 import { askOf, Routines } from '../../src/services/agent/routines.ts';
@@ -18,7 +19,7 @@ const el = (name: string, x: number, role = 'button', over: Partial<UiElement> =
 const CLAUDE = { status: 'ready' as const, plan: 'pro', done: 0, total: 1, error: '', until: 0, models: [], model: 'sonnet' };
 const OUT = { claude: { ...CLAUDE, status: 'signed-out' as const } };
 
-interface Over { settings?: object; state?: Partial<AppState>; screen?: Rect; view?: Rect; noApps?: boolean; still?: boolean; drift?: number; plan?: { names: string[]; rest?: string; fails?: boolean }; routines?: Routines }
+interface Over { settings?: object; state?: Partial<AppState>; screen?: Rect; view?: Rect; noApps?: boolean; still?: boolean; drift?: number; plan?: { names: string[]; rest?: string; fails?: boolean; seek?: { what: string; site: string; anew: boolean } }; title?: string; routines?: Routines; system?: (what: SystemDo) => { said: string; back?: SystemDo }; app?: string; timers?: TimersPort }
 
 function rig(script: Reply[], over: Over = {}) {
   let state: AppState = { ...initialState(), claude: CLAUDE, ...over.state };
@@ -40,7 +41,7 @@ function rig(script: Reply[], over: Over = {}) {
   let focused: UiElement | null = null;
   let perform: (op: DesktopOp) => Promise<OpResult> = async () => ({ ok: true });
   const elements = new Map([['e1', el('File', 100)], ['e2', el('Send', 300)], ['e3', el('Body', 500, 'textbox')]]);
-  const front = { id: '9', title: 'Untitled', app: 'demo.exe', name: 'Demo', pid: 1, bounds: { x: 0, y: 0, width: 1000, height: 500 }, focused: true, minimized: false, protected: false };
+  const front = { id: '9', title: over.title ?? 'Untitled', app: over.app ?? 'demo.exe', name: 'Demo', pid: 1, bounds: { x: 0, y: 0, width: 1000, height: 500 }, focused: true, minimized: false, protected: false };
 
   const engine = new AgentEngine({
     settings: () => settings,
@@ -68,6 +69,8 @@ function rig(script: Reply[], over: Over = {}) {
     },
     teach: (l) => lessons.push(l),
     ...(over.routines && { routines: over.routines }),
+    ...(over.timers && { timers: over.timers }),
+    ...(over.system && { system: { do: async (what) => over.system!(what) } }),
     trouble: (err) => troubles.push(err.kind),
     perception: {
       start: async () => { watching++; }, stop: () => {}, settle: async () => over.still !== true, drift: async () => over.drift ?? 0, controlAt: async (p) => (over.routines ? [...elements.values()].find((e) => p.x >= e.bounds.x && p.x <= e.bounds.x + e.bounds.width) ?? null : null),
@@ -89,7 +92,7 @@ function rig(script: Reply[], over: Over = {}) {
     },
     apps: {
       plan: async () => over.plan ? {
-        things: over.plan.names.map((name) => ({ name, open: async () => { opened.push(name); return { ok: !over.plan!.fails, name, message: 'It would not open.' }; } })), rest: over.plan.rest ?? '',
+        things: over.plan.names.map((name) => ({ name, open: async () => { opened.push(name); return { ok: !over.plan!.fails, name, message: 'It would not open.' }; }, ...(over.plan!.seek && { seek: over.plan!.seek }) })), rest: over.plan.rest ?? '',
       } : null,
       open: async (name) => { opened.push(name); return over.noApps ? { ok: false, name, message: 'Not found.' } : { ok: true, name, message: `Opening ${name}.` }; },
     },
@@ -109,7 +112,7 @@ function rig(script: Reply[], over: Over = {}) {
   return {
     engine, ops, early, requests, overlay, locks, until, elements, troubles, opened, lessons, frames, statuses,
     get state() { return state; }, get observations() { return frames.length; }, get armed() { return armed; }, get watching() { return watching; }, get rested() { return rested; },
-    focus: (e: UiElement | null) => { focused = e; }, onPerform: (f: typeof perform) => { perform = f; },
+    focus: (e: UiElement | null) => { focused = e; }, title: (t: string) => { front.title = t; }, onPerform: (f: typeof perform) => { perform = f; },
     idle: () => until(() => state.phase === 'idle' && !engine.isRunning, 'idle'),
     /** Everything the model was told in a request, the last one unless a number is given. */
     told: (i = -1): string => requests.at(i)!,
@@ -478,7 +481,7 @@ test('a moment without the internet is waited out, a longer one ends the task', 
 
 test('replies that cannot be used end the task with plain words', async () => {
   const r = rig(['{}', '{}', '{}']);
-  r.engine.send('save');
+  r.engine.send('sort the list');
   await r.idle();
   assert.equal(r.requests.length, 3);
   assert.match(r.texts().at(-1)!, /could not be used/);
@@ -864,4 +867,318 @@ test('the keys of a keypad are pressed one after the other, anything else is loo
     await r.idle();
     assert.equal(r.ops.length, made);
   }
+});
+
+/** Two files. The chosen one gets the name that is typed, once Enter is pressed. */
+function folder(script: Reply[], routines: Routines, names = ['report.txt', 'notes.txt'], over: Over = {}) {
+  const r = rig(script, { routines, ...over });
+  let chosen = 0, typed = '';
+  const show = (): void => names.forEach((value, i) => r.elements.set(`f${i}`, el('Name', 600 + i * 100, 'textbox', { value })));
+  show();
+  r.onPerform(async (op) => {
+    if (op.kind === 'click') { chosen = op.at.x > 700 ? 1 : 0; r.focus(r.elements.get(`f${chosen}`)!); }
+    if (op.kind === 'type') typed = op.text;
+    if (op.kind === 'keys' && op.combos.at(-1)!.key === 'enter') { names[chosen] = typed; show(); r.focus(r.elements.get(`f${chosen}`)!); }
+    return { ok: true };
+  });
+  return { r, names };
+}
+const RENAMED: Reply = { calls: [['click', { element: 'f0', why: 'Choose report' }], ['press_keys', { keys: 'f2' }], ['type_text', { text: 'summary.txt', why: 'Rename it' }], ['press_keys', { keys: 'enter' }]] };
+
+test('memory: with other names it is done at once, too, and kept only once', async () => {
+  const m = memory(), one = folder([RENAMED, { text: 'It is called summary now.' }], m);
+  one.r.engine.send('rename report to summary');
+  await one.r.idle();
+  assert.deepEqual(one.names, ['summary.txt', 'notes.txt']);
+  const two = folder([], m);
+  two.r.engine.send('Please rename the notes to Big Ideas');
+  await two.r.idle();
+  assert.deepEqual(two.names, ['report.txt', 'Big Ideas.txt']);
+  assert.equal(two.r.requests.length, 0);
+  assert.equal(two.r.texts().at(-1), 'Done.');
+  assert.deepEqual(m.list.map((r) => [r.ask, r.used]), [['rename report to summary', 2]]);
+});
+
+test('memory: a file that is not there, or of another kind, is for the model', async () => {
+  const m = memory(), one = folder([RENAMED, { text: 'It is called summary now.' }], m);
+  one.r.engine.send('rename report to summary');
+  await one.r.idle();
+  for (const names of [['report.txt', 'other.txt'], ['report.txt', 'notes.md'], ['notes.txt', 'notes.txt']]) {
+    const two = folder([{ text: 'I need to look.' }], m, [...names]);
+    two.r.engine.send('rename notes to ideas');
+    await two.r.idle();
+    assert.equal(two.r.ops.length, 0, names.join());
+    assert.deepEqual(two.names, names);
+    assert.equal(two.r.requests.length, 1);
+  }
+});
+
+test('memory: "wrong" after other names keeps it from guessing again, and its own names still work', async () => {
+  const m = memory(), one = folder([RENAMED, { text: 'It is called summary now.' }], m);
+  one.r.engine.send('rename report to summary');
+  await one.r.idle();
+  const two = folder([{ text: 'Sorry.' }, { text: 'Asked Claude.' }], m);
+  two.r.engine.send('rename notes to ideas');
+  await two.r.idle();
+  two.r.engine.send('no, wrong');
+  await two.r.idle();
+  assert.equal(m.list[0]!.stiff, true);
+  const three = folder([{ text: 'Asked.' }], m);
+  three.r.engine.send('rename notes to ideas');
+  await three.r.idle();
+  assert.equal(three.r.ops.length, 0);
+  const four = folder([], m);
+  four.r.engine.send('rename report to summary');
+  await four.r.idle();
+  assert.equal(four.names[0], 'summary.txt');
+});
+
+test('memory: another name that has consequences is not pressed from memory, even when that is allowed', async () => {
+  const m = memory(), one = rig([{ calls: [['click', { element: 'e1' }]] }, { text: 'Pressed.' }], { routines: m });
+  one.engine.send('press file');
+  await one.idle();
+  const two = rig([{ text: 'Shall I?' }], { routines: m, settings: { approvals: { send: 'allow' } } });
+  two.engine.send('press send');
+  await two.idle();
+  assert.equal(two.ops.length, 0);
+  assert.match(two.told(), /consequences/);
+});
+
+// ---- Without the model, and back again ----------------------------------------------------------
+
+test('what Windows can be told is done without a look, and goes back exactly', async () => {
+  const told: SystemDo[] = [];
+  const r = rig([], { system: (w) => { told.push(w); return w.do === 'volume' ? { said: `The volume is at ${w.to}%.`, back: { do: 'volume', to: 55 } } : { said: 'Done.' }; } });
+  r.engine.send('Set the volume to 30');
+  await r.idle();
+  assert.equal(r.texts().at(-1), 'The volume is at 30%.');
+  r.engine.send('undo');
+  await r.idle();
+  assert.deepEqual(told, [{ do: 'volume', to: 30 }, { do: 'volume', to: 55 }]);
+  assert.match(r.texts().at(-1)!, /^Undone: Set the volume to 30/);
+  assert.equal(r.requests.length + r.ops.length + r.observations, 0);
+  r.engine.send('take that back');
+  await r.idle();
+  assert.match(r.texts().at(-1)!, /nothing of mine/, 'once is enough');
+});
+
+test('what the system refuses is said, and nothing is there to undo', async () => {
+  const r = rig([], { system: () => { throw new Error('No speakers.'); } });
+  r.engine.send('mute');
+  await r.idle();
+  assert.equal(r.texts().at(-1), 'No speakers.');
+  r.engine.send('undo');
+  await r.idle();
+  assert.deepEqual(r.ops.map((o) => o.kind), ['keys'], 'a plain undo is the one of the app');
+});
+
+test('a folder gets its name once there is a field for it, and the model steps in when there is none', async () => {
+  const field = el('Name', 900, 'textbox', { value: 'New folder' });
+  const r = rig([], { app: 'explorer.exe', routines: memory() });
+  r.onPerform(async (op) => { if (op.kind === 'keys' && op.combos[0]!.key === 'n') r.focus(field); return { ok: true }; });
+  r.engine.send('Make a new folder called Holiday here');
+  await r.idle();
+  assert.deepEqual(r.ops.map((o) => (o.kind === 'type' ? o.text : o.kind === 'keys' ? o.combos.map((c) => c.key).join() : o.kind)), ['n', 'Holiday', 'enter']);
+  assert.equal(r.requests.length, 0);
+  r.elements.set('e9', el('holiday', 900, 'listitem'));
+  r.engine.send('Make a new folder called Holiday here');
+  await r.idle();
+  assert.match(r.texts().at(-1)!, /already/);
+  assert.equal(r.ops.length, 3);
+  const none = rig([{ text: 'This is no place for a folder.' }], { app: 'explorer.exe' });
+  none.engine.send('make a folder called Holiday');
+  await none.idle();
+  assert.equal(none.requests.length, 1);
+});
+
+test('undo: the model gets every step with what was there before, and what was sent stays sent', async () => {
+  const m = memory(), r = rig([
+    { calls: [['click', { element: 'e1', why: 'Switch it off' }], ['type_text', { text: 'tea', why: 'Write tea' }], ['click', { element: 'e2', why: 'Send it' }]] }, { text: 'Sent.' },
+    { calls: [['click', { element: 'e1', why: 'Switch it on again' }]] }, { text: 'It is on again.' },
+  ], { routines: m, settings: { approvals: { send: 'allow' } } });
+  r.elements.set('e1', el('Night light', 100, 'button', { state: '1,,' }));
+  r.focus(el('Body', 500, 'textbox', { value: 'milk' }));
+  r.engine.send('switch it off, write tea and send it');
+  await r.idle();
+  assert.equal(r.state.messages.at(-1)!.fix, 'undo', 'there is a button for it');
+  r.engine.send('Undo what you just did');
+  await r.idle();
+  const told = r.told(2);
+  assert.match(told, /Night light.{0,40}which was on/);
+  assert.match(told, /Typed ..tea.{0,60}which held ..milk/);
+  assert.match(told, /Send.{0,120}cannot be taken back/);
+  assert.match(r.texts().at(-1)!, /^It is on again\. I cannot take this back: Clicked "Send"/);
+  assert.equal(r.state.messages.at(-1)!.fix, undefined);
+  assert.equal(m.list.length, 0);
+});
+
+test('undo: a question changes nothing, and a new conversation forgets', async () => {
+  const r = rig([{ text: 'It says 5.' }, { calls: [['click', { element: 'e1' }]] }, { text: 'Clicked.' }]);
+  r.engine.send('what does it say');
+  await r.idle();
+  assert.equal(r.state.messages.at(-1)!.fix, undefined);
+  r.engine.send('click file');
+  await r.idle();
+  await r.engine.newConversation();
+  r.engine.send('undo what you did');
+  await r.idle();
+  assert.match(r.texts().at(-1)!, /nothing of mine/);
+});
+
+const alarmClock = () => {
+  const t = new Timers([], { save: () => {}, due: () => {} });
+  return { hear: (s: string) => t.hear(s), drop: (id: string) => t.drop(id), t };
+};
+
+test('a reminder is noted without the model, also in the middle of a task, and can be undone', async () => {
+  const timers = alarmClock(), r = rig([{ calls: [['click', { element: 'e1' }]] }, { text: 'Finished.' }], { timers });
+  r.onPerform(async () => { r.engine.send('remind me tomorrow at 5 to call Mom'); return { ok: true }; });
+  r.engine.send('click file');
+  await r.idle();
+  assert.equal(timers.t.list[0]!.what, 'call Mom');
+  assert.equal(r.requests.length, 2, 'the task went on as if nothing had been said');
+  assert.equal(r.texts().at(-1), 'Finished.');
+  r.engine.send('set a timer for 10 minutes');
+  assert.equal(r.engine.isRunning, false);
+  assert.equal(r.state.messages.at(-1)!.fix, 'timers');
+  r.engine.send('undo');
+  await r.idle();
+  assert.deepEqual(timers.t.list.map((x) => x.what), ['call Mom']);
+  timers.t.stop();
+});
+
+test('what the user taught comes before a reminder', async () => {
+  const timers = alarmClock(), r = rig([{ text: 'Looked.' }], { timers, settings: { lessons: [{ when: 'my reminders', then: 'look at the list on the wall' }] } });
+  r.engine.send('my reminders');
+  await r.idle();
+  assert.equal(r.requests.length, 1);
+  timers.t.stop();
+});
+
+test('a task whose time has come asks before it sends, also when that is allowed for good', async () => {
+  const script = (): Reply[] => [{ calls: [['click', { element: 'e2' }]] }, { text: 'Sent.' }];
+  const now = rig(script(), { settings: { approvals: { send: 'allow' } } });
+  now.engine.send('press send');
+  await now.idle();
+  assert.equal(now.ops.length, 1);
+  const later = rig(script(), { settings: { approvals: { send: 'allow' } } });
+  later.engine.begin('press send');
+  await later.until(() => later.state.approval !== null, 'the question');
+  assert.equal(later.ops.length, 0);
+  assert.ok(!later.state.messages.some((m) => m.role === 'user'), 'nobody said that just now');
+  later.engine.approve(later.state.approval!.id, true);
+  await later.idle();
+  assert.equal(later.ops.length, 1);
+});
+
+test('nothing from a private app gets into what is remembered or undone', async () => {
+  const m = memory(), r = rig([DARK, { text: 'I had a look.' }], { routines: m, settings: { privacy: { hiddenApps: ['demo'] } } });
+  r.elements.set('e1', el('Secret plan', 100, 'button', { state: '0', value: 'hush' }));
+  r.engine.send('turn on dark mode');
+  await r.idle();
+  r.engine.send('undo what you did');
+  await r.idle();
+  const told = r.told(1);
+  assert.match(told, /These were your steps/);
+  assert.doesNotMatch(told.slice(told.indexOf('These were your steps'), told.indexOf('Take them back')), /Secret plan|hush|Untitled/);
+  assert.equal(m.list.length, 0);
+});
+
+test('undo: a folder made in a window goes by its place, and never with the undo of the file manager', async () => {
+  const told: SystemDo[] = [], field = el('Name', 900, 'textbox', { value: 'New folder' });
+  const r = rig([], { app: 'explorer.exe', system: (w) => { told.push(w); return { said: 'Gone.' }; } });
+  r.onPerform(async (op) => { if (op.kind === 'keys' && op.combos[0]!.key === 'n') r.focus(field); return { ok: true }; });
+  r.engine.send('make a folder called Holiday');
+  await r.idle();
+  const n = r.ops.length;
+  r.engine.send('undo');
+  await r.idle();
+  assert.equal(r.ops.length, n);
+  assert.deepEqual(told.map((t) => t.do === 'unfolder-here' && [t.window, t.name]), [['9', 'Holiday']]);
+
+  const files = rig([{ calls: [['press_keys', { keys: 'f2' }], ['type_text', { text: 'ideas' }]] }, { text: 'Renamed.' }, { calls: [['press_keys', { keys: 'ctrl+z' }]] }, { text: 'By hand, then.' }], { app: 'explorer.exe' });
+  files.engine.send('call it ideas');
+  await files.idle();
+  const before = files.ops.length;
+  files.engine.send('undo what you did');
+  await files.idle();
+  assert.equal(files.ops.length, before, 'it could take back something of the user');
+  assert.match(files.told(3), /also reaches what the user did/);
+  // Asked for by the user, it is their own undo.
+  const own = rig([], { app: 'explorer.exe' });
+  own.engine.send('undo');
+  await own.idle();
+  assert.equal(own.ops.length, 1);
+});
+
+test('before something is deleted with a key, the question names it', async () => {
+  const r = rig([{ calls: [['press_keys', { keys: 'delete' }]] }, { text: 'It stays.' }], { app: 'explorer.exe' });
+  r.focus(el('lists', 100, 'listitem'));
+  r.engine.send('get rid of it');
+  await r.until(() => r.state.approval !== null, 'the question');
+  assert.match(r.state.approval!.detail!, /^“lists”/);
+  r.engine.approve(r.state.approval!.id, false);
+  await r.idle();
+  assert.equal(r.ops.length, 0);
+});
+
+/** A website with a search bar. `after` is the title once something was looked up. */
+function website(over: Over, after: string | null, script: Reply[] = []) {
+  const bar = el('Search', 400, 'combobox'), r = rig(script, { app: 'chrome.exe', ...over });
+  r.elements.set('bar', el('Address and search bar', 0, 'textbox')).set('search', bar);
+  let words = '';
+  r.onPerform(async (op) => {
+    if (op.kind === 'click') r.focus({ ...bar, focused: true, value: words });
+    if (op.kind === 'type') r.focus({ ...bar, focused: true, value: words = op.text });
+    if (op.kind === 'keys' && op.combos[0]!.key === 'enter' && after) r.title(after);
+    return { ok: true };
+  });
+  return r;
+}
+const did = (ops: DesktopOp[]): string[] => ops.map((o) => (o.kind === 'type' ? o.text : o.kind === 'keys' ? o.combos.map((c) => [...c.modifiers, c.key].join('+')).join(' ') : `${o.kind} ${o.kind === 'click' ? o.at.x : ''}`));
+
+test('a website is searched with its own search bar, without Claude', async () => {
+  const r = website({ title: 'YouTube - Google Chrome', plan: { names: ['YouTube'], seek: { what: 'funny cats', site: 'YouTube', anew: true } } }, 'funny cats - YouTube - Google Chrome');
+  r.engine.send('search for funny cats on youtube in chrome');
+  await r.idle();
+  assert.deepEqual([r.opened, did(r.ops), r.requests.length], [['YouTube'], ['click 440', 'funny cats', 'enter'], 0]);
+  assert.equal(r.texts().at(-1), 'Looked up “funny cats” on YouTube.');
+  assert.equal(r.armed, false);
+});
+
+test('a page that is in front already is not opened again, and old words are replaced', async () => {
+  const r = website({ title: 'YouTube - Google Chrome', plan: { names: ['YouTube'], seek: { what: 'dogs', site: 'YouTube', anew: false }, rest: 'play the first one' } }, 'dogs - YouTube - Google Chrome', [{ text: 'It plays.' }]);
+  const { onPerform } = r;
+  assert.ok(onPerform);
+  r.elements.set('search', el('Search', 400, 'combobox', { value: 'cats' }));
+  r.onPerform(async (op) => {
+    if (op.kind === 'click') r.focus(el('Search', 400, 'combobox', { value: 'cats' }));
+    if (op.kind === 'type') r.focus(el('Search', 400, 'combobox', { value: op.text }));
+    if (op.kind === 'keys' && op.combos[0]!.key === 'enter') r.title('dogs - YouTube - Google Chrome');
+    return { ok: true };
+  });
+  r.engine.send('search for dogs and play the first one');
+  await r.idle();
+  assert.deepEqual([r.opened, did(r.ops)], [[], ['click 440', 'ctrl+a', 'dogs', 'enter']]);
+  assert.match(r.told(), /play the first one/);
+  assert.match(r.told(), /The results for “dogs” on YouTube are on the screen/);
+});
+
+test('when the search bar does nothing or is not there, Claude goes on, and is told to use the one of the site', async () => {
+  const still = website({ title: 'YouTube - Google Chrome', plan: { names: ['YouTube'], seek: { what: 'dogs', site: 'YouTube', anew: false } } }, null, [{ text: 'Here they are.' }]);
+  still.engine.send('search for dogs');
+  await still.idle();
+  assert.match(still.told(), /look for “dogs” on YouTube with the search bar of the site itself/);
+  assert.equal(still.texts().at(-1), 'Here they are.');
+  const off = website({ title: 'YouTube - Google Chrome', settings: { capture: { readControls: false } }, plan: { names: ['YouTube'], seek: { what: 'dogs', site: 'YouTube', anew: false } } }, null, [{ text: 'Here they are.' }]);
+  off.engine.send('search for dogs');
+  await off.idle();
+  assert.deepEqual([off.ops.length, off.requests.length], [0, 1]);
+});
+
+test('looking something up on a site where people also write asks nothing', async () => {
+  const r = website({ title: 'Reddit - The heart of the internet - Google Chrome', plan: { names: ['Reddit'], seek: { what: 'cats', site: 'Reddit', anew: false } } }, 'cats - Reddit Search! - Google Chrome');
+  r.engine.send('search for cats');
+  await r.idle();
+  assert.deepEqual([did(r.ops).at(-1), r.state.approval, r.requests.length], ['enter', null, 0]);
 });

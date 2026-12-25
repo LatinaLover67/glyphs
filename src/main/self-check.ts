@@ -1,6 +1,4 @@
-import { mkdtempSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { app } from 'electron';
 import type { CaptureCalls } from '../services/capture/protocol.ts';
 import { FRAME } from '../services/claude/talk.ts';
 import { startApp } from './app.ts';
@@ -22,7 +20,7 @@ export async function selfCheck(dist: string): Promise<boolean> {
     }
   };
 
-  const f = await startApp({ dist, dataDir: mkdtempSync(join(tmpdir(), 'glyphs-check-')), registerShortcut: false });
+  const f = await startApp({ dist, dataDir: app.getPath('userData'), registerShortcut: false, hidden: true });
   await step('interface', async () => {
     for (let i = 0; i < 100; i++) {
       if (await f.panel.win.webContents.executeJavaScript(`!!document.querySelector('textarea')`).catch(() => false)) return 'ready';

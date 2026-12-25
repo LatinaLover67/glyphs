@@ -32,7 +32,10 @@ export interface VoiceCalls {
   ignore(): Promise<void>;
   /** Whether it says how loud it is while it waits. */
   meter(o: { on: boolean }): Promise<void>;
-  speak(o: { text: string; rate: number }): Promise<void>;
+  /** Rings first when it should, and may have nothing to say. */
+  speak(o: { text: string; rate: number; rings?: number }): Promise<void>;
+  /** Sound of the natural voice, one part after the other. All parts of a text have the same `id`, and a higher one than the text before. */
+  play(o: { id: number; pcm?: Uint8Array; last?: boolean; rings?: number }): Promise<void>;
   hush(): Promise<void>;
 }
 
@@ -57,6 +60,8 @@ export interface VoiceDeps {
   update: (patch: Partial<AppState>) => void;
   /** `load` gets what writes down speech, `wake` Claude as well. */
   model: Pick<LocalModel, 'transcribe'> & { load: () => void; wake: () => void };
+  /** The natural voice. `fits` when it is here, chosen, and can speak this. */
+  natural?: { fits: (text: string) => boolean; say: (text: string, signal: AbortSignal) => AsyncIterable<Uint8Array> };
   worker: () => Promise<VoiceCalls>;
   ensureMicrophone: () => Promise<boolean>;
   hold: (on: boolean) => void;
@@ -100,8 +105,8 @@ interface Turn {
  * recorded, with nothing in between that decides what counts as speech; when it
  * is let go, a small model on this computer turns all of it into words. While
  * Glyphs is only in the tray it waits for "Hey Glyphs", and forgets all else it
- * hears. The microphone is closed the rest of the time. The system's voice reads
- * the answers.
+ * hears. The microphone is closed the rest of the time. The answers are
+ * read by a natural voice made on this computer, or by the one of the system.
  */
 export class VoiceService implements SpeechPort {
   private readonly d: VoiceDeps;
@@ -133,6 +138,9 @@ export class VoiceService implements SpeechPort {
   private patience: NodeJS.Timeout | undefined;
   /** The last request was spoken, so the answer may be, too. */
   private talked = false;
+  /** What is being read out by the natural voice. */
+  private reading: AbortController | null = null;
+  private readings = 0;
 
   private readonly followMs: number;
 
@@ -513,17 +521,59 @@ export class VoiceService implements SpeechPort {
   // ---- Speaking ------------------------------------------------------------------
 
   say(text: string, kind: 'answer' | 'narration' | 'prompt'): void {
-    const { speak, rate } = this.d.settings().voice;
+    const { speak } = this.d.settings().voice;
     // Typing users did not ask to be talked at, and nobody wants to be talked over.
     if (!this.talked || this.turn || speak === 'off' || (kind === 'narration' && speak !== 'everything')) return;
     const clean = text.replace(/[*_`#>]+/g, '').replace(/\[([^\]]+)\]\([^)]+\)/g, '$1').trim();
     if (!clean) return;
     this.hush();
-    void this.d.worker().then((w) => w.speak({ text: clean, rate })).catch(() => {});
+    void this.read(clean);
+  }
+
+  /** Its time has come. It rings also when answers are not spoken, but never into what the user is saying. */
+  announce(text: string, rings: number): void {
+    if (!this.turn) void this.read(this.d.settings().voice.speak === 'off' ? '' : text, rings);
+  }
+
+  /** A few words of the chosen voice, so that the user can pick one. */
+  sample(): void {
+    if (this.turn) return;
+    this.hush();
+    void this.read('Hi, I am Glyphs. This is how I sound.');
+  }
+
+  private async read(text: string, rings = 0): Promise<void> {
+    this.reading?.abort();
+    const job = (this.reading = new AbortController()), { signal } = job, { rate } = this.d.settings().voice, { natural } = this.d;
+    try {
+      const w = await this.d.worker();
+      if (signal.aborted) return;
+      if (!text || !natural?.fits(text)) return await w.speak({ text, rate, rings });
+      const id = ++this.readings;
+      if (rings) void w.play({ id, rings }).catch(() => {});
+      let begun = false;
+      try {
+        for await (const pcm of natural.say(text, signal)) {
+          if (signal.aborted) return;
+          begun = true;
+          await w.play({ id, pcm });
+        }
+        if (!signal.aborted) await w.play({ id, last: true });
+      } catch {
+        if (signal.aborted) return;
+        // Nobody should be left without an answer because of the voice.
+        await (begun ? w.play({ id, last: true }) : w.speak({ text, rate, rings }));
+      }
+    } catch { /* The answer is on the screen as well. */ } finally {
+      if (this.reading === job) this.reading = null;
+    }
   }
 
   hush(): void {
-    if (!this.d.state().voice.speaking) return;
+    const busy = this.reading !== null;
+    this.reading?.abort();
+    this.reading = null;
+    if (!busy && !this.d.state().voice.speaking) return;
     void this.d.worker().then((w) => w.hush()).catch(() => {});
   }
 }

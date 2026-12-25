@@ -37,4 +37,21 @@ export class ModelClient {
       throw err instanceof ModelError ? err : new ModelError('stopped', (err as Error).message);
     }
   }
+
+  /** Speaks a text. The answer is 16-bit sound at 24 kHz. */
+  async speak(text: string, o: { voice: string; speed: number }, signal?: AbortSignal): Promise<Uint8Array> {
+    const late = AbortSignal.timeout(this.o.timeoutMs);
+    try {
+      const res = await this.o.fetch(this.o.baseUrl.replace(/\/v1$/, '/tts'), {
+        method: 'POST', headers: { Authorization: `Bearer ${this.o.key}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ input: text, voice: o.voice, speed: o.speed, response_format: 'pcm16' }), signal: signal ? AbortSignal.any([signal, late]) : late,
+      });
+      if (!res.ok) throw new ModelError(res.status >= 500 ? 'stopped' : 'rejected', `HTTP ${res.status}`);
+      return new Uint8Array(await res.arrayBuffer());
+    } catch (err) {
+      if (signal?.aborted) throw new ModelError('aborted');
+      if (late.aborted) throw new ModelError('timeout');
+      throw err instanceof ModelError ? err : new ModelError('stopped', (err as Error).message);
+    }
+  }
 }

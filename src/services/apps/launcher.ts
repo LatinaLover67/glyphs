@@ -2,7 +2,7 @@ import { execFile, spawn } from 'node:child_process';
 import { join } from 'node:path';
 import type { AppsPort, Opened, Opening } from '../agent/ports.ts';
 import type { WindowInfo } from '../input/driver.ts';
-import { bareName, findPlace, isHarmless, plain, readAddress, searchFor, type Browser, type Place } from './places.ts';
+import { bareName, findPlace, isBrowser, isHarmless, plain, readAddress, searchFor, type Browser, type Place } from './places.ts';
 import { browserNamed, nameOf, readRequest, type Target } from './request.ts';
 
 interface InstalledApp {
@@ -67,7 +67,6 @@ const BROWSER_APPS: Record<Exclude<Browser, 'default'>, { exe: string; mac: stri
   brave: { exe: 'brave.exe', mac: 'Brave Browser' }, opera: { exe: 'opera.exe', mac: 'Opera' }, vivaldi: { exe: 'vivaldi.exe', mac: 'Vivaldi' }, safari: { exe: '', mac: 'Safari' },
 };
 
-const BROWSER = /^(chrome|google chrome|chromium|msedge|microsoft edge|firefox|brave|opera|vivaldi|arc|safari|zen|librewolf|waterfox)/i;
 const STEP_MS = 100;
 const PATIENCE_MS = 5000;
 
@@ -140,12 +139,15 @@ export class AppLauncher implements AppsPort {
 
   // ---- Opening it ---------------------------------------------------------------------
 
-  async plan(request: string): Promise<{ things: Opening[]; rest: string } | null> {
+  async plan(request: string, here: string | null = null): Promise<{ things: Opening[]; rest: string } | null> {
     const site = (t: Thing): string | null => (t.kind === 'web' ? t.name === 'your browser' ? 'google' : t.name : t.kind === 'app' && browserNamed(t.name) ? 'google' : null);
-    const plan = await readRequest<Thing>(request, (t) => this.certain(t), (t) => this.guess(t), site);
+    const plan = await readRequest<Thing>(request, (t) => this.certain(t), (t) => this.guess(t), site, here);
     return plan && {
       rest: plan.rest,
-      things: plan.steps.map(({ thing, target }) => ({ name: thing.name, open: () => this.start(thing, target.browser) })),
+      things: plan.steps.map(({ thing, target }) => ({
+        name: thing.name, open: () => this.start(thing, target.browser),
+        ...(thing.kind === 'web' && thing.seek && { seek: { what: thing.seek, site: thing.name, anew: target.browser !== null && target.browser !== 'default' } }),
+      })),
     };
   }
 
@@ -183,7 +185,7 @@ export class AppLauncher implements AppsPort {
         fits = (w) => matchApp(thing.name, [w]) !== null;
       } else if (thing.kind === 'web') {
         if (!browser || browser === 'default' || !(await this.startBrowser(browser, thing.url))) await this.d.openUrl(thing.url);
-        fits = (w) => BROWSER.test(w.app);
+        fits = (w) => isBrowser(w.app);
       } else if (thing.kind === 'settings') {
         await this.d.openUrl(thing.url);
         fits = (w) => /^(ApplicationFrameHost|SystemSettings)/i.test(w.app);

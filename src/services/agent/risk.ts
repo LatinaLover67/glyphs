@@ -1,4 +1,5 @@
 import { CATEGORIES, type Category } from '../../shared/settings.ts';
+import { isSearchBar } from '../apps/searchbar.ts';
 import type { KeyCombo } from '../input/keys.ts';
 
 /**
@@ -154,7 +155,8 @@ function observed(input: RiskInput): Verdict {
           if (/^run$/i.test(input.title)) return ask('system', 'This runs a program from the Run box.');
           const c = labelRisk(input.focused);
           if (c) return ask(c);
-          if (isMessaging(input.app, input.title) && !mods.has('shift')) return ask('send', 'Enter here can send the message.');
+          // Looking something up on Reddit or in Gmail sends nothing.
+          if (isMessaging(input.app, input.title) && !mods.has('shift') && !isSearchBar(input.focused)) return ask('send', 'Enter here can send the message.');
         }
         if (key === 'space') {
           const c = input.focused?.role === 'textbox' ? null : labelRisk(input.focused);

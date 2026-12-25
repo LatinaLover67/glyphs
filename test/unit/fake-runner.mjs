@@ -10,6 +10,16 @@ const readyAt = Date.now() + 250;
 createServer((req, res) => {
   if (req.url === '/health') return res.writeHead(Date.now() > readyAt ? 200 : 503).end('{}');
   if (req.headers.authorization !== `Bearer ${process.env.LLAMA_API_KEY}` || !process.env.LLAMA_API_KEY) return res.writeHead(401).end('{}');
+  if (req.url === '/tts') {
+    let asked = '';
+    req.on('data', (d) => { asked += d; });
+    // One sample for every letter, loud enough to be kept.
+    return req.on('end', () => {
+      const { input, response_format: format } = JSON.parse(asked);
+      if (format !== 'pcm16') return res.writeHead(400).end('{}');
+      res.writeHead(200).end(Buffer.from(new Int16Array(input.length * 100).fill(8000).buffer));
+    });
+  }
   if (req.url !== '/v1/audio/transcriptions') return res.writeHead(404).end('{}');
   const chunks = [];
   req.on('data', (d) => chunks.push(d));
