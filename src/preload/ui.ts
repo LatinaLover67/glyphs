@@ -10,4 +10,5 @@ contextBridge.exposeInMainWorld('bridge', {
     return () => ipcRenderer.off(channel, handler);
   },
   platform: process.platform,
+  wayland: process.platform === 'linux' && (process.env.XDG_SESSION_TYPE === 'wayland' || (process.env.XDG_SESSION_TYPE !== 'x11' && Boolean(process.env.WAYLAND_DISPLAY))),
 });

@@ -2,9 +2,12 @@ import koffi from 'koffi';
 import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { ALLOW, waylandPerson } from '../ci/person.ts';
 
 /** What differs between the three systems: the window to operate, and the hands of the person at the desk. */
 export const mac = process.platform === 'darwin', linux = process.platform === 'linux';
+/** Set by test/ci/wayland.sh. */
+export const wayland = linux && Boolean(process.env.DESK);
 
 export function openTarget(root: string): ChildProcess {
   const file = (name: string): string => join(root, 'test', 'e2e', name);
@@ -14,10 +17,19 @@ export function openTarget(root: string): ChildProcess {
   return spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-STA', '-Command', readFileSync(file('target.ps1'), 'utf8')], { windowsHide: true });
 }
 
-export interface Person { nudge(): void; harmlessKey(): void; escape(): void }
+export interface Person { nudge(): void; harmlessKey(): void; escape(): void; /** Says yes to the question of the desktop. */ allow?(): void }
 
 /** Input that does not carry the agent's marker. */
 export function person(): Person {
+  if (wayland) {
+    const user = waylandPerson();
+    return {
+      nudge: () => { for (let i = 0; i < 4; i++) user.move(14, 6); },
+      harmlessKey: () => user.tap('shift'),
+      escape: () => user.tap('escape'),
+      allow: () => { for (const k of ALLOW[process.env.DESK!] ?? []) user.tap(k); },
+    };
+  }
   if (linux) {
     const xdotool = (...args: string[]): void => { execFileSync('xdotool', args); };
     return {
@@ -52,6 +64,7 @@ export function person(): Person {
 
 /** The whole screen as it is, taken by the system and not by the app. */
 export function photograph(to: string): boolean {
+  if (wayland) return false;
   if (linux) execFileSync('import', ['-window', 'root', '-quality', '88', to]);
   else if (mac) execFileSync('screencapture', ['-x', '-t', 'jpg', to]);
   else return false;

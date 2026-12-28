@@ -114,4 +114,6 @@ export type Bridge = {
   call<K extends keyof Api>(channel: K, ...args: Parameters<Api[K]>): Promise<ReturnType<Api[K]>>;
   on<K extends keyof Pushes>(channel: K, listener: (value: Pushes[K]) => void): () => void;
   platform: string;
+  /** A Linux desktop that tells nobody which key was pressed. */
+  wayland: boolean;
 };

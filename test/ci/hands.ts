@@ -1,12 +1,12 @@
 /** Uses a Wayland desktop without the app around it: permission, picture, mouse, keyboard, windows, controls, and noticing the user. */
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { createWaylandDriver } from '../../src/services/input/drivers/wayland.ts';
 import type { UserEvent } from '../../src/services/input/driver.ts';
 import { createWaylandEyes } from '../../src/services/capture/eyes-wayland.ts';
 import { openX11 } from '../../src/services/native/x11.ts';
 import { createAtspiReader } from '../../src/services/ui-tree/linux-atspi.ts';
-import { waylandPerson } from './person.ts';
+import { ALLOW, waylandPerson } from './person.ts';
 
 const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 const said: { event: string; data: any }[] = [];
@@ -42,18 +42,20 @@ const dot = (p: NonNullable<typeof picture>): { x: number; y: number; n: number 
   return { x: sx / n, y: sy / n, n };
 };
 
+/** What the desktop shows, for when the question looks different than expected. */
+const shoot = (name: string): void => { spawnSync('bash', ['test/ci/shoot.sh', `/tmp/${name}.png`], { timeout: 8000 }); };
+
 let token = '';
 await step('permission', async () => {
   const asked = driver.connect!('', true);
   let done = false;
   void asked.finally(() => { done = true; });
   // The question of the system is answered with the keyboard, as somebody without a mouse would.
-  const ways: Record<string, string[][]> = { gnome: [['tab'], ['space'], ['tab'], ['space'], ['tab'], ['tab'], ['enter']], kde: [['enter']] };
   for (let i = 0; i < 12 && !done; i++) {
     await sleep(1500);
     if (done) break;
-    const way = ways[process.env.DESK!];
-    if (way) for (const k of way) { user.tap(...k); await sleep(250); }
+    for (const k of ALLOW[process.env.DESK!] ?? []) { user.tap(k); await sleep(250); }
+    if (i === 0) shoot('asked');
   }
   const got = await Promise.race([asked, sleep(5000).then(() => ({ ok: false, why: 'nobody answered' }))]);
   token = (got as { token?: string }).token ?? '';

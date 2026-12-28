@@ -29,13 +29,18 @@ export async function selfCheck(dist: string): Promise<boolean> {
     throw new Error('the panel did not appear');
   });
   await step('glass', async () => (f.store.get().glass ? 'real blur behind the panel' : 'not available on this system, the panel is solid instead'));
+  // A desktop that asks first is not asked here, because there may be nobody who could answer.
+  const waits = f.wayland ? (await f.wayland.list()).find((p) => p.id === 'control') : undefined;
   await step('input control', async () => {
+    if (waits?.status === 'denied') throw new Error(waits.why);
+    if (waits?.ask) return 'waits until you allow it';
     const windows = await f.input.windows();
     // A Mac or a Linux desktop may really have none open.
     if (!windows.length && process.platform === 'win32') throw new Error('no windows were listed');
     return `ready, ${windows.length} windows`;
   });
   await step('screen capture', async () => {
+    if (waits?.ask) return 'waits until you allow it';
     const signal = new AbortController().signal;
     const o = await f.perception.observe({ frame: FRAME }, signal);
     if (process.platform !== 'linux') await (await f.worker<CaptureCalls>('capture')).stop();

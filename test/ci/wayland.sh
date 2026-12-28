@@ -18,7 +18,7 @@ exec dbus-run-session -- bash -c '
   export WLR_BACKENDS=headless WLR_LIBINPUT_NO_DEVICES=1 WLR_RENDERER=pixman WLR_RENDERER_ALLOW_SOFTWARE=1
   case $DESK in
     gnome) if gnome-shell --help 2>&1 | grep -q -- --wayland; then w=--wayland; else w=; fi
-      gnome-shell --headless $w --virtual-monitor 1920x1080 > $log 2>&1 & ;;
+      gnome-shell --headless --unsafe-mode $w --virtual-monitor 1920x1080 > $log 2>&1 & ;;
     kde) kwin_wayland --virtual --width 1920 --height 1080 --xwayland --socket wayland-0 > $log 2>&1 & ;;
     sway) printf "output HEADLESS-1 resolution 1920x1080\nxwayland force\ndefault_border none\n" > /tmp/sway.conf; sway -c /tmp/sway.conf > $log 2>&1 & ;;
     hyprland) printf "monitor=,1920x1080@60,0x0,1\nanimations {\n enabled=false\n}\n" > /tmp/hypr.conf; HYPRLAND_HEADLESS_ONLY=1 AQ_BACKENDS=headless Hyprland -c /tmp/hypr.conf > $log 2>&1 & ;;
@@ -29,7 +29,7 @@ exec dbus-run-session -- bash -c '
     s=$(ls "$XDG_RUNTIME_DIR" | grep -E "^wayland-[0-9]+$" | head -1); [ -n "$s" ] && break
     kill -0 $desktop 2> /dev/null || break; sleep 0.1
   done
-  [ -n "${s:-}" ] || { echo "The desktop did not start:"; tail -30 $log; exit 1; }
+  [ -n "${s:-}" ] || { echo "The desktop did not start:"; tail -12 $log; tail -n 25 "$XDG_RUNTIME_DIR"/hypr/*/hyprland.log 2> /dev/null; ls /dev/dri 2>&1; exit 1; }
   export WAYLAND_DISPLAY=$s
   for _ in $(seq 60); do
     x=$(ls /tmp/.X11-unix 2> /dev/null | sed s/^X// | sort -n | tail -1); [ -n "$x" ] && break; sleep 0.1

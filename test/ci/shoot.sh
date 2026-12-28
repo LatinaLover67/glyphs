@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+# A picture of the whole screen, taken by the desktop itself and not by Glyphs. Usage: test/ci/shoot.sh <file.png>
+case ${DESK:-} in
+  gnome) gdbus call --session --dest org.gnome.Shell --object-path /org/gnome/Shell --method org.gnome.Shell.Eval "const {Shell, Gio} = imports.gi; const f = Gio.File.new_for_path('$1').replace(null, false, 0, null); new Shell.Screenshot().screenshot(true, f, (o, r) => { o.screenshot_finish(r); f.close(null); });" ;;
+  kde) spectacle -b -n -f -o "$1" ;;
+  *) grim "$1" ;;
+esac > /tmp/shoot.txt 2>&1

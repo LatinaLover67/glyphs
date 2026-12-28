@@ -119,7 +119,8 @@ export class Wayland {
     try {
       const line = Line.to(name.startsWith('/') ? name : join(env.XDG_RUNTIME_DIR!, name));
       return line && new Wayland(line);
-    } catch {
+    } catch (err) {
+      if (env.GLYPHS_TRACE) console.log('wayland', (err as Error).message);
       return null;
     }
   }

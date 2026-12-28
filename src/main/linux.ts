@@ -1,9 +1,10 @@
 import type { BrowserWindow } from 'electron';
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { APP_NAME } from '../shared/brand.ts';
 import { isWayland, openX11, type X11 } from '../services/native/x11.ts';
+import { homeOf } from '../services/update/unix.ts';
 import type { LoginItems } from './startup.ts';
 
 let opened: X11 | null | undefined;
@@ -24,16 +25,15 @@ export function letThrough(win: BrowserWindow, through: boolean): void {
 /** The same for its frame alone, which on Linux belongs to the window manager. */
 export const frameToo = (win: BrowserWindow, through: boolean): void => xserver()?.frameThrough(xid(win), through);
 
-/** What the system starts this app with. An AppImage is a file that unpacks itself somewhere else each time. */
-export const ownProgram = (env: NodeJS.ProcessEnv = process.env): string => env.APPIMAGE || process.execPath;
+/** What the system starts this app with: the command that came with it, or an AppImage, which unpacks itself somewhere else each time. */
+export const ownProgram = (env: NodeJS.ProcessEnv = process.env): string => homeOf('linux', process.execPath, env)?.path ?? process.execPath;
 /** The line that starts this app, for the settings of a desktop. */
 export function ownCommand(arg: string, env: NodeJS.ProcessEnv = process.env): string {
   const program = ownProgram(env);
-  if (!env.APPIMAGE && /^\/(?:opt|usr)\//.test(program) && existsSync('/usr/bin/glyphs')) return `glyphs ${arg}`;
-  return `${/^[\w./+-]+$/.test(program) ? program : `"${program}"`} ${env.APPIMAGE ? '' : `${X11_ONLY} `}${arg}`;
+  if (program === '/usr/bin/glyphs') return `glyphs ${arg}`;
+  // Started by itself, it would open as a Wayland app where it may not even choose where its panel is.
+  return `${/^[\w./+-]+$/.test(program) ? program : `"${program}"`} ${program === process.execPath ? '--ozone-platform=x11 ' : ''}${arg}`;
 }
-/** Without it, Glyphs would open as a Wayland app where it may not even choose where its panel is. */
-export const X11_ONLY = '--ozone-platform=x11';
 
 const config = (): string => process.env.XDG_CONFIG_HOME || join(homedir(), '.config');
 const data = (): string => process.env.XDG_DATA_HOME || join(homedir(), '.local', 'share');

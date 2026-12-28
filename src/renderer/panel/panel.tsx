@@ -6,7 +6,7 @@ import { APP_NAME } from '../../shared/brand.ts';
 import { talkKey, talkKeyName } from '../../shared/talk.ts';
 import { Menu } from '../menu.tsx';
 import { Digits, Dissolve, Glow, Reveal, shake, Swap, Tick } from '../motion.tsx';
-import { bridge, Icon, mac, send, useAppState, useLatest, useSettings } from '../shared.tsx';
+import { bridge, Icon, mac, send, useAppState, useLatest, useSettings, wayland } from '../shared.tsx';
 import { readGiven } from './read.ts';
 import { useSurface } from './surface.ts';
 import { Wave } from './wave.tsx';
@@ -332,7 +332,7 @@ function Panel({ s, held, setModel }: { s: AppState; held: string; setModel: (mo
       {!waiting && s.phase !== 'approval' && s.phase !== 'question' && (
         <button className="icon" aria-label="Pause" title="Pause" onClick={() => send('agent:pause')}><Icon name="pause" /></button>
       )}
-      <button className="stop" title="Stop. Esc twice works anywhere" onClick={() => send('agent:stop')}><i aria-hidden="true" />Stop</button>
+      <button className="stop" title={wayland ? 'Stop. Any key takes control at once' : 'Stop. Esc twice works anywhere'} onClick={() => send('agent:stop')}><i aria-hidden="true" />Stop</button>
     </>
   ) : (
     <>
