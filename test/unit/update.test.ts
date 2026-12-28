@@ -226,3 +226,27 @@ test('without a place to look it does nothing at all', async () => {
   await u.install();
   assert.deepEqual([u.state.status, urls.length], ['off', 0]);
 });
+
+test('on a Mac or Linux it takes the file for that computer, and by hand where a password is needed', async () => {
+  const files = { 'mac-arm64': { name: 'Glyphs-mac-arm64.zip', size: setup.length, sha256 }, 'linux-x64-deb': { name: 'Glyphs-linux-x64.deb', size: setup.length, sha256 } };
+  const release = { version: '1.3.0', size: 9, sha256: 'f'.repeat(64), files };
+  const mac = make({ file: 'mac-arm64' }, release);
+  mac.u.start();
+  await mac.u.check();
+  assert.equal(mac.urls[1], 'https://github.com/someone/glyphs/releases/latest/download/Glyphs-mac-arm64.zip');
+  await until(() => mac.ran.length === 1);
+  const deb = make({ file: 'linux-x64-deb', byHand: true }, release);
+  deb.u.start();
+  await deb.u.check();
+  assert.deepEqual([deb.u.state.status, deb.u.state.byHand, deb.urls.length], ['found', true, 1]);
+  void deb.u.install();
+  await until(() => deb.ran.length === 1);
+  // It came out for the others only.
+  const none = make({ file: 'linux-x64-appimage' }, release);
+  await none.u.check();
+  assert.equal(none.u.state.status, 'idle');
+  // Nobody gets it to fetch something else.
+  const odd = make({ file: 'mac-arm64' }, { ...release, files: { 'mac-arm64': { ...files['mac-arm64'], name: '../../other/x.zip' } } });
+  await odd.u.check(true);
+  assert.match(odd.u.state.error, /not a version of Glyphs/);
+});

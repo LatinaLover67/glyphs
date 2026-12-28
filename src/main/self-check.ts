@@ -31,7 +31,8 @@ export async function selfCheck(dist: string): Promise<boolean> {
   await step('glass', async () => (f.store.get().glass ? 'real blur behind the panel' : 'not available on this system, the panel is solid instead'));
   await step('input control', async () => {
     const windows = await f.input.windows();
-    if (!windows.length) throw new Error('no windows were listed');
+    // A Mac or a Linux desktop may really have none open.
+    if (!windows.length && process.platform === 'win32') throw new Error('no windows were listed');
     return `ready, ${windows.length} windows`;
   });
   await step('screen capture', async () => {

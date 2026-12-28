@@ -48,8 +48,14 @@ jobs:
         run: |
           bash test/ci/linux.sh ${{ matrix.wm }} bash test/e2e/run.sh > e2e.txt 2>&1 || touch bad.txt
           node test/ci/report.mjs "E2E ${{ matrix.wm }}" e2e.txt
+      - name: Names of the controls
+        run: |
+          bash test/ci/linux.sh ${{ matrix.wm }} timeout 60 node test/ci/controls.ts > controls.txt 2>&1 || touch bad.txt
+          node test/ci/report.mjs "Controls ${{ matrix.wm }}" controls.txt
       - name: Picture of the screen
         run: node test/ci/report.mjs "Screen ${{ matrix.wm }}" test/e2e/output/desktop-teaching.jpg
+      - name: What Claude sees
+        run: node test/ci/report.mjs "Sees ${{ matrix.wm }}" test/e2e/output/what-the-model-sees.jpg
       - name: The packages
         run: |
           (node scripts/pack.mjs && bash test/ci/packages.sh ${{ matrix.wm }}) > pack.txt 2>&1 || touch bad.txt
@@ -80,12 +86,13 @@ jobs:
       - name: End to end
         run: |
           perl -e 'alarm 420; exec @ARGV' bash test/e2e/run.sh > e2e.txt 2>&1 || touch bad.txt
-          sudo sqlite3 "/Library/Application Support/com.apple.TCC/TCC.db" "select service, client, auth_value from access" >> e2e.txt 2>&1 || true
           node test/ci/report.mjs "E2E ${{ matrix.os }}" e2e.txt
       - name: Picture of the screen
         run: |
           test -e test/e2e/output/desktop-teaching.jpg || screencapture -x -t jpg test/e2e/output/desktop-teaching.jpg || true
           node test/ci/report.mjs "Screen ${{ matrix.os }}" test/e2e/output/desktop-teaching.jpg
+      - name: What Claude sees
+        run: node test/ci/report.mjs "Sees ${{ matrix.os }}" test/e2e/output/what-the-model-sees.jpg
       - name: The packages
         run: |
           (node scripts/pack.mjs && bash test/ci/packages.sh) > pack.txt 2>&1 || touch bad.txt

@@ -8,7 +8,7 @@ import { existsSync, mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-const [title, file] = process.argv.slice(2), ROOM = 20;
+const [title, file] = process.argv.slice(2), ROOM = 16;
 let said = 0;
 const say = (name, text) => console.log(`::${said++ < 10 ? 'notice' : 'warning'} title=${name}::${text.replace(/%/g, '%25').replace(/\r/g, '').replace(/\n/g, '%0A')}`);
 if (!file || !existsSync(file)) say(title, `(there is no ${file})`);

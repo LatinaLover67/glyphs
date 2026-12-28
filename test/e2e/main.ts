@@ -28,6 +28,8 @@ app.setPath('userData', mkdtempSync(join(tmpdir(), 'glyphs-e2e-')));
 if (wav) {
   app.commandLine.appendSwitch('use-fake-device-for-media-stream');
   app.commandLine.appendSwitch('use-file-for-fake-audio-capture', `${wav}%noloop`);
+  // It may not read files there otherwise.
+  if (mac) app.commandLine.appendSwitch('disable-features', 'AudioServiceSandbox');
 }
 registerScheme();
 
@@ -159,7 +161,7 @@ async function main(): Promise<void> {
     assert.match(hint, /Connect Claude to start/);
     assert.equal(f.store.get().claude.status, 'absent');
     assert.equal(f.store.get().local.status, 'absent');
-    if (!mac && !linux) assert.ok(f.store.get().glass, 'the system blur behind the panel did not start');
+    if (!linux) assert.ok(f.store.get().glass, 'the system blur behind the panel did not start');
     await save(f.panel.win, 'panel-first-run');
     f.engine.send('open google docs in my browser');
     await idle();

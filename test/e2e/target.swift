@@ -13,12 +13,12 @@ final class Window: NSWindow {
 final class Flipped: NSView {
   var fill = NSColor.white
   override var isFlipped: Bool { true }
-  override func draw(_ r: NSRect) { fill.setFill(); r.fill() }
+  override func draw(_ r: NSRect) { fill.setFill(); bounds.fill() }
 }
 final class Dot: NSView {
   override var isFlipped: Bool { true }
   override func acceptsFirstMouse(for e: NSEvent?) -> Bool { true }
-  override func draw(_ r: NSRect) { NSColor(srgbRed: 214 / 255, green: 0, blue: 147 / 255, alpha: 1).setFill(); r.fill() }
+  override func draw(_ r: NSRect) { NSColor(srgbRed: 214 / 255, green: 0, blue: 147 / 255, alpha: 1).setFill(); bounds.fill() }
   override func mouseDown(with e: NSEvent) { let p = convert(e.locationInWindow, from: nil); say("dot", ["x": p.x, "y": p.y, "button": "Left"]) }
 }
 

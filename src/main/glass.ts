@@ -1,6 +1,7 @@
 import { screen, type BrowserWindow } from 'electron';
 import koffi from 'koffi';
 import type { Rect } from '../services/input/protocol.ts';
+import { macGlass } from './glass-mac.ts';
 
 /**
  * Real glass behind the panel: Windows blurs whatever is behind the window and
@@ -137,9 +138,9 @@ function windowsGlass(win: BrowserWindow): Glass {
 
 /** Null where the system cannot do it; the panel is then drawn solid. */
 export function createGlass(win: BrowserWindow): Glass | null {
-  if (process.platform !== 'win32') return null;
+  if (process.platform === 'linux') return null;
   try {
-    return windowsGlass(win);
+    return process.platform === 'darwin' ? macGlass(win) : windowsGlass(win);
   } catch (err) {
     console.error('glass:', (err as Error).message);
     return null;

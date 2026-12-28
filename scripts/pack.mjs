@@ -66,6 +66,8 @@ if (platform === 'darwin') {
   };
   mkdirSync(join(deb, 'opt'), { recursive: true });
   cpSync(app, join(deb, 'opt', name), { recursive: true, verbatimSymlinks: true });
+  // Everybody on the computer may start it, and nobody but the system may change it.
+  run('chmod', ['-R', 'u=rwX,go=rX', deb]);
   // The part that shuts web pages in needs this where the system does not let programs do it on their own.
   chmodSync(join(deb, 'opt', name, 'chrome-sandbox'), 0o4755);
   put('usr/bin/glyphs', `#!/bin/sh\n# Glyphs works with X11, also where the desktop would offer something else.\nexec /opt/${name}/${name} --ozone-platform=x11 "$@"\n`, 0o755);

@@ -154,9 +154,48 @@ jobs:
           compression-level: 0
           retention-days: 5
 
+  # The same version for macOS and Linux, each made on the system it is for.
+  others:
+    needs: build
+    if: needs.build.outputs.new == 'yes'
+    strategy:
+      matrix:
+        os: [macos-15, macos-15-intel, ubuntu-22.04]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: 26
+
+      - name: Check and build
+        run: |
+          npm ci --no-audit --no-fund
+          npm run check
+          npm test
+          node scripts/pack.mjs
+
+      - name: Pass it on
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-${{ matrix.os }}
+          path: release/publish
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 5
+
   # The only part that may write, and it runs nothing but GitHub's own tools.
   publish:
-    needs: build
+    needs: [build, others]
     if: needs.build.outputs.new == 'yes'
     runs-on: windows-latest
     timeout-minutes: 15
@@ -165,7 +204,8 @@ jobs:
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: release
+          pattern: release*
+          merge-multiple: true
           path: release
 
       - name: Publish
@@ -175,6 +215,17 @@ jobs:
           VERSION: ${{ needs.build.outputs.version }}
           SITE: https://getglyphs.vercel.app
         run: |
+          $latest = Get-Content release/latest.json -Raw | ConvertFrom-Json
+          $files = [ordered]@{}
+          foreach ($list in Get-ChildItem release/files-*.json | Sort-Object Name) {
+            foreach ($f in (Get-Content $list -Raw | ConvertFrom-Json).PSObject.Properties) {
+              if ((Get-FileHash "release/$($f.Value.name)").Hash.ToLower() -ne $f.Value.sha256) { throw "$($f.Value.name) does not fit its list." }
+              $files[$f.Name] = $f.Value
+            }
+          }
+          if ($files.Count -ne 4) { throw "There should be 4 files for macOS and Linux, not $($files.Count)." }
+          $latest | Add-Member files $files
+          $latest | ConvertTo-Json -Depth 5 | Set-Content release/latest.json
           $sum = (Get-FileHash release/Glyphs.exe).Hash.ToLower()
           if ($sum -ne (Get-Content release/latest.json -Raw | ConvertFrom-Json).sha256) { throw 'latest.json does not fit the installer.' }
           if ($sum -ne (Get-FileHash release/Glyphs-Setup.exe).Hash.ToLower()) { throw 'The two installers are not the same.' }
@@ -183,11 +234,14 @@ jobs:
           @"
           **[Download Glyphs.exe](https://github.com/$env:GH_REPO/releases/download/v$env:VERSION/Glyphs.exe)** for Windows 11. You need your own Claude plan.
 
+          - **Mac:** [with an Apple chip](https://github.com/$env:GH_REPO/releases/download/v$env:VERSION/Glyphs-mac-arm64.dmg), or [with an Intel chip](https://github.com/$env:GH_REPO/releases/download/v$env:VERSION/Glyphs-mac-x64.dmg), which has no voice. macOS 13 or newer. It is not signed with an Apple certificate, so macOS asks you to allow it under System Settings, Privacy & Security.
+          - **Linux with X11:** [Glyphs-linux-x64.deb](https://github.com/$env:GH_REPO/releases/download/v$env:VERSION/Glyphs-linux-x64.deb) for Ubuntu, Debian and Mint, or the [AppImage](https://github.com/$env:GH_REPO/releases/download/v$env:VERSION/Glyphs-linux-x64.AppImage). It cannot do tasks in a Wayland session.
+
           $trust It was built by GitHub from this code. Its SHA-256 is ``$sum``.
 
           If Glyphs is installed already, it updates by itself. ``latest.json`` is for that, and so is ``Glyphs-Setup.exe``, the same file under the name that older versions look for.
 
           [Code signing policy]($env:SITE/code-signing) (SignPath Foundation) · [Privacy policy]($env:SITE/privacy)
           "@ | Set-Content notes.md
-          gh release create "v$env:VERSION" release/Glyphs.exe release/Glyphs-Setup.exe release/latest.json --title "Glyphs $env:VERSION" --notes-file notes.md --target $env:GITHUB_SHA
+          gh release create "v$env:VERSION" release/Glyphs.exe release/Glyphs-Setup.exe (Get-ChildItem release/Glyphs-mac-*, release/Glyphs-linux-*).FullName release/latest.json --title "Glyphs $env:VERSION" --notes-file notes.md --target $env:GITHUB_SHA
           if ($LASTEXITCODE) { exit 1 }

@@ -31,6 +31,7 @@ export function openGlib() {
   const g_subscribe = gio.func('uint g_dbus_connection_signal_subscribe(void *c, const char *sender, const char *iface, const char *member, const char *path, const char *arg0, int flags, void *on, void *data, void *free)');
   const g_iterate = glib.func('int g_main_context_iteration(void *context, int block)');
   const g_timeout_add = glib.func('uint g_timeout_add(uint ms, void *on, void *data)');
+  const g_source_remove = glib.func('int g_source_remove(uint id)');
   const g_parse = glib.func('void *g_variant_parse(void *type, const char *text, void *limit, void *end, void **error)');
   const g_unref = glib.func('void g_variant_unref(void *v)');
   const g_classify = glib.func('int g_variant_classify(void *v)');
@@ -112,8 +113,10 @@ export function openGlib() {
         const left = until - Date.now();
         rung = left <= 0;
         // So that waiting for an answer ends in time even when none comes.
-        if (!rung) g_timeout_add(left, onTime, null);
+        const timer = rung ? 0 : (g_timeout_add(left, onTime, null) as number);
         while (waiting.size && !rung) g_iterate(null, 1);
+        // One that is left over would cut the next question short.
+        if (!rung) g_source_remove(timer);
         if (waiting.size) for (const id of [...waiting.keys()]) waiting.set(id, () => {});
       },
       hear(iface, member, on) {
