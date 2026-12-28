@@ -497,6 +497,14 @@ function AppSection({ s, save, update, installed }: Props & { update: UpdateStat
 
 // ---- First steps -------------------------------------------------------------------------------
 
+/** Its cursor, in the colour that is chosen. */
+const Pointer = (): ReactNode => (
+  <svg className="pointer" viewBox="0 0 512 512" aria-hidden="true">
+    <clipPath id="fold"><path d="M90.500 44.200L452.500 178.200A36 36 0 0 1 455.600 244.400L313 313L244.400 455.600A36 36 0 0 1 178.200 452.500L44.200 90.500A36 36 0 0 1 90.500 44.200Z" /></clipPath>
+    <g clipPath="url(#fold)"><path className="lit" d="M0 0L512 512H0Z" /><path className="dim" d="M0 0L512 512V0Z" /><path className="edge" d="M0 0L512 512" /></g>
+  </svg>
+);
+
 /** Where no installer asks for it: one thing at a time, and everything can wait. */
 function Welcome({ s, save, claude, local }: Props & { claude: ClaudeState; local: LocalState }) {
   const [list, setList] = usePermissions();
@@ -506,7 +514,7 @@ function Welcome({ s, save, claude, local }: Props & { claude: ClaudeState; loca
     { id: 'colour', title: 'Pick your colour', text: 'For the panel and the cursor. Both can be changed later.', done: true,
       body: <Colour open label="Accent colour" value={s.ink} set={(ink) => void save({ ink })} /> },
     { id: 'key', title: 'Hold a key to talk', text: 'While you hold it, Glyphs listens. Click the key to choose another one.', done: true,
-      body: <Row label="Key to talk">{(id) => <HeldKey id={id} value={s.voice.key} set={(key) => void save({ voice: { key } })} />}</Row> },
+      body: <HeldKey id="held" value={s.voice.key} set={(key) => void save({ voice: { key } })} /> },
     ...(mac || missing ? [{ id: 'allow', title: mac ? 'Let it see and click' : 'One thing about this session', text: mac ? 'macOS asks for each of these once. After screen recording it may want to open Glyphs again.' : '', done: !missing,
       body: <Allowed list={list} set={setList} /> }] : []),
     { id: 'claude', title: 'Connect Claude', text: 'Glyphs works with your own Claude plan.', done: claude.status === 'ready', body: <Model claude={claude} s={s} save={save} /> },
@@ -517,10 +525,13 @@ function Welcome({ s, save, claude, local }: Props & { claude: ClaudeState; loca
   return (
     <div className="welcome">
       <header />
-      <main key={step.id} data-step={step.id}>
-        <h1>{step.title}</h1>
-        {step.text && <p className="lead">{step.text}</p>}
-        {step.body}
+      <main>
+        <Pointer />
+        <div className="step" key={step.id} data-step={step.id}>
+          <h1>{step.title}</h1>
+          {step.text && <p className="lead">{step.text}</p>}
+          {step.body}
+        </div>
       </main>
       <footer>
         <ol aria-label={`Step ${n + 1} of ${steps.length}`}>{steps.map((x, i) => <li key={x.id} aria-current={i === n ? 'step' : undefined} />)}</ol>

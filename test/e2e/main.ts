@@ -510,7 +510,7 @@ async function main(): Promise<void> {
     await check('first steps', async () => {
       f.openSettings('welcome');
       const win = await until('settings', f.getSettingsWindow);
-      await until('the page', () => js<boolean>(win, `document.body.innerText.length > 80`).catch(() => false));
+      await until('the page', () => js<boolean>(win, `!!document.querySelector('.welcome footer button')`).catch(() => false));
       await sleep(1200);
       await photograph(join(shots, 'first-steps.jpg'));
       win.close();

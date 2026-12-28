@@ -417,7 +417,7 @@ export function createSettingsWindow(paths: WindowPaths, roles: Roles, glass: bo
   const dark = nativeTheme.shouldUseDarkColors;
   return create(paths, roles, 'settings', {
     title: `${APP_NAME} settings`,
-    width: 640, height: 740, minWidth: 480, minHeight: 480,
+    ...(section === 'welcome' ? { width: 620, height: 560 } : { width: 640, height: 740 }), minWidth: 480, minHeight: 480,
     ...(glass ? { ...(process.platform === 'darwin' ? { vibrancy: 'under-window' as const, visualEffectState: 'active' as const } : { backgroundMaterial: 'acrylic' as const }), backgroundColor: '#00000000' } : { backgroundColor: dark ? '#151a21' : '#f4f6f9' }),
     titleBarStyle: 'hidden',
     ...(process.platform !== 'darwin' ? { titleBarOverlay: titleBar(dark) } : {}),
