@@ -12,6 +12,21 @@ try {
   console.log('accessibility bus:', session?.ask('org.a11y.Bus', '/org/a11y/bus', 'org.a11y.Bus', 'GetAddress', '', 3000));
   const window = createLinuxDriver().windows().find((w) => w.title === 'Glyphs test bench')!;
   console.log('window:', window);
+  // Every step by itself, to see where it ends.
+  const A = 'org.a11y.atspi', address = (session!.ask('org.a11y.Bus', '/org/a11y/bus', 'org.a11y.Bus', 'GetAddress', '', 3000) as [string])[0];
+  const b = openGlib().at(address)!;
+  const apps = b.ask(`${A}.Registry`, '/org/a11y/atspi/accessible/root', `${A}.Accessible`, 'GetChildren', '', 3000);
+  console.log('apps:', JSON.stringify(apps));
+  for (const [to, path] of ((apps as [[string, string][]] | null)?.[0] ?? [])) {
+    console.log('  ', to, path, 'pid', JSON.stringify(b.ask('org.freedesktop.DBus', '/org/freedesktop/DBus', 'org.freedesktop.DBus', 'GetConnectionUnixProcessID', `('${to}',)`, 3000)));
+    const tops = b.ask(to, path, `${A}.Accessible`, 'GetChildren', '', 3000);
+    console.log('   children:', JSON.stringify(tops));
+    for (const [cto, cpath] of ((tops as [[string, string][]] | null)?.[0] ?? [])) {
+      for (const [iface, method, args] of [[`${A}.Accessible`, 'GetRole', ''], [`${A}.Accessible`, 'GetState', ''], ['org.freedesktop.DBus.Properties', 'Get', `('${A}.Accessible', 'Name')`], [`${A}.Component`, 'GetExtents', '(uint32 0,)'], [`${A}.Accessible`, 'GetChildren', '']] as const) {
+        console.log('     ', method, JSON.stringify(b.ask(cto, cpath, iface, method, args, 3000)));
+      }
+    }
+  }
   const reader = createAtspiReader(0);
   for (let i = 0; i < 3; i++) {
     const t = performance.now(), { elements, truncated } = reader.read(window, 300);

@@ -6,9 +6,17 @@ It thinks with Claude, through your own Claude plan: no key and no extra cost. Y
 
 ## Start
 
-**[Download Glyphs.exe](https://github.com/LatinaLover67/glyphs/releases/latest/download/Glyphs.exe)** for Windows 11, or see the [website](https://getglyphs.vercel.app). You need your own Claude plan. Windows may warn you when you open it, because the installer is not code-signed yet: see the [code signing policy](#code-signing-policy).
+| For | Download |
+|---|---|
+| Windows 11 | **[Glyphs.exe](https://github.com/LatinaLover67/glyphs/releases/latest/download/Glyphs.exe)** |
+| macOS 13 or newer, Apple chip | **[Glyphs-mac-arm64.dmg](https://github.com/LatinaLover67/glyphs/releases/latest/download/Glyphs-mac-arm64.dmg)** |
+| macOS 13 or newer, Intel chip, without voice | [Glyphs-mac-x64.dmg](https://github.com/LatinaLover67/glyphs/releases/latest/download/Glyphs-mac-x64.dmg) |
+| Ubuntu, Debian, Linux Mint, with [X11](#on-linux) | **[Glyphs-linux-x64.deb](https://github.com/LatinaLover67/glyphs/releases/latest/download/Glyphs-linux-x64.deb)** |
+| Other Linux with X11 | [Glyphs-linux-x64.AppImage](https://github.com/LatinaLover67/glyphs/releases/latest/download/Glyphs-linux-x64.AppImage) |
 
-Run it and press *Install*. Then it sets everything up with you:
+Or see the [website](https://getglyphs.vercel.app). You need your own Claude plan. Windows and macOS may warn you when you open it, because it is not code-signed yet: see the [code signing policy](#code-signing-policy).
+
+It sets everything up with you, on Windows in the installer, on [macOS](#on-a-mac) and [Linux](#on-linux) when you open it for the first time:
 
 1. **Your colour**, for the cursor and the light. Purple is chosen already.
 2. **The key you hold to talk.** Click one or press it. *Next* also downloads what writes down your words on this computer, 504 MB, once. A natural voice for the answers follows by itself, 270 MB. *Without voice* leaves both out.
@@ -16,12 +24,33 @@ Run it and press *Install*. Then it sets everything up with you:
 
 After that Glyphs is ready. What you skip can be done later in its settings.
 
-The installer needs no administrator rights, brings an older Glyphs up to date, and keeps your settings. If Claude is connected already, it asks nothing after an update; *Change setup* goes through the steps again. *Options* has the folder and a desktop shortcut.
+### On Windows
+
+Run `Glyphs.exe` and press *Install*. It needs no administrator rights, brings an older Glyphs up to date, and keeps your settings. If Claude is connected already, it asks nothing after an update; *Change setup* goes through the steps again. *Options* has the folder and a desktop shortcut.
 
 If Glyphs is installed already, `Glyphs.exe` offers two things:
 
 - **Repair** checks every file, replaces the broken ones and renews the shortcuts. Your settings stay.
 - **Uninstall** takes Glyphs off the computer. Your settings stay unless you switch on *Remove my settings, too*. *Uninstall* in Settings, App, and the list of installed apps in Windows do the same.
+
+### On a Mac
+
+1. Open the `.dmg` and drag Glyphs to *Applications*.
+2. Open it. macOS says that it cannot check it, because an Apple certificate costs money every year. Close that, go to System Settings, Privacy & Security, and press *Open Anyway* at the bottom. That is needed once for each version you download yourself.
+3. Glyphs asks for three permissions: Accessibility to click and type, Screen Recording to see, Input Monitoring to notice when you take over. macOS adds the microphone when you first talk. You switch them on in System Settings, and Glyphs has to be opened again after Screen Recording.
+
+**After each update macOS asks for these permissions again**, for the same reason. So on a Mac Glyphs does not update by itself: it shows the button, and you choose when.
+
+*Uninstall* is in Settings, App. It moves Glyphs to the bin and asks whether your settings go, too.
+
+### On Linux
+
+**Glyphs needs an X11 session.** Under Wayland no app may look at the screen or move the mouse of its own accord, and Glyphs does not work around that. It says so, and still opens websites and apps. Linux Mint, Xfce, MATE, Cinnamon and KDE Plasma can use X11; some offer it at the login screen, as "X11" or "on Xorg". The newest Ubuntu and Fedora with GNOME only have Wayland.
+
+- **Package:** open the `.deb`, or run `sudo apt install ./Glyphs-linux-x64.deb`. Updates come with the button beside the gear and ask for your password.
+- **AppImage:** allow it to run (`chmod +x`), then open it. It updates itself. Ubuntu 23.10 and newer do not let it protect itself the way it needs, so take the package there.
+
+The panel is solid instead of glass. *Uninstall* is in Settings, App.
 
 ## Updates
 
@@ -34,6 +63,8 @@ The installed Glyphs looks for a new version when it starts, every ten minutes, 
 
 Code pushed without a higher number updates nobody. In a copy of this repository, put its name into `package.json` first, as `"updates": "owner/repository"`: that is where the app looks.
 
+**macOS and Linux** are described [above](#on-a-mac). GitHub builds their files in the same step, each on the system it is for.
+
 **To build it yourself**, with [Node](https://nodejs.org) 24 or newer on Windows 11, these make `release\Glyphs.exe`:
 
 ```powershell
@@ -44,15 +75,15 @@ npm run installer
 
 `release\Glyphs-win32-x64\Glyphs.exe` runs as it is, too, without being installed. Then *Connect* is on the panel, and the voice under Settings, Voice.
 
-Windows may show a SmartScreen warning because neither is code-signed.
+Windows may show a SmartScreen warning because neither is code-signed. On a Mac or Linux it is `npm install` and `node scripts/pack.mjs`, which puts everything into `release/publish`.
 
 **Begin with something small.** For example, "Open Google Docs in my browser" or "Turn on dark mode in Settings".
 
-`Ctrl+Shift+Space` opens the panel. While a task runs, the same keys stop it.
+`Ctrl+Shift+Space`, on a Mac `Cmd+Shift+Space`, opens the panel. While a task runs, the same keys stop it.
 
 The cross on the panel puts Glyphs in the system tray. **Say "Hey Glyphs, wake up"** and it comes back, and so it does with Ctrl+Shift+Space or a click on the tray icon. You can go on in the same breath: "Hey Glyphs, wake up. Open YouTube." Or wait until it is there: it then listens for five more seconds, and the wave moves when it hears you. It listens for this only while it is in the tray, and Windows shows its microphone sign then. The switch is under Settings, Voice. *Quit* is in the tray menu and under Settings, App.
 
-**To talk, hold the key you chose**, in any app. Without a choice it is the right Ctrl key. Say what you want, and let go when you are done. Everything in between counts, pauses and quiet words included, and the panel shows what it understood. A short touch of the key does nothing, and neither do shortcuts such as Ctrl and C. The microphone button does the same with two presses: one to begin, one when you are done.
+**To talk, hold the key you chose**, in any app. Without a choice it is the right Ctrl key, on a Mac the right Option key. Say what you want, and let go when you are done. Everything in between counts, pauses and quiet words included, and the panel shows what it understood. A short touch of the key does nothing, and neither do shortcuts such as Ctrl and C. The microphone button does the same with two presses: one to begin, one when you are done.
 
 Another key can be chosen under Settings, Voice. If a game or another app uses right Ctrl, take one of the F keys. While the panel is on the screen, the microphone is closed whenever you are not talking.
 
@@ -60,7 +91,7 @@ Another key can be chosen under Settings, Voice. If a game or another app uses r
 
 Glyphs starts with Windows and waits in the system tray, so the phrase, the key to talk and the shortcut work right away. *Start with Windows* under Settings, App, turns that off.
 
-The accent colour, a colour for its cursor, light or dark, and animations are under Settings, App. Animations are on even if Windows' own *Animation effects* are off; choose *Match the system* to follow Windows. The glass needs Windows 11; without it the panel is solid.
+The accent colour, a colour for its cursor, light or dark, and animations are under Settings, App. Animations are on even if Windows' own *Animation effects* are off; choose *Match the system* to follow Windows. The glass needs Windows 11 or macOS; without it the panel is solid.
 
 ## What it runs on
 
@@ -157,7 +188,7 @@ More in [docs/SAFETY.md](docs/SAFETY.md).
 
 - **Real apps.** It was tried with fourteen small tasks in Calculator, File Explorer, Edge and Settings on one Windows 11 computer, and all of them came out right. Bigger tasks and other apps have had little testing.
 - **Sight.** The model gets still pictures, one after each step. OpenAI describes Skydive as watching a continuous live feed. This app does not do that. It will miss things that appear and vanish between pictures.
-- **macOS.** The macOS code is written and type-checked but has never been run. Treat it as a first draft.
+- **macOS and Linux are new.** There it was only tried by machines: on fresh macOS 15 and Ubuntu 22.04 and 24.04 computers at GitHub, where it clicks, types, scrolls, asks and stops in a test window. Nobody has used it on a Mac or a Linux computer of their own yet. If something is off, please [say so](https://github.com/LatinaLover67/glyphs/issues).
 - **Administrator windows.** Windows does not let normal apps control them. Glyphs says so and leaves them to you.
 
 Everything that was and was not verified is in [docs/PLAN.md](docs/PLAN.md).
@@ -178,6 +209,7 @@ $env:Path = "$PWD\.tools\node;$env:Path"
 | `npm test` | Unit tests, no screen needed |
 | `npm run test:e2e` | Drives a real window with the real mouse and keyboard. Covers the main screen for about a minute |
 | `npm run package` | Makes the standalone app in `release\` |
+| `node scripts/pack.mjs` | Makes the files to download, on macOS and Linux |
 | `npm run installer` | Makes `release\Glyphs.exe` out of the packaged app, on Windows |
 | `npm run release` | Makes the next version, ready to publish in `release\publish`. `npm run release -- 1.0.0` sets the number |
 | `Glyphs.exe --self-check` | Checks each part on this computer and quits |

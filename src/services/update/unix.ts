@@ -43,6 +43,12 @@ else [ -e "$old" ] || mv "$old.before" "$old"; echo "The new version could not b
 exec "$@"
 `;
 
+/**
+ * What macOS allowed was allowed to the old version. Without a certificate the new one is a stranger to it, and the
+ * switches would stay on in System Settings without doing anything. So Glyphs gives its own back, and macOS asks anew.
+ */
+const ASK_ANEW = `[ -e "$log" ] || for what in Accessibility ListenEvent PostEvent ScreenCapture Microphone; do /usr/bin/tccutil reset $what app.glyphs.desktop > /dev/null 2>&1; done`;
+
 export interface Quitter { quit(): void }
 const never = (): Promise<never> => new Promise((_, no) => setTimeout(() => no(new Error('Glyphs did not close.')), 40_000));
 
@@ -78,7 +84,7 @@ export function replacer(home: Home, app: Quitter, hidden: string, more: string[
       await run('/usr/bin/codesign', ['--verify', '--deep', '--strict', join(fresh, name)]);
       const id = await run('/usr/bin/plutil', ['-extract', 'CFBundleIdentifier', 'raw', '-o', '-', join(fresh, name, 'Contents', 'Info.plist')]);
       if (id.trim() !== 'app.glyphs.desktop') throw new Error('That is not Glyphs.');
-      after(SWAP.replace('exec "$@"', 'rm -rf "$(dirname "$new")"; exec "$@"'), [join(fresh, name), home.path, log, '/usr/bin/open', home.path, ...(how.length ? ['--args', ...how] : [])]);
+      after(SWAP.replace('exec "$@"', `rm -rf "$(dirname "$new")"\n${ASK_ANEW}\nexec "$@"`), [join(fresh, name), home.path, log, '/usr/bin/open', home.path, ...(how.length ? ['--args', ...how] : [])]);
     } catch (err) {
       rmSync(fresh, { recursive: true, force: true });
       throw err;

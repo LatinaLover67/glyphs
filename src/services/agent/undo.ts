@@ -78,7 +78,7 @@ export class Past {
 /** What Claude is asked to do about it. */
 export const askBack = ({ ask, deeds }: Done): string => `Undo what you did in the last task${ask ? ` ("${said(ask, 200)}")` : ''}. These were your steps, the newest last:
 ${deeds.map((d) => `- ${d.text}${d.gone ? ' [this cannot be taken back, so leave it]' : ''}`).join('\n')}
-Take them back, the newest first, until everything is the way it was before: with the undo of the app itself in the same window where that is certain to hit only your own steps, but never in File Explorer, because its undo also reaches what the user did in other folders. Otherwise by hand, such as switching something back, giving a file its old name, or closing what you opened. Undo nothing that is not in this list, and leave alone what the user has changed since. Say plainly what could not be taken back.`;
+Take them back, the newest first, until everything is the way it was before: with the undo of the app itself in the same window where that is certain to hit only your own steps, but never in a file manager such as File Explorer or Finder, because its undo also reaches what the user did in other folders. Otherwise by hand, such as switching something back, giving a file its old name, or closing what you opened. Undo nothing that is not in this list, and leave alone what the user has changed since. Say plainly what could not be taken back.`;
 
 /** Added to the answer by Glyphs itself, whatever Claude says. */
 export const stays = (deeds: Deed[]): string => {

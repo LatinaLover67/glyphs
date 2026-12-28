@@ -1,9 +1,9 @@
 <!--
-title: Glyphs: an AI assistant that uses your Windows PC with you
-description: Say or type what you want. Glyphs looks at your screen, moves its own cursor and does it while you watch. Free, open source, for Windows 11.
+title: Glyphs: an AI assistant that uses your {{computer}} with you
+description: Say or type what you want. Glyphs looks at your screen, moves its own cursor and does it while you watch. Free, open source, for {{systems}}.
 -->
 <script type="application/ld+json">
-{"@context":"https://schema.org","@type":"SoftwareApplication","name":"Glyphs","url":"{{origin}}/","image":"{{origin}}/assets/icon-512.png","description":"A desktop assistant that sees your screen and works alongside you with its own cursor.","applicationCategory":"UtilitiesApplication","operatingSystem":"Windows 11","softwareRequirements":"A Claude plan","downloadUrl":"{{download}}","license":"{{github}}/blob/main/LICENSE","isAccessibleForFree":true,"offers":{"@type":"Offer","price":"0","priceCurrency":"USD"}}
+{"@context":"https://schema.org","@type":"SoftwareApplication","name":"Glyphs","url":"{{origin}}/","image":"{{origin}}/assets/icon-512.png","description":"A desktop assistant that sees your screen and works alongside you with its own cursor.","applicationCategory":"UtilitiesApplication","operatingSystem":"{{os}}","softwareRequirements":"A Claude plan","downloadUrl":"{{download}}","license":"{{github}}/blob/main/LICENSE","isAccessibleForFree":true,"offers":{"@type":"Offer","price":"0","priceCurrency":"USD"}}
 </script>
 <canvas class="far" id="far" aria-hidden="true"></canvas>
 <canvas class="near" id="near" aria-hidden="true"></canvas>
@@ -15,10 +15,10 @@ description: Say or type what you want. Glyphs looks at your screen, moves its o
   <div class="under">
     <p>Say or type what you want. Glyphs looks at your screen, moves its own cursor and does it while you watch. Touch the mouse and it waits.</p>
     <div class="row">
-      <a class="primary" href="{{download}}">{{get}}</a>
+      <a class="primary" href="{{download}}" data-get>{{get}}</a>
       <a class="quiet" href="#demo">Watch it work</a>
     </div>
-    <p class="small">Free and open source. Needs Windows 11 and your own Claude plan.</p>
+    <p class="small">Free and open source. {{needs}}</p>
   </div>
 </section>
 
@@ -151,8 +151,9 @@ description: Say or type what you want. Glyphs looks at your screen, moves its o
   <div class="sheet" data-in>
     <div class="get">
       <h2>Set up in three choices</h2>
-      <p>The installer does the rest, without administrator rights.</p>
-      <a class="primary" href="{{download}}">{{get}}</a>
+      <p>{{steps}}</p>
+      <a class="primary" href="{{download}}" data-get>{{get}}</a>
+      {{also}}
       <p class="small">{{getnote}}</p>
     </div>
     <ol>
@@ -172,9 +173,10 @@ description: Say or type what you want. Glyphs looks at your screen, moves its o
     <details><summary>What does it cost?</summary><p>Glyphs is free. It uses your own Claude plan and counts towards that plan’s limit, the same one you use in the Claude app. At the limit it says until when and stops thinking until then.</p></details>
     <details><summary>How well does it work?</summary><p>It is early. On the practice desktop used for testing, most tasks took 2 to 5 seconds. In real apps it has had little testing, so start small and watch it near money, private messages or anything you cannot undo.</p></details>
     <details><summary>Does it watch my screen all the time?</summary><p>No. It takes a still picture after each step of a task and nothing between tasks. Coloured corners mark the screen while it is looking. Things that appear and vanish between two pictures are missed.</p></details>
-    <details><summary>Does it work on a Mac?</summary><p>Not yet. The macOS code is written but has never been run. Help is welcome on <a href="{{github}}">GitHub</a>.</p></details>
+    <details><summary>Does it work on a Mac?</summary><p>{{onmac}}</p></details>
+    <details><summary>Does it work on Linux?</summary><p>{{onlinux}}</p></details>
     <details><summary>Can a web page trick it?</summary><p>Text on a page can try to give it orders. It is told to ignore that, and anything with consequences still needs your OK, but no model resists every trick.</p></details>
-    <details><summary>How do I remove it?</summary><p>In Settings, App, at the bottom. Or open the installer again and choose Uninstall, or use the list of installed apps in Windows. Repair is in the installer, too.</p></details>
+    <details><summary>How do I remove it?</summary><p>{{removing}}</p></details>
   </div>
 </section>
 

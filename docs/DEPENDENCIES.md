@@ -55,8 +55,16 @@ Each file is pinned to one version and one SHA-256 fingerprint in `src/services/
 
 Writing down speech needs no service. There is no server of our own, no analytics, and no crash reporting. New versions come from the releases of a GitHub repository, which is asked for `latest.json` at each start, every ten minutes, and when the panel opens. Nothing about you or your computer is sent with it, but GitHub sees your IP address, as with any page.
 
+## Added to the downloads for Linux
+
+| File | Version | Licence | Why |
+|---|---|---|---|
+| AppImage runtime (`runtime-x86_64`) | 20251108 | MIT, with parts under others | The beginning of the `.AppImage` that opens the rest of it. Pinned by its SHA-256 in `scripts/pack.mjs`, from github.com/AppImage/type2-runtime |
+
 ## System functions
 
 **Windows:** SendInput, low-level mouse and keyboard hooks, UI Automation, window listing, Windows.UI.Composition for the glass (Windows 11).
 
 **macOS:** CGEvent, event taps, AXUIElement, CGWindowList. Needs the Screen Recording, Accessibility, Input Monitoring and Microphone permissions, which only you can grant.
+
+**Linux:** XTEST, XInput2, EWMH, and GIO for AT-SPI over D-Bus. All of them come with the desktop. `pactl` for the volume and `pkexec` for updating the package.

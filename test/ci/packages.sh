@@ -10,6 +10,7 @@ if [ "$(uname)" = Darwin ]; then
   ditto /tmp/glyphs-disk/Glyphs.app /Applications/Glyphs.app || bad=1
   hdiutil detach -quiet /tmp/glyphs-disk
   codesign -dv /Applications/Glyphs.app 2>&1 | head -5
+  echo "needs macOS $(plutil -extract LSMinimumSystemVersion raw -o - /Applications/Glyphs.app/Contents/Info.plist)"
   perl -e 'alarm 90; exec @ARGV' /Applications/Glyphs.app/Contents/MacOS/Glyphs --self-check || bad=1
 else
   sudo apt-get install -qy ./"$out"/Glyphs-linux-x64.deb > /tmp/apt.txt 2>&1 || { tail -20 /tmp/apt.txt; bad=1; }

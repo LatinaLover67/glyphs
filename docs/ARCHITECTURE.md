@@ -63,7 +63,7 @@ Before the first step, `AgentEngine.take` looks for what needs no model: a lesso
 
 **Files are read in the page.** `renderer/panel/read.ts` turns what was dropped, pasted or chosen into text or JPEGs, and `main/attachments.ts` checks the result and keeps it until the next request. The main process never opens a file or learns its path. Claude gets everything as it is.
 
-**Controls by name first, pixels second.** Accessibility data (UI Automation on Windows, AXUIElement on macOS) gives exact positions. Apps without it still work from the picture.
+**Controls by name first, pixels second.** Accessibility data (UI Automation on Windows, AXUIElement on macOS, AT-SPI on Linux) gives exact positions. Apps without it still work from the picture.
 
 **The sure things do not need a model.** Opening is what people ask for most, and it needs no thinking. `apps/request.ts` reads such requests with plain rules, `apps/places.ts` knows the usual websites, new documents, searches, settings pages and folders, and `apps/launcher.ts` knows what is installed. It only acts when every word is accounted for: "open the last email from Dana" goes to the model as it is.
 
@@ -126,6 +126,14 @@ Before the first step, `AgentEngine.take` looks for what needs no model: a lesso
 **One place for motion.** `renderer/motion.tsx` and `motion.css` hold every animation. Each one says something: a rim of light means working, a shimmer means thinking, a wave means the microphone is open, digits roll when the step changes, a tick lands when a task ends, a field shakes when something is missing in it. Things arrive softly and leave about twice as fast. `panel/slide.ts` keeps the conversation attached to the panel's edge while it grows and shrinks, so nothing you are reading jumps. `renderer/still.ts` decides whether anything moves at all.
 
 **Pages come from the app itself.** Windows load from a private `app://` address with a strict content policy, no Node access, and a list of which window may call what.
+
+**Three systems, one engine.** Everything that touches the system sits behind a few small interfaces: `input/drivers` (mouse, keyboard, windows, takeover), `ui-tree` (controls), `capture`, `apps/launcher.ts` and `main/unix-system.ts`. Each has one file per system, called through koffi, so there is nothing to compile. What decides, asks and stops is the same code everywhere.
+
+**Linux means X11.** Mouse and keys go out through XTEST and what the user does comes in as raw XInput2 events, which tell a real mouse from the made-up one. The picture is put together from the windows themselves (`capture/eyes`), without those of Glyphs, because X11 has no way to hide a window from a screenshot. Controls come from AT-SPI over D-Bus, asked for level by level with all questions of a level at once. Under Wayland all of this is closed on purpose; the app says so and only opens things. Without a compositor nothing can be see-through, so the panel is cut to its shape and the drawings are left out.
+
+**Updating without an installer.** `services/update/unix.ts` finds out how Glyphs got there. A Mac app and an AppImage are put beside the old one, checked, and swapped by a small script once Glyphs has closed; if that fails, the old one goes back. A package goes through `pkexec dpkg`, so the system asks for the password and Glyphs never sees it. A Mac app without an Apple certificate is a stranger to macOS after each update. The script then gives back the app's own permissions, because the switches would stay on without doing anything, and macOS asks anew. That is why these two only update when the button is pressed.
+
+**The test runs on computers at GitHub.** `.github/workflows/test.yml` starts the end-to-end test on macOS 15 and 26 and Ubuntu 22.04 and 24.04, installs what people download, and lets it check itself. It writes what it found, with small pictures, into the notes of the run.
 
 ## Adding to it
 

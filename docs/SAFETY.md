@@ -96,8 +96,13 @@ Between tasks nobody sees your screen. While you hold the key to talk, have just
 
 **Recordings.** The panel, cursor and drawings are hidden from screen recorders and calls, and from the agent. You can change that. Newer macOS capture methods may ignore this protection.
 
+**On a Mac** the panel, cursor and drawings are hidden from the agent in the same way. After an update Glyphs gives its own permissions back, so that macOS asks you anew. It never changes those of other apps, and cannot grant itself any.
+
+**On Linux** there is no such protection from other programs: screen recorders see Glyphs. The agent does not, because its picture is put together without the windows of Glyphs. X11 itself lets every program of yours see the screen and the keys; Glyphs does not change that.
+
 ## What it will not do
 
 - Work around permission prompts, administrator dialogs, sign-in screens or CAPTCHAs.
 - Control windows that run as administrator. Windows blocks it, and Glyphs does not ask to be elevated.
+- Get around Wayland, which does not let apps see the screen or move the mouse. It says so instead.
 - Accept a spoken "yes" for an approval. A misheard word must not send an email.

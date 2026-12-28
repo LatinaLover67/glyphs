@@ -4,6 +4,14 @@
   const root = document.documentElement;
   let light = null; // the moving picture, once it runs
 
+  // ---- The download for this computer. Phones get the one for Windows, as before. ---------------
+  const system = /Android|iPhone|iPad|CrOS/.test(navigator.userAgent) || (/Mac/.test(navigator.userAgent) && navigator.maxTouchPoints > 1) ? '' : /Macintosh/.test(navigator.userAgent) ? 'mac' : /Linux/.test(navigator.userAgent) ? 'linux' : '';
+  const mine = system && document.querySelector(`[data-for="${system}"]`);
+  if (mine) for (const el of document.querySelectorAll('[data-get]')) {
+    el.href = mine.href;
+    if (!el.classList.contains('small')) el.textContent = system === 'mac' ? 'Download for Mac' : 'Download for Linux';
+  }
+
   // ---- The accent colour, for the whole page --------------------------------------------------
   const INKS = [
     ['#8b3dff', 'Purple'], ['#5b5bff', 'Indigo'], ['#0a7cff', 'Blue'], ['#00b8d9', 'Cyan'], ['#00b86b', 'Green'],

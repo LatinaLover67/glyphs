@@ -18,7 +18,7 @@ import { askBack, deedOf, Past, readUndo, stays, type Back, type Deed, type Done
 import { isBrowser, shows, siteIn } from '../apps/places.ts';
 import { addressIn, findSearchBar, isSearchBar, landed } from '../apps/searchbar.ts';
 import { isHiddenApp } from '../capture/hidden.ts';
-import { assess, followSelection, wipes, type RiskInput, type Verdict } from './risk.ts';
+import { assess, FILES, followSelection, wipes, type RiskInput, type Verdict } from './risk.ts';
 import { parseCall, type ParsedCall } from './tools.ts';
 
 export interface EngineDeps {
@@ -90,8 +90,6 @@ const defaultSleep = (ms: number, signal?: AbortSignal): Promise<void> =>
     signal?.addEventListener('abort', cancel, { once: true });
   });
 
-/** Its undo is one list for all windows, with what the user did there, too. */
-const EXPLORER = /^(?:explorer(?:\.exe)?|finder)$/i;
 const NOT_THERE = 'Refused: undo in a file manager also reaches what the user did elsewhere. Take your steps back by hand: give files their old names and move them back.';
 
 /** Three things pictures seldom show. Without a word about them the model does the same thing again and again. */
@@ -1226,7 +1224,7 @@ export class AgentEngine {
     const label = combos.map((c) => formatCombo(c, this.d.platform)).join(' ');
     const ctx = await this.context();
     const input: RiskInput = { kind: 'keys', combos, app: ctx.app, title: ctx.title, focused: ctx.focused, declared: a.effect, selected: this.selected };
-    if (this.undoing && EXPLORER.test(ctx.app) && combos.some((c) => /^[zy]$/.test(c.key) && /^(ctrl|meta)$/.test(c.modifiers.join()))) return { text: NOT_THERE, look: true, halt: true };
+    if (this.undoing && FILES.test(ctx.app) && combos.some((c) => /^[zy]$/.test(c.key) && /^(ctrl|meta)$/.test(c.modifiers.join()))) return { text: NOT_THERE, look: true, halt: true };
     const verdict = assess(input), on = ctx.focused;
     // Deleting is said with a name. More than that one may be marked, which only the screen shows.
     const what = verdict.action === 'ask' && verdict.category === 'delete' && on?.name && !on.secret && !/^(textbox|document)$/.test(on.role) ? `“${on.name}”, and whatever else is marked with it` : undefined;
@@ -1238,7 +1236,7 @@ export class AgentEngine {
     const atEnd = last.key === 'end' && !last.modifiers.includes('shift') && /^(textbox|document)$/.test(ctx.focused?.role ?? '');
     const saves = last.key === 's' && /^(ctrl|meta)$/.test(last.modifiers.join());
     const closes = last.key === 'f4' && last.modifiers.join() === 'alt';
-    const pastes = last.key === 'v' && /^(ctrl|meta)$/.test(last.modifiers.join()) && EXPLORER.test(ctx.app);
+    const pastes = last.key === 'v' && /^(ctrl|meta)$/.test(last.modifiers.join()) && FILES.test(ctx.app);
     const r = await this.perform({ kind: 'keys', combos }, a.why || `Press ${label}`, atEnd ? AT_END : saves ? SAVED : closes ? CLOSED : pastes ? PASTED : `Pressed ${label}.`);
     if (pastes && !r.halt) this.opening = true;
     return r;

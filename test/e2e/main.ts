@@ -259,7 +259,9 @@ async function main(): Promise<void> {
     const { width, height } = img.getSize();
     const px = img.toBitmap();
     let orange = 0;
-    for (let i = 0; i < width * height * 4; i += 4) if (px[i + 2]! > 230 && px[i + 1]! > 50 && px[i + 1]! < 110 && px[i]! < 50) orange++;
+    // The pictures in the Dock of a Mac have such colours of their own.
+    const rows = mac ? Math.round(screen.getPrimaryDisplay().size.height * 0.85) : height;
+    for (let i = 0; i < width * Math.min(rows, height) * 4; i += 4) if (px[i + 2]! > 230 && px[i + 1]! > 50 && px[i + 1]! < 110 && px[i]! < 50) orange++;
     writeFileSync(join(shots, 'what-the-model-sees.jpg'), img.toJPEG(85));
     assert.ok(orange < 12, `${orange} orange pixels found`);
     assert.doesNotMatch(mock.chats.at(-1)!.told, /Glyphs E2E/);
@@ -318,10 +320,11 @@ async function main(): Promise<void> {
   await check('scrolls and uses shortcuts', async () => {
     await task('Look through the list',
       (s) => {
-        // The list is 200 native pixels below the square.
+        // The list is 200 native pixels below the square. On a small Mac the Dock lies over its lower part.
+        const below = mac ? 120 : 200;
         const at = findDot(s.image), { view } = (f.engine as unknown as { observation: { view: { width: number } } }).observation;
         const scale = at.width / (view.width * (mac ? 1 : screen.getPrimaryDisplay().scaleFactor));
-        return { text: 'Scroll down.', calls: [['scroll', { x: ((at.x - 300 * scale) / at.width) * 1000, y: ((at.y + 200 * scale) / at.height) * 1000, direction: 'down', amount: 6 }]] };
+        return { text: 'Scroll down.', calls: [['scroll', { x: ((at.x - 300 * scale) / at.width) * 1000, y: ((at.y + below * scale) / at.height) * 1000, direction: 'down', amount: 6 }]] };
       },
       () => ({ calls: [['click', { element: find('textbox', 'To') }], ['press_keys', { keys: [mac ? 'cmd+a' : 'ctrl+a', 'delete'] }]] }),
       () => ({ text: 'Done.' }));
@@ -501,6 +504,18 @@ async function main(): Promise<void> {
     await idle();
     assert.equal(bench.count('button', 'Send message'), only ? 0 : 1);
   });
+
+  if (mac || linux) {
+    // On these two the app sets itself up, and this is what people see first.
+    await check('first steps', async () => {
+      f.openSettings('welcome');
+      const win = await until('settings', f.getSettingsWindow);
+      await until('the page', () => js<boolean>(win, `document.body.innerText.length > 80`).catch(() => false));
+      await sleep(1200);
+      await photograph(join(shots, 'first-steps.jpg'));
+      win.close();
+    });
+  }
 
   // ---- Report ----------------------------------------------------------------------------------------------
   bench.close();

@@ -50,10 +50,11 @@ const LABELS: [Category, RegExp][] = [
 /** Text fields and list rows carry content, not commands: a mail titled "Pay rent" is not a Pay button. */
 const COMMAND_ROLES = new Set(['button', 'link', 'menuitem', 'splitbutton', 'checkbox', 'radio', 'tab', 'other', 'combobox']);
 
-const MESSAGING_APP = /^(slack|discord|teams|ms-teams|whatsapp|telegram|signal|messages|messenger|outlook|olk|mail|thunderbird|spark|zoom|skype|wechat|line)(\.exe|\.root\.exe)?$/i;
+const MESSAGING_APP = /^(slack|discord|teams|ms-teams|whatsapp|telegram(?:-desktop)?|signal(?:-desktop)?|evolution|geary|messages|messenger|outlook|olk|mail|thunderbird(?:-bin)?|spark|zoom|skype|wechat|line)(\.exe|\.root\.exe)?$/i;
 const MESSAGING_SITE = /\b(gmail|inbox|outlook|whatsapp|messenger|slack|discord|telegram|microsoft teams|linkedin|instagram|facebook|reddit|bluesky|direct messages|compose|chatgpt|claude|gemini)\b|\/ X$/i;
-const TERMINAL = /^(cmd|powershell|pwsh|windowsterminal|wt|conhost|bash|wsl|mintty|alacritty|terminal|iterm2?|warp|kitty|hyper|regedit)(\.exe)?$/i;
-const FILES = /^(explorer\.exe|finder)$/i;
+const TERMINAL = /^(cmd|powershell|pwsh|windowsterminal|wt|conhost|bash|wsl|mintty|alacritty|terminal|iterm2?|warp|kitty|hyper|ghostty|konsole|tilix|guake|yakuake|x?term|urxvt|foot|kgx|ptyxis|terminator|(?:gnome|mate|xfce4|deepin|cosmic)-terminal(?:-server)?|regedit)(\.exe)?$/i;
+/** File managers of all three systems. */
+export const FILES = /^(explorer(\.exe)?|finder|nautilus|nemo|caja|thunar|dolphin|pcmanfm(-qt)?|io\.elementary\.files)$/i;
 /** The desktop itself, which belongs to the file manager. */
 const DESKTOP = /^(program manager)?$/i;
 const SHUTDOWN = /^shut down windows$/i;

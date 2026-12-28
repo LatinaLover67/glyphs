@@ -288,6 +288,7 @@ body::before {
 .get h2 { font-size: clamp(38px, 4.6vw, 68px); }
 .get p { max-width: 29em; }
 .get .small, .start li p { color: var(--muted); }
+.get .also { line-height: 1.75; }
 .start ol { counter-reset: n; display: grid; align-content: center; }
 .start li { counter-increment: n; position: relative; padding: 0 0 36px 74px; }
 .start li:last-child { padding-bottom: 0; }

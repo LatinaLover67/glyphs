@@ -21,6 +21,7 @@ const IMAGE = { data: 16, depth: 40, stride: 44, bits: 48 };
 
 export type X11 = NonNullable<ReturnType<typeof openX11>>;
 
+let onError: unknown;
 /** Null when there is no X server. `quiet` keeps an error, such as a window that has just been closed, from ending the process. */
 export function openX11(quiet = true) {
   if (process.platform !== 'linux') return null;
@@ -28,8 +29,9 @@ export function openX11(quiet = true) {
   try { lib = koffi.load('libX11.so.6'); } catch { return null; }
   const libc = koffi.load('libc.so.6');
   if (quiet) {
-    const OnError = koffi.proto('int XOnError(void *display, void *event)');
-    lib.func('XSetErrorHandler', 'void *', [koffi.pointer(OnError)])(koffi.register(() => 0, koffi.pointer(OnError)));
+    // A name may be given to koffi only once, and this may be opened again.
+    onError ??= koffi.register(() => 0, koffi.pointer(koffi.proto('int XOnError(void *display, void *event)')));
+    lib.func('void *XSetErrorHandler(void *on)')(onError);
   }
   const display = lib.func('void *XOpenDisplay(const char *name)')(null) as Ptr | null;
   if (!display) return null;

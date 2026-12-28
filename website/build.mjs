@@ -40,14 +40,31 @@ stamp['style.css'] = createHash('sha256').update(styles).digest('hex').slice(0, 
 
 const words = {
   origin, github,
+  // "others" in site.json: does the newest release have files for macOS and Linux?
+  ...(site.others ? {
+    systems: 'Windows, Mac and Linux', computer: 'computer', needs: 'Needs Windows 11, macOS 13 or Linux with X11, and your own Claude plan.', os: 'Windows 11, macOS 13, Linux',
+    onmac: 'Yes, with macOS 13 or newer. It is new there and has only been tried on test machines so far, so tell us what goes wrong. It has no Apple certificate, so macOS stops it at first: allow it under System Settings, Privacy &amp; Security. After each update macOS asks for its permissions again. On a Mac with an Intel chip there is no voice.',
+    onlinux: 'With an X11 session, such as Linux Mint, Xfce, or KDE Plasma set to X11. Wayland does not let any app see the screen or move the mouse, so there Glyphs only opens websites and apps. The newest Ubuntu and Fedora with GNOME only have Wayland.',
+    steps: 'The installer does the rest, without administrator rights. On a Mac or Linux, Glyphs asks when you first open it.',
+    removing: 'In Settings, App, at the bottom. On Windows you can also open the installer again and choose Uninstall, or use the list of installed apps. Repair is in the installer, too.',
+  } : {
+    systems: 'Windows 11', computer: 'Windows PC', needs: 'Needs Windows 11 and your own Claude plan.', os: 'Windows 11',
+    onmac: `Not yet. Help is welcome on <a href="${github}">GitHub</a>.`,
+    onlinux: 'Not yet.',
+    steps: 'The installer does the rest, without administrator rights.',
+    removing: 'In Settings, App, at the bottom. Or open the installer again and choose Uninstall, or use the list of installed apps in Windows. Repair is in the installer, too.',
+  }),
   // "installer" in site.json: is there a GitHub release with Glyphs.exe to download?
   ...(site.installer ? {
     download: `${github}/releases/latest/download/Glyphs.exe`,
     get: 'Download for Windows', getshort: 'Download',
-    getnote: `About 114 MB. ${site.signed ? 'Signed by SignPath Foundation' : 'Not code-signed yet, so Windows may show a warning. Signing through SignPath Foundation is planned'}: see the <a href="/code-signing">code signing policy</a>. The <a href="${github}">source code</a> is public.`,
+    // site.js offers the one for the visitor's own computer.
+    also: site.others ? `<p class="small also">Windows 11: <a href="${github}/releases/latest/download/Glyphs.exe" data-for="win">Glyphs.exe</a><br>Mac: <a href="${github}/releases/latest/download/Glyphs-mac-arm64.dmg" data-for="mac">Apple chip</a> or <a href="${github}/releases/latest/download/Glyphs-mac-x64.dmg">Intel, without voice</a><br>Linux with X11: <a href="${github}/releases/latest/download/Glyphs-linux-x64.deb" data-for="linux">Ubuntu, Debian, Mint</a> or <a href="${github}/releases/latest/download/Glyphs-linux-x64.AppImage">AppImage</a></p>` : '',
+    getnote: `About 114 MB. ${site.signed ? 'Signed by SignPath Foundation' : `Not code-signed yet, so Windows${site.others ? ' and macOS' : ''} may show a warning. Signing through SignPath Foundation is planned`}: see the <a href="/code-signing">code signing policy</a>. The <a href="${github}">source code</a> is public.`,
   } : {
     download: `${github}#start`,
     get: 'Get it on GitHub', getshort: 'Get Glyphs',
+    also: '',
     getnote: 'There is no ready-made download yet. The code is public, and three commands make the installer on your own computer. <a href="/code-signing">Code signing policy</a>',
   }),
   // "signed" in site.json: is the newest release signed by SignPath Foundation? (docs/SIGNING.md)

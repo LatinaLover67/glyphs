@@ -21,7 +21,11 @@ export interface Bus {
   poll(): void;
 }
 
-export function openGlib() {
+let opened: ReturnType<typeof load> | undefined;
+/** One for the whole process. */
+export const openGlib = (): ReturnType<typeof load> => (opened ??= load());
+
+function load() {
   const gio = koffi.load('libgio-2.0.so.0'), glib = koffi.load('libglib-2.0.so.0');
 
   const g_bus_get_sync = gio.func('void *g_bus_get_sync(int type, void *cancel, void **error)');
