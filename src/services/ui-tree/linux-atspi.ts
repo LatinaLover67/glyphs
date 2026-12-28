@@ -195,6 +195,9 @@ export function createAtspiReader(own: number): UiTreeReader {
     return 0;
   }
 
+  // Early, because many apps only look whether somebody needs it when they start.
+  open();
+
   return {
     read(window, limit): UiSnapshot {
       const b = open(), top = b && x ? frameOf(b, x, Number(window.id)) : null;

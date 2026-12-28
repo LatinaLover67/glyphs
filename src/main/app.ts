@@ -77,6 +77,8 @@ export type RunningApp = Awaited<ReturnType<typeof startApp>>;
 
 /** Wires the services together. Call after app.whenReady(). */
 export async function startApp(options: AppOptions) {
+  // Chromium sets it for itself. Every app that Glyphs opens would inherit it, and then keep the names of its controls to itself.
+  if (process.platform === 'linux') delete process.env.NO_AT_BRIDGE;
   const { dist } = options;
   const dataDir = options.dataDir ?? app.getPath('userData');
   mkdirSync(dataDir, { recursive: true });

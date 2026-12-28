@@ -116,6 +116,7 @@ async function main(): Promise<void> {
   const mock = new StandIn();
   const opened: string[] = [];
   const note = async (what: string): Promise<void> => { opened.push(what); };
+  console.log(`accessibility of what it starts: ${process.env.NO_AT_BRIDGE ? 'switched off by Chromium' : 'on'}`);
   const f: RunningApp = await startApp({
     dist: __dirname, dataDir: app.getPath('userData'), registerShortcut: false,
     launch: { openUrl: note, openFolder: note, start: (_exe, args) => { opened.push(args.join(' ')); } },
