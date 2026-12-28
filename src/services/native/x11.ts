@@ -28,11 +28,10 @@ export function openX11(quiet = true) {
   let lib: LibraryHandle;
   try { lib = koffi.load('libX11.so.6'); } catch { return null; }
   const libc = koffi.load('libc.so.6');
-  if (quiet) {
-    // A name may be given to koffi only once, and this may be opened again.
-    onError ??= koffi.register(() => 0, koffi.pointer(koffi.proto('int XOnError(void *display, void *event)')));
-    lib.func('void *XSetErrorHandler(void *on)')(onError);
-  }
+  // A name may be given to koffi only once, and this may be opened again.
+  onError ??= koffi.register(() => 0, koffi.pointer(koffi.proto('int XOnError(void *display, void *event)')));
+  const XSetErrorHandler = lib.func('void *XSetErrorHandler(void *on)');
+  if (quiet) XSetErrorHandler(onError);
   const display = lib.func('void *XOpenDisplay(const char *name)')(null) as Ptr | null;
   if (!display) return null;
 
@@ -83,6 +82,35 @@ export function openX11(quiet = true) {
     return { parent: Number(parent[0]), children: bytes ? Array.from({ length: n }, (_, i) => bytes.readUInt32LE(i * 8)) : [] };
   }
 
+  let shapes: { rectangles: (...a: unknown[]) => void; mask: (...a: unknown[]) => void } | null = null;
+  /**
+   * Lets clicks through the frame that the window manager put around a window,
+   * or not. The window's own shape is not enough: when a window comes back, the
+   * manager of Xfce makes a new frame that takes every click, all over it.
+   */
+  function frameThrough(window: number, through: boolean): void {
+    if (!shapes) {
+      const ext = koffi.load('libXext.so.6');
+      shapes = {
+        rectangles: ext.func('void XShapeCombineRectangles(void *d, ulong w, int kind, int x, int y, const int16 *boxes, int count, int op, int order)'),
+        mask: ext.func('void XShapeCombineMask(void *d, ulong w, int kind, int x, int y, ulong mask, int op)'),
+      };
+    }
+    // The frame may go at any moment, and that must not end the app.
+    const before = XSetErrorHandler(onError) as Ptr | null;
+    try {
+      let frame = window;
+      for (let i = 0, up = tree(frame).parent; up && up !== root && i < 8; i++) up = tree(frame = up).parent;
+      if (frame !== window) {
+        if (through) shapes.rectangles(display, frame, 2 /* input */, 0, 0, Int16Array.of(0, 0, 1, 1), 1, 0 /* set */, 0);
+        else shapes.mask(display, frame, 2, 0, 0, 0, 0);
+      }
+      XSync(display, 0);
+    } finally {
+      XSetErrorHandler(before);
+    }
+  }
+
   const buffer = Buffer.alloc(ATTRIBUTES);
   /** Position on the screen, without the border. Null when the window is gone. */
   function look(window: number): (Box & { border: number; depth: number; state: number; input: boolean }) | null {
@@ -103,7 +131,7 @@ export function openX11(quiet = true) {
   }
 
   return {
-    lib, display, root, atom, property, tree, look, copy, clients,
+    lib, display, root, atom, property, tree, look, copy, clients, frameThrough,
     free: (p: Ptr): void => void XFree(p),
     flush: (): void => void XFlush(display),
     sync: (): void => void XSync(display, 0),

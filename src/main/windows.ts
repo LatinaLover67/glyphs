@@ -7,7 +7,7 @@ import type { Rect } from '../services/input/protocol.ts';
 import type { OverlayPort } from '../services/agent/ports.ts';
 import type { Desktop } from './desktop.ts';
 import { createGlass, type Glass } from './glass.ts';
-import { seeThrough } from './linux.ts';
+import { frameToo, letThrough, seeThrough } from './linux.ts';
 
 export const ORIGIN = 'app://glyphs';
 
@@ -67,8 +67,8 @@ const WATCH_MS = 25;
 /** How often the page has to show that it is alive, and how many times in a row it may fail to. */
 const PULSE_MS = 3000, MISSES = 4;
 
-/** After a window came back, some window managers on Linux have forgotten that clicks go through it. */
-const AGAIN_MS = [60, 300, 1000];
+/** When a window comes back, some window managers on Linux put a new frame around it that takes every click. So it is told again. */
+const AGAIN_MS = [60, 300, 1000], AGAIN_TICKS = 4;
 /** The corners of the panel, as in panel.css. */
 const CORNER = 27;
 
@@ -92,6 +92,7 @@ export class PanelWindow {
   private solid: Rect[] = [];
   /** Clicks go to what is behind. */
   private through = true;
+  private ticks = 0;
   private dragging = false;
   private watch: NodeJS.Timeout | null = null;
   private aside = 0;
@@ -179,9 +180,12 @@ export class PanelWindow {
     const { x, y } = screen.getCursorScreenPoint();
     // A quick hand gets ahead of the panel while dragging it.
     const over = !this.aside && this.visible && (this.dragging || this.rects.some((r) => x >= r.x && y >= r.y && x < r.x + r.width && y < r.y + r.height));
-    if (over !== this.through) return;
+    if (over !== this.through) {
+      if (process.platform === 'linux' && ++this.ticks % AGAIN_TICKS === 0) frameToo(this.win, this.through);
+      return;
+    }
     this.through = !over;
-    this.win.setIgnoreMouseEvents(this.through);
+    letThrough(this.win, this.through);
   };
 
   private rest(): void {
@@ -255,7 +259,6 @@ export class PanelWindow {
     if (arriving) this.win.webContents.send('panel', 'arrive');
     this.watch ??= setInterval(this.aim, WATCH_MS);
     this.aim();
-    if (process.platform === 'linux') for (const ms of AGAIN_MS) setTimeout(() => { if (!this.win.isDestroyed()) this.win.setIgnoreMouseEvents(this.through); }, ms);
     this.report();
     if (arriving) this.onVisible();
   }
@@ -346,7 +349,7 @@ export class Overlays implements OverlayPort {
     win.setIgnoreMouseEvents(true);
     win.setContentProtection(!this.settings().privacy.visibleInRecordings);
     win.setBounds(display.bounds);
-    if (process.platform === 'linux') win.on('show', () => { for (const ms of AGAIN_MS) setTimeout(() => { if (!win.isDestroyed()) win.setIgnoreMouseEvents(true); }, ms); });
+    if (process.platform === 'linux') win.on('show', () => { for (const ms of AGAIN_MS) setTimeout(() => { if (!win.isDestroyed()) frameToo(win, true); }, ms); });
     this.windows.set(display.id, win);
     this.ready.set(display.id, new Promise((r) => win.webContents.once('did-finish-load', () => setTimeout(r, 30))));
     return win;

@@ -16,6 +16,14 @@ export const seeThrough = (): boolean => process.platform !== 'linux' || isWayla
 /** The number the X server knows a window by. */
 export const xid = (win: BrowserWindow): number => win.getNativeWindowHandle().readUInt32LE(0);
 
+/** Whether clicks go through a window to what is behind it. */
+export function letThrough(win: BrowserWindow, through: boolean): void {
+  win.setIgnoreMouseEvents(through);
+  frameToo(win, through);
+}
+/** The same for its frame alone, which on Linux belongs to the window manager. */
+export const frameToo = (win: BrowserWindow, through: boolean): void => xserver()?.frameThrough(xid(win), through);
+
 /** What the system starts this app with. An AppImage is a file that unpacks itself somewhere else each time. */
 export const ownProgram = (env: NodeJS.ProcessEnv = process.env): string => env.APPIMAGE || process.execPath;
 /** Without it, Glyphs would open as a Wayland app where it may not even choose where its panel is. */
