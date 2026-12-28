@@ -3,8 +3,8 @@
   "repo": "",
   "url": "https://getglyphs.vercel.app",
   "installer": true,
-  "others": false,
+  "others": true,
   "signed": false,
   "googleVerification": "p_vLlWp2wkB1oV11DAd9tco5r8z-CBu6zTIDge8VNR8",
-  "updated": "2026-12-23"
+  "updated": "2026-12-28"
 }
