@@ -10,6 +10,10 @@ on:
 permissions:
   contents: read
 
+env:
+  # Refusing must work every time, not once.
+  E2E_TIMES: 25
+
 jobs:
   linux:
     strategy:

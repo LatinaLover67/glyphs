@@ -188,7 +188,7 @@ More in [docs/SAFETY.md](docs/SAFETY.md).
 
 - **Real apps.** It was tried with fourteen small tasks in Calculator, File Explorer, Edge and Settings on one Windows 11 computer, and all of them came out right. Bigger tasks and other apps have had little testing.
 - **Sight.** The model gets still pictures, one after each step. OpenAI describes Skydive as watching a continuous live feed. This app does not do that. It will miss things that appear and vanish between pictures.
-- **macOS and Linux are new.** There it was only tried by machines: on fresh macOS 15 and Ubuntu 22.04 and 24.04 computers at GitHub, where it clicks, types, scrolls, asks and stops in a test window. Nobody has used it on a Mac or a Linux computer of their own yet. If something is off, please [say so](https://github.com/LatinaLover67/glyphs/issues).
+- **macOS and Linux are new.** There it was only tried by machines: on fresh macOS 15, macOS 26, Ubuntu 22.04 and Ubuntu 24.04 computers at GitHub, where it clicks, types, scrolls, asks and stops in a test window. Nobody has used it on a Mac or a Linux computer of their own yet. If something is off, please [say so](https://github.com/LatinaLover67/glyphs/issues).
 - **Administrator windows.** Windows does not let normal apps control them. Glyphs says so and leaves them to you.
 
 Everything that was and was not verified is in [docs/PLAN.md](docs/PLAN.md).

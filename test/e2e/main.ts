@@ -97,6 +97,8 @@ function clickDot(s: Seen): { text: string; calls: [string, object][] } {
 
 const results: { name: string; ok: boolean; ms: number; note?: string; error?: string }[] = [];
 let abortAll = false;
+/** What to know about the app when a check fails. */
+let state = (): string => '';
 
 async function check(name: string, run: () => Promise<string | void>): Promise<void> {
   if (abortAll || (only && !only.split('|').some((o) => name.includes(o)))) return;
@@ -107,7 +109,7 @@ async function check(name: string, run: () => Promise<string | void>): Promise<v
     console.log(`ok    ${name}${note ? `  (${note})` : ''}`);
   } catch (err) {
     results.push({ name, ok: false, ms: Date.now() - t, error: (err as Error).message });
-    console.log(`FAIL  ${name}\n      ${(err as Error).message.split('\n').slice(0, 14).join('\n      ')}`);
+    console.log(`FAIL  ${name}\n      ${(err as Error).message.split('\n').slice(0, 14).join('\n      ')}\n      state: ${state()}`);
   }
   if (linux && process.env.GLYPHS_TRACE) console.log(under(1000, 400));
 }
@@ -132,6 +134,10 @@ async function main(): Promise<void> {
   const bench = new Bench();
   const user = person();
   const phase = (): string => f.store.get().phase;
+  state = () => {
+    const { phase, status, question, messages } = f.store.get();
+    return JSON.stringify({ phase, status, question, messages: messages.slice(-3).map((m) => m.text.slice(0, 900)), pressed: bench.events.filter((e) => e.event === 'button').map((e) => e.data) });
+  };
   const js = <T>(win: BrowserWindow, code: string): Promise<T> => win.webContents.executeJavaScript(code) as Promise<T>;
   const save = async (win: BrowserWindow, name: string): Promise<void> => {
     // Content protection works: even Electron's own page capture is refused until it is lifted.
@@ -306,15 +312,19 @@ async function main(): Promise<void> {
   });
 
   await check('Don’t allow means it never happens', async () => {
-    await task('Delete it', () => ({ calls: [['click', { element: find('button', 'Delete') }]] }), (s) => {
-      assert.match(s.told, /declined/);
-      return { text: 'I left it alone.' };
-    });
-    await until('approval', () => phase() === 'approval');
-    assert.ok(await clickInPanel('Don’t allow'));
-    await idle();
-    assert.equal(bench.count('button', 'Delete'), 0);
-    assert.equal(lastText(), 'I left it alone.');
+    const times = Number(process.env.E2E_TIMES) || 1;
+    for (let i = 1; i <= times; i++) {
+      await task('Delete it', () => ({ calls: [['click', { element: find('button', 'Delete') }]] }), (s) => {
+        assert.match(s.told, /declined/);
+        return { text: 'I left it alone.' };
+      });
+      await until(`approval, time ${i}`, () => phase() === 'approval');
+      assert.ok(await clickInPanel('Don’t allow'));
+      await idle();
+      assert.equal(bench.count('button', 'Delete'), 0);
+      assert.equal(lastText(), 'I left it alone.');
+    }
+    return times > 1 ? `${times} times` : undefined;
   });
 
   await check('refuses to type into a password field', async () => {
