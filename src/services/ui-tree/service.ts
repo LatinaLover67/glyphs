@@ -56,7 +56,9 @@ export class UiTreeService {
   }
 
   async read(window: { id: string; pid: number }, limit: number): Promise<UiSnapshot> {
-    return (await this.ask<UiSnapshot>({ t: 'read', window: { id: window.id, pid: window.pid }, limit }, 2500)) ?? { elements: [], truncated: false };
+    const read = await this.ask<UiSnapshot>({ t: 'read', window: { id: window.id, pid: window.pid }, limit }, 2500);
+    if (process.env.GLYPHS_TRACE) console.error('controls: read', read?.elements.length ?? 'nothing');
+    return read ?? { elements: [], truncated: false };
   }
 
   focused(): Promise<UiElement | null> {

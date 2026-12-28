@@ -42,7 +42,7 @@ jobs:
           node test/ci/report.mjs "Unit ${{ matrix.os }}" unit.txt
       - name: End to end
         run: |
-          bash test/ci/linux.sh ${{ matrix.wm }} bash test/e2e/run.sh > e2e.txt 2>&1 || touch bad.txt
+          GLYPHS_TRACE=1 bash test/ci/linux.sh ${{ matrix.wm }} bash test/e2e/run.sh > e2e.txt 2>&1 || touch bad.txt
           node test/ci/report.mjs "E2E ${{ matrix.wm }}" e2e.txt
       - name: Voice, listening and Claude Code
         run: |
@@ -144,6 +144,8 @@ jobs:
           npm ci --no-audit --no-fund
           node node_modules/electron/install.js
       - name: End to end
+        env:
+          GLYPHS_TRACE: 1
         run: |
           try { Set-DisplayResolution -Width 1920 -Height 1080 -Force | Out-Null } catch { "resolution: $_" | Out-File e2e.txt -Encoding utf8 }
           powershell -NoProfile -ExecutionPolicy Bypass -File test/e2e/run.ps1 | Out-File e2e.txt -Append -Encoding utf8

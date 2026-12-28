@@ -14,7 +14,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { registerScheme, startApp, type RunningApp } from '../../src/main/app.ts';
 import type { CaptureCalls } from '../../src/services/capture/protocol.ts';
-import type { UiElement } from '../../src/services/ui-tree/types.ts';
+import type { Observation } from '../../src/services/agent/ports.ts';
 import { StandIn, type Seen } from './mock-model.ts';
 import { linux, mac, openTarget, person, photograph } from './stage.ts';
 
@@ -144,9 +144,9 @@ async function main(): Promise<void> {
   };
   /** Id of a control in what the app saw last. */
   const find = (role: string, name: string): string => {
-    const { elements } = (f.engine as unknown as { observation: { elements: Map<string, UiElement> } }).observation;
+    const { elements, front, truncated } = (f.engine as unknown as { observation: Observation }).observation;
     const id = [...elements].find(([, e]) => e.role === role && e.name === name)?.[0];
-    if (!id) throw new Error(`No ${role} "${name}" in ${[...elements.values()].map((e) => `${e.role} "${e.name}"`).join(', ')}`);
+    if (!id) throw new Error(`No ${role} "${name}" in ${[...elements.values()].map((e) => `${e.role} "${e.name}"`).join(', ')}\n${JSON.stringify({ front, truncated, reads: f.settings.get().capture.readControls })}`);
     return id;
   };
   const clickInPanel = (label: string): Promise<boolean> => until(`the ${label} button`, () =>
