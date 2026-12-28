@@ -7,6 +7,11 @@ export XDG_SESSION_TYPE=wayland LIBGL_ALWAYS_SOFTWARE=1 NO_AT_BRIDGE=0
 unset DISPLAY WAYLAND_DISPLAY
 case $desk in gnome) XDG_CURRENT_DESKTOP=GNOME ;; kde) XDG_CURRENT_DESKTOP=KDE; export KDE_FULL_SESSION=true KDE_SESSION_VERSION=6 ;; sway) XDG_CURRENT_DESKTOP=sway ;; hyprland) XDG_CURRENT_DESKTOP=Hyprland ;; *) XDG_CURRENT_DESKTOP=wlroots ;; esac
 export XDG_CURRENT_DESKTOP DESK=$desk
+# What a real computer has before anybody signs in: a system bus, and somebody on it who knows about sessions.
+if [ ! -S /run/dbus/system_bus_socket ]; then sudo -n mkdir -p /run/dbus; sudo -n dbus-daemon --system --fork > /tmp/system-bus.txt 2>&1; fi
+if [ "$desk" = gnome ] && ! gdbus call --system --dest org.freedesktop.login1 --object-path /org/freedesktop/login1 --method org.freedesktop.DBus.Peer.Ping > /dev/null 2>&1; then
+  sudo -n python3 -m dbusmock --system --template logind > /tmp/logind.txt 2>&1 & sleep 2
+fi
 exec dbus-run-session -- bash -c '
   log=/tmp/desk-$DESK.txt
   (pipewire & sleep 0.5; wireplumber & command -v pipewire-pulse > /dev/null && pipewire-pulse) > /tmp/pipewire.txt 2>&1 &
@@ -16,7 +21,7 @@ exec dbus-run-session -- bash -c '
       gnome-shell --headless $w --virtual-monitor 1920x1080 > $log 2>&1 & ;;
     kde) kwin_wayland --virtual --width 1920 --height 1080 --xwayland --socket wayland-0 > $log 2>&1 & ;;
     sway) printf "output HEADLESS-1 resolution 1920x1080\nxwayland force\ndefault_border none\n" > /tmp/sway.conf; sway -c /tmp/sway.conf > $log 2>&1 & ;;
-    hyprland) printf "monitor=,1920x1080@60,0x0,1\nmisc {\n disable_hyprland_logo=true\n}\n" > /tmp/hypr.conf; AQ_BACKENDS=headless Hyprland -c /tmp/hypr.conf > $log 2>&1 & ;;
+    hyprland) printf "monitor=,1920x1080@60,0x0,1\nanimations {\n enabled=false\n}\n" > /tmp/hypr.conf; HYPRLAND_HEADLESS_ONLY=1 AQ_BACKENDS=headless Hyprland -c /tmp/hypr.conf > $log 2>&1 & ;;
     labwc) labwc > $log 2>&1 & ;;
   esac
   desktop=$!

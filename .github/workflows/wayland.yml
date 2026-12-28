@@ -25,7 +25,9 @@ jobs:
           - { on: 'archlinux:latest', desk: hyprland, get: 'hyprland xdg-desktop-portal-hyprland' }
           - { on: 'archlinux:latest', desk: labwc, get: 'labwc xdg-desktop-portal-wlr' }
     runs-on: ubuntu-24.04
-    container: ${{ matrix.on }}
+    container:
+      image: ${{ matrix.on }}
+      options: --privileged
     timeout-minutes: 12
     defaults:
       run:
@@ -33,15 +35,15 @@ jobs:
     steps:
       - name: Install a desktop
         run: |
-          common="pipewire wireplumber xdg-desktop-portal wayland-utils git"
-          { if command -v apt-get; then export DEBIAN_FRONTEND=noninteractive; apt-get update -q; apt-get install -qy --no-install-recommends $common dbus libglib2.0-bin xwayland x11-utils nodejs ca-certificates ${{ matrix.get }}
-          elif command -v dnf; then dnf install -qy --setopt=install_weak_deps=False $common dbus-daemon dbus-tools glib2 xorg-x11-server-Xwayland xdpyinfo nodejs ${{ matrix.get }}
-          else pacman -Syu --noconfirm --needed $common dbus glib2 xorg-xwayland xorg-xdpyinfo nodejs ${{ matrix.get }}; fi; } > /tmp/install.txt 2>&1 || tail -15 /tmp/install.txt | tee bad.txt
+          common="pipewire wireplumber xdg-desktop-portal wayland-utils git sudo mesa-vulkan-drivers"
+          { if command -v apt-get; then export DEBIAN_FRONTEND=noninteractive; apt-get update -q; apt-get install -qy --no-install-recommends $common dbus python3-dbusmock libgl1-mesa-dri libegl1 libglib2.0-bin xwayland x11-utils nodejs ca-certificates ${{ matrix.get }}
+          elif command -v dnf; then dnf install -qy --setopt=install_weak_deps=False $common dbus-daemon dbus-tools util-linux python3-dbusmock mesa-dri-drivers glib2 xorg-x11-server-Xwayland xdpyinfo nodejs ${{ matrix.get }}
+          else pacman -Syu --noconfirm --needed ${common/mesa-vulkan-drivers/vulkan-swrast} dbus glib2 mesa python-dbusmock libcap xorg-xwayland xorg-xdpyinfo nodejs ${{ matrix.get }}; fi; } > /tmp/install.txt 2>&1 || tail -15 /tmp/install.txt | tee bad.txt
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           persist-credentials: false
       - name: Ask it
         run: |
-          useradd -m tester; mkdir -p /tmp/.X11-unix; chmod 1777 /tmp/.X11-unix; chown -R tester .
-          { . /etc/os-release; echo "$PRETTY_NAME"; tail -5 /tmp/install.txt; su tester -c "timeout 90 bash test/ci/wayland.sh ${{ matrix.desk }} bash test/ci/probe.sh"; } > /tmp/probe.txt 2>&1 || true
+          useradd -m tester; echo 'tester ALL=(ALL) NOPASSWD: ALL' > /etc/sudoers.d/tester; dbus-uuidgen --ensure 2> /dev/null; mkdir -p /tmp/.X11-unix; chmod 1777 /tmp/.X11-unix; chown -R tester .
+          { . /etc/os-release; echo "$PRETTY_NAME"; su tester -c "timeout 80 bash test/ci/wayland.sh ${{ matrix.desk }} bash test/ci/probe.sh"; } 2>&1 | grep -avE 'portal-WARNING|^$|Gtk-WARNING' > /tmp/probe.txt || true
           node test/ci/report.mjs "Probe ${{ matrix.on }} ${{ matrix.desk }}" /tmp/probe.txt
