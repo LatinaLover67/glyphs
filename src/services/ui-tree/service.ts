@@ -10,9 +10,9 @@ type Unnumbered<T> = T extends { id: number } ? Omit<T, 'id'> : never;
  * agent works from the picture alone.
  */
 export class UiTreeService {
-  private host: UtilityProcess | null = null;
+  /** Each process with its own open questions: one that was replaced may end long after the next has started. */
+  private host: { process: UtilityProcess; waiting: Map<number, (v: unknown) => void> } | null = null;
   private seq = 0;
-  private readonly waiting = new Map<number, (v: unknown) => void>();
   private readonly hostPath: string;
 
   constructor(hostPath: string) {
@@ -21,36 +21,37 @@ export class UiTreeService {
 
   start(): void {
     if (this.host) return;
-    const host = utilityProcess.fork(this.hostPath, [String(process.pid)], { serviceName: 'Accessibility reader', stdio: 'inherit' });
+    const waiting = new Map<number, (v: unknown) => void>();
+    const host = { process: utilityProcess.fork(this.hostPath, [String(process.pid)], { serviceName: 'Accessibility reader', stdio: 'inherit' }), waiting };
     this.host = host;
-    host.on('message', (m: { id: number; value?: unknown }) => {
-      this.waiting.get(m.id)?.(m.value ?? null);
-      this.waiting.delete(m.id);
+    host.process.on('message', (m: { id: number; value?: unknown }) => {
+      waiting.get(m.id)?.(m.value ?? null);
+      waiting.delete(m.id);
     });
-    host.once('exit', () => {
+    host.process.once('exit', () => {
       if (this.host === host) this.host = null;
-      for (const resolve of this.waiting.values()) resolve(null);
-      this.waiting.clear();
+      for (const resolve of waiting.values()) resolve(null);
+      waiting.clear();
     });
   }
 
   private ask<T>(req: Unnumbered<UiRequest>, timeoutMs: number): Promise<T | null> {
     this.start();
-    const id = ++this.seq;
+    const id = ++this.seq, host = this.host!;
     return new Promise((resolve) => {
       const timer = setTimeout(() => {
         if (process.env.GLYPHS_TRACE) console.error('controls: no answer in time', req.t);
         // The target app is hanging the call. Replace the process so the next read is not queued behind it.
-        this.host?.kill();
-        this.host = null;
-        this.waiting.delete(id);
+        host.process.kill();
+        if (this.host === host) this.host = null;
+        host.waiting.delete(id);
         resolve(null);
       }, timeoutMs);
-      this.waiting.set(id, (v) => {
+      host.waiting.set(id, (v) => {
         clearTimeout(timer);
         resolve(v as T | null);
       });
-      this.host!.postMessage({ ...req, id });
+      host.process.postMessage({ ...req, id });
     });
   }
 
@@ -67,7 +68,7 @@ export class UiTreeService {
   }
 
   stop(): void {
-    this.host?.kill();
+    this.host?.process.kill();
     this.host = null;
   }
 }

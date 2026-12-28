@@ -55,7 +55,8 @@ await step('voice', async () => {
   const heard = await timed('first one written down', write);
   await timed('and again', write);
   console.log('heard:', heard);
-  assert.match(heard, /open my notes,? and write that the meeting starts at (five|5)/i);
+  // Where it hears a pause is a matter of taste.
+  assert.match(heard.replace(/[^\w ]/g, '').toLowerCase(), /open my notes and write that the meeting starts at (five|5)/);
 });
 await step('claude', async () => {
   const inside = claude as unknown as { install(file: unknown, signal: AbortSignal): Promise<void>; program(): { exe: string } | null; folder: string };
