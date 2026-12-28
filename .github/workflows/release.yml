@@ -160,7 +160,7 @@ jobs:
     if: needs.build.outputs.new == 'yes'
     strategy:
       matrix:
-        os: [ubuntu-22.04]
+        include: [{ os: ubuntu-22.04, for: linux }]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     permissions:
@@ -187,20 +187,21 @@ jobs:
       - name: Pass it on
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: release-${{ matrix.os }}
+          name: release-${{ matrix.for }}
           path: release/publish
           if-no-files-found: error
           compression-level: 0
           retention-days: 5
           overwrite: true
 
+  # GitHub gives up after a quarter of an hour when it has no Mac free, which is often so
+  # for those with an Apple chip. So it is asked again. Either system makes the same app.
   mac:
     needs: build
     if: needs.build.outputs.new == 'yes'
     strategy:
-      fail-fast: false
-      matrix: &macs
-        os: [macos-15, macos-15-intel]
+      matrix:
+        include: [{ os: macos-15, for: mac-arm64 }]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     permissions:
@@ -208,13 +209,64 @@ jobs:
     defaults: *bash
     steps: *pack
 
-  # GitHub gives up after a quarter of an hour when it has no Mac free. So it is asked once more.
-  mac-again:
+  mac-2:
     needs: [build, mac]
     if: ${{ !cancelled() && needs.build.outputs.new == 'yes' && needs.mac.result != 'success' }}
     strategy:
-      fail-fast: false
-      matrix: *macs
+      matrix:
+        include: [{ os: macos-26, for: mac-arm64 }]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    defaults: *bash
+    steps: *pack
+
+  mac-3:
+    needs: [build, mac, mac-2]
+    if: ${{ !cancelled() && needs.build.outputs.new == 'yes' && needs.mac.result != 'success' && needs.mac-2.result != 'success' }}
+    strategy:
+      matrix:
+        include: [{ os: macos-15, for: mac-arm64 }]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    defaults: *bash
+    steps: *pack
+
+  mac-4:
+    needs: [build, mac, mac-2, mac-3]
+    if: ${{ !cancelled() && needs.build.outputs.new == 'yes' && needs.mac.result != 'success' && needs.mac-2.result != 'success' && needs.mac-3.result != 'success' }}
+    strategy:
+      matrix:
+        include: [{ os: macos-26, for: mac-arm64 }]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    defaults: *bash
+    steps: *pack
+
+  mac-intel:
+    needs: build
+    if: needs.build.outputs.new == 'yes'
+    strategy:
+      matrix:
+        include: [{ os: macos-15-intel, for: mac-x64 }]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    defaults: *bash
+    steps: *pack
+
+  mac-intel-2:
+    needs: [build, mac-intel]
+    if: ${{ !cancelled() && needs.build.outputs.new == 'yes' && needs.mac-intel.result != 'success' }}
+    strategy:
+      matrix:
+        include: [{ os: macos-15-intel, for: mac-x64 }]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     permissions:
@@ -224,9 +276,9 @@ jobs:
 
   # The only part that may write, and it runs nothing but GitHub's own tools.
   publish:
-    needs: [build, linux, mac, mac-again]
+    needs: [build, linux, mac, mac-2, mac-3, mac-4, mac-intel, mac-intel-2]
     # Only when every system has its files.
-    if: ${{ !cancelled() && needs.build.result == 'success' && needs.build.outputs.new == 'yes' && needs.linux.result == 'success' && (needs.mac.result == 'success' || needs.mac-again.result == 'success') }}
+    if: ${{ !cancelled() && needs.build.result == 'success' && needs.build.outputs.new == 'yes' && needs.linux.result == 'success' && (needs.mac.result == 'success' || needs.mac-2.result == 'success' || needs.mac-3.result == 'success' || needs.mac-4.result == 'success') && (needs.mac-intel.result == 'success' || needs.mac-intel-2.result == 'success') }}
     runs-on: windows-latest
     timeout-minutes: 15
     permissions:
