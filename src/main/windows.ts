@@ -67,6 +67,21 @@ const WATCH_MS = 25;
 /** How often the page has to show that it is alive, and how many times in a row it may fail to. */
 const PULSE_MS = 3000, MISSES = 4;
 
+/** After a window came back, some window managers on Linux have forgotten that clicks go through it. */
+const AGAIN_MS = [60, 300, 1000];
+/** The corners of the panel, as in panel.css. */
+const CORNER = 27;
+
+/** A box with round corners, put together from rows, for windows that cannot be see-through. */
+export function rounded(r: Rect, radius = CORNER): Rect[] {
+  const x = Math.floor(r.x), y = Math.floor(r.y), width = Math.ceil(r.width), height = Math.ceil(r.height), round = Math.min(radius, width >> 1, height >> 1);
+  const rows = Array.from({ length: round }, (_, i) => Math.ceil(round - Math.sqrt(round ** 2 - (round - i - 0.5) ** 2)));
+  return [
+    ...rows.flatMap((off, i) => [y + i, y + height - 1 - i].map((at) => ({ x: x + off, y: at, width: width - 2 * off, height: 1 }))),
+    { x, y: y + round, width, height: height - 2 * round },
+  ].filter((p) => p.width > 0 && p.height > 0);
+}
+
 /**
  * The floating assistant. The window is larger than what is drawn and lets the
  * mouse through everywhere except over visible controls, which avoids resizing
@@ -146,7 +161,7 @@ export class PanelWindow {
     this.solid = solid;
     this.glass?.shape(glass, glass.radius, glass.opacity);
     // Where nothing can be see-through, the window itself is cut to what is drawn on it.
-    if (!seeThrough()) this.win.setShape(solid.map((r) => ({ x: Math.floor(r.x), y: Math.floor(r.y), width: Math.ceil(r.width), height: Math.ceil(r.height) })));
+    if (!seeThrough()) this.win.setShape(solid.flatMap((r) => rounded(r)));
     // It grows upwards. Near the top of the screen it has to come down for that.
     const b = this.win.getBounds();
     if (b.y + Math.min(...solid.map((r) => r.y)) < screen.getDisplayMatching(b).workArea.y) this.move(0, 0);
@@ -240,6 +255,7 @@ export class PanelWindow {
     if (arriving) this.win.webContents.send('panel', 'arrive');
     this.watch ??= setInterval(this.aim, WATCH_MS);
     this.aim();
+    if (process.platform === 'linux') for (const ms of AGAIN_MS) setTimeout(() => { if (!this.win.isDestroyed()) this.win.setIgnoreMouseEvents(this.through); }, ms);
     this.report();
     if (arriving) this.onVisible();
   }
@@ -330,6 +346,7 @@ export class Overlays implements OverlayPort {
     win.setIgnoreMouseEvents(true);
     win.setContentProtection(!this.settings().privacy.visibleInRecordings);
     win.setBounds(display.bounds);
+    if (process.platform === 'linux') win.on('show', () => { for (const ms of AGAIN_MS) setTimeout(() => { if (!win.isDestroyed()) win.setIgnoreMouseEvents(true); }, ms); });
     this.windows.set(display.id, win);
     this.ready.set(display.id, new Promise((r) => win.webContents.once('did-finish-load', () => setTimeout(r, 30))));
     return win;
