@@ -8,7 +8,7 @@
  */
 import { app, nativeImage, screen, systemPreferences, type BrowserWindow } from 'electron';
 import assert from 'node:assert/strict';
-import type { ChildProcess } from 'node:child_process';
+import { spawnSync, type ChildProcess } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -99,7 +99,7 @@ const results: { name: string; ok: boolean; ms: number; note?: string; error?: s
 let abortAll = false;
 
 async function check(name: string, run: () => Promise<string | void>): Promise<void> {
-  if (abortAll || (only && !name.includes(only))) return;
+  if (abortAll || (only && !only.split('|').some((o) => name.includes(o)))) return;
   const t = Date.now();
   try {
     const note = await run();
@@ -109,7 +109,11 @@ async function check(name: string, run: () => Promise<string | void>): Promise<v
     results.push({ name, ok: false, ms: Date.now() - t, error: (err as Error).message });
     console.log(`FAIL  ${name}\n      ${(err as Error).message.split('\n').slice(0, 14).join('\n      ')}`);
   }
+  if (linux && process.env.GLYPHS_TRACE) console.log(under(1000, 400));
 }
+
+/** Which windows would get a click there. */
+const under = (x: number, y: number): string => spawnSync('python3', [join(root, 'test', 'ci', 'stack.py'), String(x), String(y)], { encoding: 'utf8', timeout: 5000 }).stdout;
 
 async function main(): Promise<void> {
   mkdirSync(shots, { recursive: true });
