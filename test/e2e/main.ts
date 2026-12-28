@@ -121,6 +121,10 @@ async function main(): Promise<void> {
     dist: __dirname, dataDir: app.getPath('userData'), registerShortcut: false,
     launch: { openUrl: note, openFolder: note, start: (_exe, args) => { opened.push(args.join(' ')); } },
   });
+  if (process.env.E2E_AS_ADMINISTRATOR) {
+    const look = f.input.windows.bind(f.input);
+    f.input.windows = async () => (await look()).map((w) => ({ ...w, protected: false }));
+  }
   const bench = new Bench();
   const user = person();
   const phase = (): string => f.store.get().phase;

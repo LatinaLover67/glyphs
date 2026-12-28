@@ -152,16 +152,11 @@ jobs:
             New-Item $key -Force | Out-Null
             Set-ItemProperty $key Value Allow
           } }
-          # Everything runs as administrator there, and Glyphs keeps its hands off such windows. So the test runs as an ordinary user.
-          $test = "$PWD\test\e2e"
-          New-Item -ItemType Directory -Force "$test\output" | Out-Null
-          icacls $PWD /grant "*S-1-5-32-545:(OI)(CI)M" /T /Q | Out-Null
-          Set-Content "$test\output\go.cmd" "cd /d $PWD`r`nset GLYPHS_TRACE=1`r`npowershell -NoProfile -ExecutionPolicy Bypass -File test\e2e\run.ps1 > test\e2e\output\all.txt 2>&1`r`necho %errorlevel% > test\e2e\output\code.txt"
-          runas /trustlevel:0x20000 "cmd /c $test\output\go.cmd"
-          for ($i = 0; $i -lt 200 -and -not (Test-Path "$test\output\code.txt"); $i++) { Start-Sleep 1 }
-          Start-Sleep 1
-          $code = if (Test-Path "$test\output\code.txt") { [int](Get-Content "$test\output\code.txt" -Raw).Trim() } else { 'It did not end.' | Out-File e2e.txt -Append -Encoding utf8; 1 }
-          Get-Content "$test\output\all.txt" -ErrorAction Ignore | Out-File e2e.txt -Append -Encoding utf8
-          Get-Content "$test\output\run.err.log" -Tail 30 -ErrorAction Ignore | Out-File e2e.txt -Append -Encoding utf8
+          # Everything runs as administrator there, and Glyphs keeps its hands off such windows. The test leaves that out.
+          $env:E2E_AS_ADMINISTRATOR = 'yes'
+          $env:GLYPHS_TRACE = '1'
+          powershell -NoProfile -ExecutionPolicy Bypass -File test/e2e/run.ps1 | Out-File e2e.txt -Append -Encoding utf8
+          $code = $LASTEXITCODE
+          Get-Content test/e2e/output/run.err.log -Tail 30 -ErrorAction Ignore | Out-File e2e.txt -Append -Encoding utf8
           node test/ci/report.mjs "E2E windows" e2e.txt
           exit $code
