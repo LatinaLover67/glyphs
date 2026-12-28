@@ -6,7 +6,7 @@
  *
  * Takes over the primary screen for well under a minute. Run: npm run test:e2e
  */
-import { app, nativeImage, screen, type BrowserWindow } from 'electron';
+import { app, nativeImage, screen, systemPreferences, type BrowserWindow } from 'electron';
 import assert from 'node:assert/strict';
 import type { ChildProcess } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
@@ -444,7 +444,10 @@ async function main(): Promise<void> {
     let caption = '';
     const watch = setInterval(() => { caption ||= f.store.get().voice.caption; }, 10);
     f.voice.toggle();
-    await until('the microphone', () => f.store.get().voice.status === 'listening', 9000);
+    await until('the microphone', () => f.store.get().voice.status === 'listening', 9000).catch((err: Error) => {
+      const allowed = linux ? 'no such list' : systemPreferences.getMediaAccessStatus('microphone');
+      throw new Error(`${err.message}\n${JSON.stringify({ voice: f.store.get().voice, allowed, said: f.store.get().messages.slice(-2).map((m) => m.text) })}`);
+    });
     await sleep(4000);
     await save(f.panel.win, 'panel-listening');
     f.voice.toggle();
