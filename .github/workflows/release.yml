@@ -155,20 +155,20 @@ jobs:
           retention-days: 5
 
   # The same version for macOS and Linux, each made on the system it is for.
-  others:
+  linux:
     needs: build
     if: needs.build.outputs.new == 'yes'
     strategy:
       matrix:
-        os: [macos-15, macos-15-intel, ubuntu-22.04]
+        os: [ubuntu-22.04]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     permissions:
       contents: read
-    defaults:
+    defaults: &bash
       run:
         shell: bash
-    steps:
+    steps: &pack
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           persist-credentials: false
@@ -192,11 +192,41 @@ jobs:
           if-no-files-found: error
           compression-level: 0
           retention-days: 5
+          overwrite: true
+
+  mac:
+    needs: build
+    if: needs.build.outputs.new == 'yes'
+    strategy:
+      fail-fast: false
+      matrix: &macs
+        os: [macos-15, macos-15-intel]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    defaults: *bash
+    steps: *pack
+
+  # GitHub gives up after a quarter of an hour when it has no Mac free. So it is asked once more.
+  mac-again:
+    needs: [build, mac]
+    if: ${{ !cancelled() && needs.build.outputs.new == 'yes' && needs.mac.result != 'success' }}
+    strategy:
+      fail-fast: false
+      matrix: *macs
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    defaults: *bash
+    steps: *pack
 
   # The only part that may write, and it runs nothing but GitHub's own tools.
   publish:
-    needs: [build, others]
-    if: needs.build.outputs.new == 'yes'
+    needs: [build, linux, mac, mac-again]
+    # Only when every system has its files.
+    if: ${{ !cancelled() && needs.build.result == 'success' && needs.build.outputs.new == 'yes' && needs.linux.result == 'success' && (needs.mac.result == 'success' || needs.mac-again.result == 'success') }}
     runs-on: windows-latest
     timeout-minutes: 15
     permissions:
