@@ -1,0 +1,109 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { triggerOf } from '../../src/main/wayland/shortcuts.ts';
+import { extensionFiles } from '../../src/main/wayland/extension.ts';
+import type { UserEvent } from '../../src/services/input/driver.ts';
+import { Ears } from '../../src/services/input/wayland/ears.ts';
+import { CODES, Keymap } from '../../src/services/input/wayland/keyboard.ts';
+import { wishes } from '../../src/services/native/pipewire.ts';
+import { entries, options } from '../../src/services/native/portal.ts';
+import { around, pack, unpack } from '../../src/services/native/wayland.ts';
+
+test('messages to a Wayland desktop arrive as they were sent', () => {
+  const args = [7, -5, 1.5, 'wl_seat', Buffer.from([1, 2, 3, 4, 5]), 42];
+  const { bytes, files } = pack(3, 2, 'uifsah', args);
+  assert.deepEqual(files, [42]);
+  assert.equal(bytes.readUInt32LE(0), 3);
+  assert.equal(bytes.readUInt32LE(4) & 0xffff, 2);
+  assert.equal(bytes.readUInt32LE(4) >>> 16, bytes.length);
+  assert.equal(bytes.length % 4, 0);
+  assert.deepEqual(unpack('uifsah', bytes.subarray(8), files), args);
+  // The one that every program begins with: get_registry with the new number 2.
+  assert.equal(pack(1, 1, 'n', [2]).bytes.toString('hex'), '0100000001000c0002000000');
+});
+
+test('the box around all screens', () => {
+  assert.deepEqual(around([{ x: 0, y: 0, width: 1920, height: 1080 }, { x: -1280, y: 200, width: 1280, height: 1024 }]), { x: -1280, y: 0, width: 3200, height: 1224 });
+  assert.deepEqual(around([]), { x: 0, y: 0, width: 0, height: 0 });
+});
+
+test('the keyboard has every character, and only learns the rare ones', () => {
+  const k = new Keymap();
+  assert.deepEqual(k.find('a'), { code: 30, shifted: false, fresh: false });
+  assert.deepEqual(k.find('A'), { code: 30, shifted: true, fresh: false });
+  assert.deepEqual(k.find('"'), { code: 40, shifted: true, fresh: false });
+  assert.deepEqual(k.find(' '), { code: CODES.space, shifted: false, fresh: false });
+  const odd = k.find('漢');
+  assert.equal(odd.fresh, true);
+  assert.deepEqual(k.find('漢'), { ...odd, fresh: false });
+  assert.match(k.text(), new RegExp(`key <K${odd.code}> \\{ \\[ U6F22 \\] \\};`));
+  assert.match(k.text(), /key <K30> \{ \[ U0061, U0041 \] \};/);
+  // More of them than there are free keys: the oldest gives its place away.
+  for (let i = 0; i < 60; i++) k.find(String.fromCodePoint(0x4e00 + i));
+  assert.equal(k.find('漢').fresh, true);
+  assert.ok(new Set([...k.text().matchAll(/<K(\d+)> = /g)].map((m) => m[1])).size === [...k.text().matchAll(/<K(\d+)> = /g)].length, 'a key is there twice');
+});
+
+test('on Wayland it tells the user from itself', () => {
+  let now = 1000;
+  const heard: UserEvent[] = [], ears = new Ears(() => now), pass = (ms: number): void => { now += ms; ears.tick(); };
+  ears.start((e) => heard.push(e));
+  // Its own click, and what the desktop says about it right after.
+  ears.acting({ x: 10, y: 10 });
+  ears.used();
+  ears.done();
+  pass(20);
+  ears.used();
+  ears.at({ x: 10, y: 10 });
+  pass(200);
+  assert.equal(heard.length, 0);
+  // A key: something was used, and the pointer stays where it is.
+  ears.used();
+  pass(30);
+  const kinds = (): string[] => heard.map((e) => e.kind);
+  assert.deepEqual(kinds(), []);
+  pass(40);
+  assert.deepEqual(kinds(), ['some']);
+  // The mouse: the news comes first, the movement a moment later. That is no key.
+  pass(500);
+  heard.length = 0;
+  ears.used();
+  pass(30);
+  ears.at({ x: 60, y: 10 });
+  pass(200);
+  assert.deepEqual(heard, [{ kind: 'move', x: 60, y: 10 }]);
+  // Trembling is nothing, and after the end nobody listens.
+  heard.length = 0;
+  pass(500);
+  ears.at({ x: 61, y: 11 });
+  ears.stop();
+  ears.used();
+  pass(200);
+  assert.deepEqual(heard, []);
+});
+
+test('keys in the words of the desktop', () => {
+  for (const [ours, theirs] of [['F9', 'F9'], ['CommandOrControl+Alt+G', 'CTRL+ALT+g'], ['Super+Space', 'LOGO+space'], ['ScrollLock', 'Scroll_Lock']] as const) assert.equal(triggerOf(ours), theirs);
+  // By itself it only does something together with others.
+  assert.equal(triggerOf('ControlRight'), null);
+});
+
+test('what the portal is asked and answers', () => {
+  assert.match(options({ types: 'uint32 3' }), /^\{'types': <uint32 3>\}$/);
+  assert.deepEqual(entries([['restore_token', 'abc'], ['devices', 3]]), { restore_token: 'abc', devices: 3 });
+  assert.deepEqual(entries(undefined), {});
+  // Each one is a whole object: a length, and then so many bytes, in steps of eight.
+  for (const pod of wishes()) assert.ok(pod.length % 8 === 0 && pod.readUInt32LE(0) + 8 === pod.length, `${pod.readUInt32LE(0)} of ${pod.length}`);
+});
+
+test('the extension for GNOME fits old and new versions, and answers nobody without the key', () => {
+  for (const major of [42, 44, 45, 49, 50]) {
+    const files = extensionFiles(major) as Record<string, string>;
+    const meta = JSON.parse(files['metadata.json']!) as { uuid: string; 'shell-version': string[] };
+    assert.equal(meta.uuid, 'windows@glyphs.app');
+    assert.ok(meta['shell-version'].includes(String(major)));
+    assert.equal(/^import /m.test(files['extension.js']!), major >= 45);
+    assert.equal(/imports\.gi/.test(files['extension.js']!), major < 45);
+    assert.equal([...files['extension.js']!.matchAll(/this\._check\(key\)/g)].length, 3);
+  }
+});

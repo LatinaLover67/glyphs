@@ -55,12 +55,11 @@ function askOnce(line: Line, question: Buffer, complete: (all: Buffer) => boolea
 
 interface SwayNode { id: number; type: string; name: string | null; pid?: number; app_id?: string | null; window_properties?: { class?: string }; rect: Box; window_rect?: Box; focused: boolean; visible?: boolean; nodes?: SwayNode[]; floating_nodes?: SwayNode[]; focus?: number[] }
 
-/** Also i3, whose words it uses. */
-export function swayShell(path: string): Shell | null {
-  const names = appNames();
+/** Asks Sway something in the words of i3. Null when it does not answer. */
+export function swayAsk(path: string): ((kind: number, text?: string) => unknown) | null {
   let line = Line.to(path);
   if (!line) return null;
-  const ask = (kind: number, text = ''): unknown => {
+  return (kind: number, text = ''): unknown => {
     const head = Buffer.alloc(14), body = Buffer.from(text);
     head.write('i3-ipc', 'latin1');
     head.writeUInt32LE(body.length, 6);
@@ -71,6 +70,11 @@ export function swayShell(path: string): Shell | null {
     if (all.length < 14) { line.close(); line = null; return null; }
     return JSON.parse(all.toString('utf8', 14));
   };
+}
+
+export function swayShell(path: string): Shell | null {
+  const names = appNames(), ask = swayAsk(path);
+  if (!ask) return null;
   return {
     windows() {
       const out: WindowInfo[] = [];

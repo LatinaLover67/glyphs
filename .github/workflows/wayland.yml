@@ -28,7 +28,7 @@ jobs:
     container:
       image: ${{ matrix.on }}
       options: --privileged
-    timeout-minutes: 12
+    timeout-minutes: 20
     defaults:
       run:
         shell: bash
@@ -36,9 +36,9 @@ jobs:
       - name: Install a desktop
         run: |
           common="pipewire wireplumber xdg-desktop-portal wayland-utils git sudo mesa-vulkan-drivers at-spi2-core"
-          { if command -v apt-get; then export DEBIAN_FRONTEND=noninteractive; apt-get update -q; apt-get install -qy --no-install-recommends $common dbus python3-dbusmock libgl1-mesa-dri libegl1 libglib2.0-bin xwayland x11-utils libx11-6 libxi6 libxtst6 libatomic1 imagemagick ca-certificates python3-gi gir1.2-gtk-3.0 fonts-dejavu fonts-noto-cjk ${{ matrix.get }}
-          elif command -v dnf; then dnf install -qy --setopt=install_weak_deps=False $common dbus-daemon dbus-tools util-linux python3-dbusmock mesa-dri-drivers glib2 xorg-x11-server-Xwayland xdpyinfo libX11 libXi libXtst libatomic ImageMagick python3-gobject gtk3 tar xz dejavu-sans-fonts ${{ matrix.get }}
-          else pacman -Syu --noconfirm --needed ${common/mesa-vulkan-drivers/vulkan-swrast} dbus glib2 mesa python-dbusmock libcap xorg-xwayland xorg-xdpyinfo libxtst libxi imagemagick python-gobject gtk3 ttf-dejavu ${{ matrix.get }}; fi; } > /tmp/install.txt 2>&1 || tail -15 /tmp/install.txt | tee bad.txt
+          { if command -v apt-get; then export DEBIAN_FRONTEND=noninteractive; apt-get update -q; apt-get install -qy --no-install-recommends $common dbus python3-dbusmock libgl1-mesa-dri libegl1 libglib2.0-bin xwayland x11-utils libx11-6 libxi6 libxtst6 libatomic1 imagemagick libnss3 libasound2t64 libgbm1 libnotify4 libgtk-3-0t64 espeak-ng curl ca-certificates python3-gi gir1.2-gtk-3.0 fonts-dejavu fonts-noto-cjk ${{ matrix.get }}
+          elif command -v dnf; then dnf install -qy --setopt=install_weak_deps=False $common dbus-daemon dbus-tools util-linux python3-dbusmock mesa-dri-drivers glib2 xorg-x11-server-Xwayland xdpyinfo libX11 libXi libXtst libatomic ImageMagick nss alsa-lib mesa-libgbm libnotify espeak-ng curl python3-gobject gtk3 tar xz dejavu-sans-fonts ${{ matrix.get }}
+          else pacman -Syu --noconfirm --needed ${common/mesa-vulkan-drivers/vulkan-swrast} dbus glib2 mesa python-dbusmock libcap xorg-xwayland xorg-xdpyinfo libxtst libxi imagemagick nss alsa-lib libnotify espeak-ng curl python-gobject gtk3 ttf-dejavu ${{ matrix.get }}; fi; } > /tmp/install.txt 2>&1 || tail -15 /tmp/install.txt | tee bad.txt
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           persist-credentials: false
@@ -56,3 +56,9 @@ jobs:
           im=$(command -v magick || command -v convert)
           if [ -f /tmp/seen.ppm ]; then $im /tmp/seen.ppm -resize 960x -quality 70 /tmp/seen.jpg; node test/ci/report.mjs "Sees ${{ matrix.on }} ${{ matrix.desk }}" /tmp/seen.jpg 6; fi
           if [ -s /tmp/asked.png ]; then $im /tmp/asked.png -resize 1200x -quality 75 /tmp/asked.jpg; node test/ci/report.mjs "Asked ${{ matrix.on }} ${{ matrix.desk }}" /tmp/asked.jpg 8; fi
+      - name: The whole app
+        run: |
+          node node_modules/electron/install.js; chown root node_modules/electron/dist/chrome-sandbox; chmod 4755 node_modules/electron/dist/chrome-sandbox
+          { su tester -c "PATH=$PATH GLYPHS_TRACE=1 timeout 400 bash test/ci/wayland.sh ${{ matrix.desk }} bash test/e2e/run.sh"; } 2>&1 | grep -avE 'portal-WARNING|^$|Gtk-WARNING|xkbcomp|keysym' | tail -150 > /tmp/e2e.txt || true
+          node test/ci/report.mjs "App ${{ matrix.on }} ${{ matrix.desk }}" /tmp/e2e.txt
+          node test/ci/report.mjs "Desk ${{ matrix.on }} ${{ matrix.desk }}" test/e2e/output/desktop-teaching.jpg 9

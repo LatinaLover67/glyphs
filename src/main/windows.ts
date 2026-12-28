@@ -7,7 +7,8 @@ import type { Rect } from '../services/input/protocol.ts';
 import type { OverlayPort } from '../services/agent/ports.ts';
 import type { Desktop } from './desktop.ts';
 import { createGlass, type Glass } from './glass.ts';
-import { frameToo, letThrough, seeThrough } from './linux.ts';
+import { bare, clicksOnly, frameToo, letThrough, seeThrough } from './linux.ts';
+import { placeInSway } from './wayland/sway.ts';
 
 export const ORIGIN = 'app://glyphs';
 
@@ -64,6 +65,9 @@ const PANEL = { width: 508, height: 680, margin: 14 };
 const LEAVE_MS = 150;
 /** How often it is checked whether the mouse is on the panel. */
 const WATCH_MS = 25;
+/** Desktops that put windows side by side leave this kind alone, and so do all others. */
+const TILING = process.platform === 'linux' && (Boolean(process.env.SWAYSOCK || process.env.HYPRLAND_INSTANCE_SIGNATURE || process.env.I3SOCK || process.env.NIRI_SOCKET) || /river|bspwm|awesome|qtile|xmonad|dwm/i.test(process.env.XDG_CURRENT_DESKTOP ?? ''));
+const kind = process.platform === 'darwin' ? { type: 'panel' as const } : TILING ? { type: 'toolbar' as const } : {};
 /** How often the page has to show that it is alive, and how many times in a row it may fail to. */
 const PULSE_MS = 3000, MISSES = 4;
 
@@ -93,11 +97,17 @@ export class PanelWindow {
   /** Clicks go to what is behind. */
   private through = true;
   private ticks = 0;
+  /** On Wayland: it says where it takes clicks, and what it said last. */
+  private readonly byShape: boolean;
+  private shape = '';
   private dragging = false;
   private watch: NodeJS.Timeout | null = null;
   private aside = 0;
   private held: Point = { x: 0, y: 0 };
   private leaving: ReturnType<typeof setTimeout> | null = null;
+  /** Where it is, on a desktop that does not listen to windows. */
+  private at: Point | null = null;
+  private readonly home: Point;
   private readonly glass: Glass | null;
   private readonly onLayout: (rects: Rect[], focused: boolean) => void;
   /** It came or went, however that happened. */
@@ -106,20 +116,21 @@ export class PanelWindow {
   constructor(paths: WindowPaths, roles: Roles, settings: Settings, onLayout: (rects: Rect[], focused: boolean) => void) {
     this.onLayout = onLayout;
     const area = screen.getPrimaryDisplay().workArea;
+    this.home = { x: Math.round(area.x + (area.width - PANEL.width) / 2), y: area.y + area.height - PANEL.height - PANEL.margin };
     this.win = create(paths, roles, 'panel', {
       title: APP_NAME,
       width: PANEL.width,
       height: PANEL.height,
-      x: Math.round(area.x + (area.width - PANEL.width) / 2),
-      y: area.y + area.height - PANEL.height - PANEL.margin,
+      ...this.home,
       frame: false, transparent: true, hasShadow: false, resizable: false, maximizable: false, minimizable: false, fullscreenable: false,
       skipTaskbar: true, alwaysOnTop: true,
-      ...(process.platform === 'darwin' ? { type: 'panel' as const } : {}),
+      ...kind,
     });
     this.win.setAlwaysOnTop(true, 'screen-saver', 2);
     this.win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
     this.win.setContentProtection(!settings.privacy.visibleInRecordings);
-    this.win.setIgnoreMouseEvents(true);
+    this.byShape = clicksOnly(this.win, []);
+    this.win.setIgnoreMouseEvents(!this.byShape && !bare());
     this.glass = createGlass(this.win);
     this.revive();
     this.win.on('focus', () => this.report());
@@ -150,8 +161,12 @@ export class PanelWindow {
   /** Visible control areas in desktop coordinates. */
   get rects(): Rect[] {
     if (!this.visible) return [];
-    const b = this.win.getBounds();
+    const b = this.bounds;
     return this.solid.map((r) => ({ x: b.x + r.x, y: b.y + r.y, width: r.width, height: r.height }));
+  }
+
+  private get bounds(): Rect {
+    return { ...this.win.getBounds(), ...this.at };
   }
 
   private report(): void {
@@ -164,7 +179,7 @@ export class PanelWindow {
     // Where nothing can be see-through, the window itself is cut to what is drawn on it.
     if (!seeThrough()) this.win.setShape(solid.flatMap((r) => rounded(r)));
     // It grows upwards. Near the top of the screen it has to come down for that.
-    const b = this.win.getBounds();
+    const b = this.bounds;
     if (b.y + Math.min(...solid.map((r) => r.y)) < screen.getDisplayMatching(b).workArea.y) this.move(0, 0);
     this.report();
   }
@@ -177,6 +192,17 @@ export class PanelWindow {
    */
   private readonly aim = (): void => {
     if (this.win.isDestroyed()) return this.rest();
+    if (this.byShape) {
+      const { scaleFactor } = screen.getDisplayMatching(this.win.getBounds());
+      const boxes = this.aside || !this.visible ? [] : this.solid.map((r) => ({ x: r.x * scaleFactor, y: r.y * scaleFactor, width: r.width * scaleFactor, height: r.height * scaleFactor }));
+      const now = JSON.stringify(boxes);
+      // Now and then again, because the window may have been given another shape in the meantime.
+      if (now === this.shape && ++this.ticks % 12) return;
+      this.shape = now;
+      clicksOnly(this.win, boxes);
+      return;
+    }
+    if (bare()) return;
     const { x, y } = screen.getCursorScreenPoint();
     // A quick hand gets ahead of the panel while dragging it.
     const over = !this.aside && this.visible && (this.dragging || this.rects.some((r) => x >= r.x && y >= r.y && x < r.x + r.width && y < r.y + r.height));
@@ -256,6 +282,12 @@ export class PanelWindow {
       this.win.webContents.send('focus', null);
     }
     this.win.moveTop();
+    // It is put into the middle when it appears, a moment after it was asked to.
+    if (arriving) for (const ms of [0, 60, 250]) setTimeout(() => {
+      if (this.win.isDestroyed() || !this.visible) return;
+      const to = this.at ?? this.home;
+      if (placeInSway(this.win, to)) { this.at = to; this.report(); }
+    }, ms);
     if (arriving) this.win.webContents.send('panel', 'arrive');
     this.watch ??= setInterval(this.aim, WATCH_MS);
     this.aim();
@@ -278,7 +310,7 @@ export class PanelWindow {
   }
 
   grab(): void {
-    this.held = this.win.getBounds();
+    this.held = this.bounds;
     this.dragging = true;
   }
 
@@ -288,22 +320,22 @@ export class PanelWindow {
 
   /** Counted from where it was grabbed, so that it stays under the mouse even after bumping into an edge. */
   drag(dx: number, dy: number): void {
-    const b = this.win.getBounds();
+    const b = this.bounds;
     this.move(this.held.x + dx - b.x, this.held.y + dy - b.y);
   }
 
   move(dx: number, dy: number): void {
-    const b = this.win.getBounds();
+    const b = this.bounds;
     const visible = this.solid.reduce((u, r) => ({ top: Math.min(u.top, r.y), bottom: Math.max(u.bottom, r.y + r.height) }), { top: Infinity, bottom: 0 });
     if (!visible.bottom) return;
     const area = screen.getDisplayNearestPoint({ x: b.x + b.width / 2 + dx, y: b.y + visible.bottom + dy - 20 }).workArea;
     const clamp = (v: number, lo: number, hi: number): number => Math.max(lo, Math.min(hi, v));
-    this.win.setBounds({
+    const to = {
       x: Math.round(clamp(b.x + dx, area.x - 20, area.x + area.width - b.width + 20)),
       y: Math.round(clamp(b.y + dy, area.y - visible.top + 8, area.y + area.height - visible.bottom - 4)),
-      width: b.width,
-      height: b.height,
-    });
+    };
+    if (placeInSway(this.win, to)) this.at = to;
+    else this.win.setBounds({ ...to, width: b.width, height: b.height });
     this.report();
   }
 }
@@ -342,14 +374,14 @@ export class Overlays implements OverlayPort {
       ...display.bounds,
       frame: false, transparent: true, hasShadow: false, resizable: false, movable: false, focusable: false, skipTaskbar: true,
       fullscreenable: false, alwaysOnTop: true, enableLargerThanScreen: true,
-      ...(process.platform === 'darwin' ? { type: 'panel' as const } : {}),
+      ...kind,
     });
     win.setAlwaysOnTop(true, 'screen-saver', 1);
     win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
     win.setIgnoreMouseEvents(true);
     win.setContentProtection(!this.settings().privacy.visibleInRecordings);
     win.setBounds(display.bounds);
-    if (process.platform === 'linux') win.on('show', () => { for (const ms of AGAIN_MS) setTimeout(() => { if (!win.isDestroyed()) frameToo(win, true); }, ms); });
+    if (process.platform === 'linux') win.on('show', () => { for (const ms of AGAIN_MS) setTimeout(() => { if (!win.isDestroyed()) { frameToo(win, true); placeInSway(win, display.bounds); } }, ms); });
     this.windows.set(display.id, win);
     this.ready.set(display.id, new Promise((r) => win.webContents.once('did-finish-load', () => setTimeout(r, 30))));
     return win;

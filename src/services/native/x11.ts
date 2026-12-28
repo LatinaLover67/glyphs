@@ -83,12 +83,7 @@ export function openX11(quiet = true) {
   }
 
   let shapes: { rectangles: (...a: unknown[]) => void; mask: (...a: unknown[]) => void } | null = null;
-  /**
-   * Lets clicks through the frame that the window manager put around a window,
-   * or not. The window's own shape is not enough: when a window comes back, the
-   * manager of Xfce makes a new frame that takes every click, all over it.
-   */
-  function frameThrough(window: number, through: boolean): void {
+  function shaping(): NonNullable<typeof shapes> {
     if (!shapes) {
       const ext = koffi.load('libXext.so.6');
       shapes = {
@@ -96,6 +91,16 @@ export function openX11(quiet = true) {
         mask: ext.func('void XShapeCombineMask(void *d, ulong w, int kind, int x, int y, ulong mask, int op)'),
       };
     }
+    return shapes;
+  }
+
+  /**
+   * Lets clicks through the frame that the window manager put around a window,
+   * or not. The window's own shape is not enough: when a window comes back, the
+   * manager of Xfce makes a new frame that takes every click, all over it.
+   */
+  function frameThrough(window: number, through: boolean): void {
+    const shapes = shaping();
     // The frame may go at any moment, and that must not end the app.
     const before = XSetErrorHandler(onError) as Ptr | null;
     try {
@@ -130,8 +135,18 @@ export function openX11(quiet = true) {
     return tree(root).children;
   }
 
+  /** Where a window takes clicks. Everywhere else they go to what is behind it. */
+  function clickable(window: number, boxes: Box[]): void {
+    const before = XSetErrorHandler(onError) as Ptr | null;
+    // None at all would mean everywhere to some, so there is always one, outside of the window.
+    const all = boxes.length ? boxes : [{ x: -10, y: -10, width: 1, height: 1 }];
+    shaping().rectangles(display, window, 2 /* input */, 0, 0, Int16Array.from(all.flatMap((b) => [Math.floor(b.x), Math.floor(b.y), Math.ceil(b.width), Math.ceil(b.height)])), all.length, 0 /* set */, 0);
+    XSync(display, 0);
+    XSetErrorHandler(before);
+  }
+
   return {
-    lib, display, root, atom, property, tree, look, copy, clients, frameThrough,
+    lib, display, root, atom, property, tree, look, copy, clients, frameThrough, clickable,
     free: (p: Ptr): void => void XFree(p),
     flush: (): void => void XFlush(display),
     sync: (): void => void XSync(display, 0),

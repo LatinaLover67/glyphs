@@ -25,6 +25,19 @@ export function letThrough(win: BrowserWindow, through: boolean): void {
 /** The same for its frame alone, which on Linux belongs to the window manager. */
 export const frameToo = (win: BrowserWindow, through: boolean): void => xserver()?.frameThrough(xid(win), through);
 
+/** Shown by Wayland itself, for want of an X server. Then a window can neither be placed nor cut to its shape. */
+export const bare = (): boolean => process.platform === 'linux' && isWayland() && !xserver();
+
+/**
+ * A Wayland desktop tells nobody where the mouse is, so a window there says beforehand where it takes clicks.
+ * False where this is not needed.
+ */
+export function clicksOnly(win: BrowserWindow, boxes: { x: number; y: number; width: number; height: number }[]): boolean {
+  const x = isWayland() ? xserver() : null;
+  x?.clickable(xid(win), boxes);
+  return x !== null;
+}
+
 /** What the system starts this app with: the command that came with it, or an AppImage, which unpacks itself somewhere else each time. */
 export const ownProgram = (env: NodeJS.ProcessEnv = process.env): string => homeOf('linux', process.execPath, env)?.path ?? process.execPath;
 /** The line that starts this app, for the settings of a desktop. */

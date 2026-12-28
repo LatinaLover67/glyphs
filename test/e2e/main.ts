@@ -16,7 +16,7 @@ import { registerScheme, startApp, type RunningApp } from '../../src/main/app.ts
 import type { CaptureCalls } from '../../src/services/capture/protocol.ts';
 import type { Observation } from '../../src/services/agent/ports.ts';
 import { StandIn, type Seen } from './mock-model.ts';
-import { linux, mac, openTarget, person, photograph } from './stage.ts';
+import { linux, mac, openTarget, person, photograph, wayland } from './stage.ts';
 
 const root = join(__dirname, '..');
 const shots = join(root, 'test', 'e2e', 'output');
@@ -243,6 +243,20 @@ async function main(): Promise<void> {
     win.close();
   }
 
+  if (wayland) await check('the desktop gives its permission', async () => {
+    const before = await f.wayland!.list();
+    const asked = f.wayland!.request('control');
+    let done = false;
+    void asked.finally(() => { done = true; });
+    for (let i = 0; i < 8 && !done; i++) {
+      await sleep(1500);
+      if (!done) user.allow?.();
+    }
+    const after = await Promise.race([asked, sleep(4000).then(() => before)]), control = after.find((p) => p.id === 'control');
+    assert.match(control?.status ?? '', /granted|not-needed/, JSON.stringify(after));
+    return after.map((p) => `${p.id}: ${p.status}`).join(', ');
+  });
+
   // ---- With the bench on screen -------------------------------------------------------------
   const ready = await bench.open();
   await sleep(300);
@@ -278,7 +292,8 @@ async function main(): Promise<void> {
     const rows = mac ? Math.round(screen.getPrimaryDisplay().size.height * 0.85) : height;
     for (let i = 0; i < width * Math.min(rows, height) * 4; i += 4) if (px[i + 2]! > 230 && px[i + 1]! > 50 && px[i + 1]! < 110 && px[i]! < 50) orange++;
     writeFileSync(join(shots, 'what-the-model-sees.jpg'), img.toJPEG(85));
-    assert.ok(orange < 12, `${orange} orange pixels found`);
+    // A Wayland desktop shows them to everybody, so there only the panel is covered.
+    if (!wayland) assert.ok(orange < 12, `${orange} orange pixels found`);
     assert.doesNotMatch(mock.chats.at(-1)!.told, /Glyphs E2E/);
   });
 
@@ -394,6 +409,14 @@ async function main(): Promise<void> {
     await until('typing', () => bench.count('body') > start + 20);
     const t = Date.now();
     user.escape();
+    if (wayland) {
+      // There no app hears which key it was, so any key takes control at once, and the button stops it.
+      await until('user control', () => phase() === 'user');
+      f.engine.stop();
+      await idle();
+      assert.equal(lastText(), 'Stopped');
+      return `in the hands of the user ${Date.now() - t} ms after the first press`;
+    }
     await sleep(60);
     user.escape();
     await idle();
@@ -549,7 +572,7 @@ async function main(): Promise<void> {
 }
 
 app.on('window-all-closed', () => {});
-const deadline = setTimeout(() => { console.log('FAIL  the run took too long'); app.exit(2); }, mac || linux ? 270_000 : 100_000);
+const deadline = setTimeout(() => { console.log('FAIL  the run took too long'); app.exit(2); }, mac || linux ? 330_000 : 100_000);
 deadline.unref();
 app.whenReady().then(main).catch((err: Error) => { console.error(err); app.exit(1); });
 app.on('quit', () => {

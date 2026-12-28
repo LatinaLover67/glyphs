@@ -64,7 +64,11 @@ export function person(): Person {
 
 /** The whole screen as it is, taken by the system and not by the app. */
 export function photograph(to: string): boolean {
-  if (wayland) return false;
+  if (wayland) {
+    execFileSync('bash', [join(process.cwd(), 'test', 'ci', 'shoot.sh'), '/tmp/desk.png'], { timeout: 9000 });
+    execFileSync('convert', ['/tmp/desk.png', '-quality', '88', to]);
+    return true;
+  }
   if (linux) execFileSync('import', ['-window', 'root', '-quality', '88', to]);
   else if (mac) execFileSync('screencapture', ['-x', '-t', 'jpg', to]);
   else return false;
