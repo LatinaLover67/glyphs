@@ -1,0 +1,63 @@
+import type { BrowserWindow } from 'electron';
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { APP_NAME } from '../shared/brand.ts';
+import { isWayland, openX11, type X11 } from '../services/native/x11.ts';
+import type { LoginItems } from './startup.ts';
+
+let opened: X11 | null | undefined;
+/** The main process' own line to the X server. Null in a Wayland session and on other systems. */
+export const xserver = (): X11 | null => (opened === undefined ? (opened = process.platform === 'linux' && !isWayland() ? openX11(false) : null) : opened);
+
+/** Whether windows can be see-through. Some small window managers draw them black. */
+export const seeThrough = (): boolean => process.platform !== 'linux' || isWayland() || (xserver()?.composited() ?? true);
+
+/** The number the X server knows a window by. */
+export const xid = (win: BrowserWindow): number => win.getNativeWindowHandle().readUInt32LE(0);
+
+/** What the system starts this app with. An AppImage is a file that unpacks itself somewhere else each time. */
+export const ownProgram = (env: NodeJS.ProcessEnv = process.env): string => env.APPIMAGE || process.execPath;
+/** Without it, Glyphs would open as a Wayland app where it may not even choose where its panel is. */
+export const X11_ONLY = '--ozone-platform=x11';
+
+const config = (): string => process.env.XDG_CONFIG_HOME || join(homedir(), '.config');
+const data = (): string => process.env.XDG_DATA_HOME || join(homedir(), '.local', 'share');
+/** The way the specification wants it: in quotes, with these four characters marked, and a percent sign twice. */
+const exec = (path: string, args: string[]): string => [`"${path.replace(/(["`$\\])/g, '\\$1').replace(/%/g, '%%')}"`, ...args].join(' ');
+
+/** Electron does not do this on Linux: a file in a folder that every desktop looks through at the start. */
+export function linuxLogin(folder = join(config(), 'autostart')): LoginItems {
+  const file = join(folder, 'glyphs.desktop');
+  return {
+    getLoginItemSettings({ path = '' }) {
+      let text = '';
+      try { text = readFileSync(file, 'utf8'); } catch { /* not there */ }
+      return { openAtLogin: text.includes(exec(path, [])) && !/^(?:Hidden=true|X-GNOME-Autostart-enabled=false)$/m.test(text) };
+    },
+    setLoginItemSettings({ openAtLogin, path = '', args = [] }) {
+      if (!openAtLogin) return rmSync(file, { force: true });
+      mkdirSync(folder, { recursive: true });
+      writeFileSync(file, `[Desktop Entry]\nType=Application\nName=${APP_NAME}\nExec=${exec(path, [X11_ONLY, ...args])}\nIcon=glyphs\nX-GNOME-Autostart-enabled=true\n`);
+    },
+  };
+}
+
+const menuFile = (): string => join(data(), 'applications', 'glyphs.desktop');
+const iconFile = (): string => join(data(), 'icons', 'hicolor', '512x512', 'apps', 'glyphs.png');
+
+/** Puts an AppImage into the menu of apps. A package does that by itself. */
+export function addToMenu(path: string, icon: Buffer): void {
+  const text = `[Desktop Entry]\nType=Application\nName=${APP_NAME}\nComment=An assistant that sees your screen and works alongside you\nExec=${exec(path, [X11_ONLY])}\nIcon=glyphs\nStartupWMClass=${APP_NAME}\nCategories=Utility;\n`;
+  let before = '';
+  try { before = readFileSync(menuFile(), 'utf8'); } catch { /* the first time */ }
+  if (before === text) return;
+  for (const [file, content] of [[iconFile(), icon], [menuFile(), text]] as const) {
+    mkdirSync(dirname(file), { recursive: true });
+    writeFileSync(file, content);
+  }
+}
+
+export function removeFromMenu(): void {
+  for (const file of [menuFile(), iconFile()]) rmSync(file, { force: true });
+}

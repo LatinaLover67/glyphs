@@ -18,10 +18,19 @@ export interface GrabResult {
 }
 
 export interface CaptureCalls {
-  start(o: { sourceId: string; rate: number; width: number; height: number }): Promise<void>;
+  /** `area` is where the screen lies among all of them, in native coordinates. Only Linux needs it. */
+  start(o: { sourceId: string; rate: number; width: number; height: number; area?: Rect }): Promise<void>;
   stop(): Promise<void>;
   grab(o: GrabOptions): Promise<GrabResult>;
   /** `since` is a time of day, because the action happened in another process. */
   settle(o: { since: number; quietMs: number; maxMs: number }): Promise<boolean>;
   drift(o: { fx: number; fy: number }): Promise<number>;
 }
+
+/** To the process that looks at the screen on Linux. `own` are the windows of Glyphs, which are left out. */
+export type EyesRequest = { id: number } & (
+  | { t: 'start'; area?: Rect }
+  | { t: 'stop' }
+  | { t: 'grab'; region: Rect; hide: Rect[]; own: number[] }
+  | { t: 'settle'; since: number; quietMs: number; maxMs: number }
+  | { t: 'drift'; fx: number; fy: number });

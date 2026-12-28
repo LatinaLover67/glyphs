@@ -4,6 +4,7 @@
  */
 import type { MessageEvent } from 'electron';
 import { createDarwinDriver } from './drivers/darwin.ts';
+import { createLinuxDriver } from './drivers/linux.ts';
 import { createWin32Driver } from './drivers/win32.ts';
 import { InputExecutor, OpError } from './executor.ts';
 import type { HostMessage, HostRequest } from './protocol.ts';
@@ -11,7 +12,7 @@ import type { HostMessage, HostRequest } from './protocol.ts';
 const port = process.parentPort;
 const send = (m: HostMessage): void => port.postMessage(m);
 
-const driver = process.platform === 'darwin' ? createDarwinDriver() : createWin32Driver();
+const driver = process.platform === 'darwin' ? createDarwinDriver() : process.platform === 'linux' ? createLinuxDriver() : createWin32Driver();
 const executor = new InputExecutor(driver, send);
 
 let looping = false;

@@ -27,7 +27,7 @@ const NAMED = new Set<string>([
   'enter', 'tab', 'space', 'backspace', 'escape', 'delete', 'insert',
   'home', 'end', 'pageup', 'pagedown', 'up', 'down', 'left', 'right',
   'capslock', 'printscreen', 'contextmenu',
-  // On Windows only
+  // On Windows and Linux only
   'volumeup', 'volumedown', 'nexttrack', 'previoustrack', 'playpause',
   ...Array.from({ length: 24 }, (_, i) => `f${i + 1}`),
 ]);
@@ -82,7 +82,7 @@ export function formatCombo(c: KeyCombo, platform: NodeJS.Platform = 'win32'): s
   const mac = platform === 'darwin';
   const names: Record<string, string> = mac
     ? { ctrl: '⌃', alt: '⌥', shift: '⇧', meta: '⌘' }
-    : { ctrl: 'Ctrl', alt: 'Alt', shift: 'Shift', meta: 'Win' };
+    : { ctrl: 'Ctrl', alt: 'Alt', shift: 'Shift', meta: platform === 'linux' ? 'Super' : 'Win' };
   const key = c.key.length === 1 ? c.key.toUpperCase() : c.key[0]!.toUpperCase() + c.key.slice(1);
   return [...c.modifiers.map((m) => names[m]!), names[c.key] ?? key].join(mac ? '' : '+');
 }

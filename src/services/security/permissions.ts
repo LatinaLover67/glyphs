@@ -1,4 +1,5 @@
 import { desktopCapturer, shell, systemPreferences } from 'electron';
+import { isWayland } from '../native/x11.ts';
 import type { PermissionId, PermissionInfo } from '../../shared/ipc.ts';
 
 /**
@@ -20,6 +21,8 @@ const MAC_PANES: Record<PermissionId, string> = {
 };
 
 function media(kind: 'screen' | 'microphone'): PermissionInfo['status'] {
+  // Linux has no such list. An app in a box of its own is asked by the box.
+  if (process.platform === 'linux') return 'not-needed';
   const s = systemPreferences.getMediaAccessStatus(kind);
   return s === 'granted' ? 'granted' : s === 'denied' || s === 'restricted' ? 'denied' : 'unknown';
 }
@@ -45,7 +48,7 @@ export async function requestPermission(id: PermissionId): Promise<PermissionInf
       if (id === 'screen') await desktopCapturer.getSources({ types: ['screen'], thumbnailSize: { width: 1, height: 1 } }).catch(() => []);
       await shell.openExternal(`x-apple.systempreferences:com.apple.preference.security?${MAC_PANES[id]}`);
     }
-  } else if (id === 'microphone') {
+  } else if (process.platform === 'win32' && id === 'microphone') {
     await shell.openExternal('ms-settings:privacy-microphone');
   }
   return listPermissions();
@@ -53,6 +56,7 @@ export async function requestPermission(id: PermissionId): Promise<PermissionInf
 
 /** A short instruction when something essential is missing, or null when ready to act. */
 export function missingForControl(): string | null {
+  if (process.platform === 'linux' && isWayland()) return 'This session uses Wayland, which lets no app see or control the screen. Log out, choose the session with “X11” or “Xorg” in its name on the sign-in screen, and log in again. Some systems have none; then Glyphs cannot do tasks there.';
   if (process.platform !== 'darwin') return null;
   const byId = Object.fromEntries(listPermissions().map((p) => [p.id, p.status]));
   if (byId.screen !== 'granted') return 'Allow screen recording in System Settings, then restart the app.';

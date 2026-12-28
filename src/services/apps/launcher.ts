@@ -1,5 +1,6 @@
 import { execFile, spawn } from 'node:child_process';
 import { join } from 'node:path';
+import { installedApps, programOf } from './desktop-files.ts';
 import type { AppsPort, Opened, Opening } from '../agent/ports.ts';
 import type { WindowInfo } from '../input/driver.ts';
 import { bareName, findPlace, isBrowser, isHarmless, plain, readAddress, searchFor, type Browser, type Place } from './places.ts';
@@ -8,6 +9,8 @@ import { browserNamed, nameOf, readRequest, type Target } from './request.ts';
 interface InstalledApp {
   name: string;
   id: string;
+  /** What starts it. Only Linux tells. */
+  command?: string[];
 }
 
 type Thing = Place | ({ kind: 'app' } & InstalledApp);
@@ -62,9 +65,9 @@ const system32 = (...p: string[]): string => join(process.env.SystemRoot ?? 'C:\
 const output = (exe: string, args: string[]): Promise<string> =>
   new Promise((resolve) => execFile(exe, args, { windowsHide: true, timeout: 15_000, maxBuffer: 8 << 20 }, (err, out) => resolve(err ? '' : out)));
 
-const BROWSER_APPS: Record<Exclude<Browser, 'default'>, { exe: string; mac: string }> = {
-  chrome: { exe: 'chrome.exe', mac: 'Google Chrome' }, edge: { exe: 'msedge.exe', mac: 'Microsoft Edge' }, firefox: { exe: 'firefox.exe', mac: 'Firefox' },
-  brave: { exe: 'brave.exe', mac: 'Brave Browser' }, opera: { exe: 'opera.exe', mac: 'Opera' }, vivaldi: { exe: 'vivaldi.exe', mac: 'Vivaldi' }, safari: { exe: '', mac: 'Safari' },
+const BROWSER_APPS: Record<Exclude<Browser, 'default'>, { exe: string; mac: string; linux: string[] }> = {
+  chrome: { exe: 'chrome.exe', mac: 'Google Chrome', linux: ['google-chrome-stable', 'google-chrome', 'chromium', 'chromium-browser'] }, edge: { exe: 'msedge.exe', mac: 'Microsoft Edge', linux: ['microsoft-edge-stable', 'microsoft-edge'] }, firefox: { exe: 'firefox.exe', mac: 'Firefox', linux: ['firefox', 'firefox-esr'] },
+  brave: { exe: 'brave.exe', mac: 'Brave Browser', linux: ['brave-browser-stable', 'brave-browser', 'brave'] }, opera: { exe: 'opera.exe', mac: 'Opera', linux: ['opera'] }, vivaldi: { exe: 'vivaldi.exe', mac: 'Vivaldi', linux: ['vivaldi-stable', 'vivaldi'] }, safari: { exe: '', mac: 'Safari', linux: [] },
 };
 
 const STEP_MS = 100;
@@ -83,7 +86,11 @@ export class AppLauncher implements AppsPort {
       platform: process.platform,
       sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
       installed: () => this.startMenu(),
-      start: (exe, args) => spawn(exe, args, { detached: true, stdio: 'ignore' }).unref(),
+      start: (exe, args) => {
+        const child = spawn(exe, args, { detached: true, stdio: 'ignore' });
+        child.on('error', () => { /* its window does not come, and that is noticed */ });
+        child.unref();
+      },
       ...deps,
     };
   }
@@ -103,6 +110,7 @@ export class AppLauncher implements AppsPort {
       const out = await output('/usr/bin/mdfind', ["kMDItemContentType == 'com.apple.application-bundle'"]);
       return out.split('\n').filter((p) => /^(\/System)?\/Applications\/.*\.app$/.test(p)).map((p) => ({ name: p.split('/').at(-1)!.replace(/\.app$/, ''), id: p }));
     }
+    if (this.d.platform === 'linux') return installedApps();
     const script = '[Console]::OutputEncoding=[Text.Encoding]::UTF8; Get-StartApps | Select-Object Name,AppID | ConvertTo-Json -Compress';
     const out = await output(system32('WindowsPowerShell', 'v1.0', 'powershell.exe'), ['-NoProfile', '-NonInteractive', '-Command', script]);
     try {
@@ -180,6 +188,11 @@ export class AppLauncher implements AppsPort {
         const there = await this.bringForward(thing.name);
         if (there) return there;
         if (this.d.platform === 'darwin') this.d.start('/usr/bin/open', [thing.id]);
+        // This comes from the file of the app itself, never from the model, and does not go through a shell.
+        else if (this.d.platform === 'linux') {
+          if (!thing.command?.length) throw new Error('It does not say how it is started.');
+          this.d.start(thing.command[0]!, thing.command.slice(1));
+        }
         // The id comes from Windows' own list, never from the model.
         else this.d.start(join(process.env.SystemRoot ?? 'C:\\Windows', 'explorer.exe'), [`shell:AppsFolder\\${thing.id}`]);
         fits = (w) => matchApp(thing.name, [w]) !== null;
@@ -191,7 +204,7 @@ export class AppLauncher implements AppsPort {
         fits = (w) => /^(ApplicationFrameHost|SystemSettings)/i.test(w.app);
       } else {
         await this.d.openFolder(thing.folder);
-        fits = (w) => /^(explorer|finder)/i.test(w.app);
+        fits = (w) => /^(explorer|finder|nautilus|org\.gnome\.nautilus|nemo|caja|thunar|dolphin|pcmanfm)/i.test(w.app);
       }
       await this.toFront(before, fits);
       return { ok: true, name: thing.name, message: `Opening ${thing.name}. It may take a moment to appear.` };
@@ -219,7 +232,15 @@ export class AppLauncher implements AppsPort {
 
   /** Windows notes where each browser is. Returns false when it is not installed: then the usual one opens the page. */
   private async startBrowser(browser: Exclude<Browser, 'default'>, url: string): Promise<boolean> {
-    const { exe, mac } = BROWSER_APPS[browser];
+    const { exe, mac, linux } = BROWSER_APPS[browser];
+    if (this.d.platform === 'linux') {
+      const all = await this.apps();
+      // As it is started from the menu, so that one from a box of its own works, too.
+      const found = linux.map((n) => all.find((a) => programOf(a) === n)).find(Boolean) ?? matchApp(mac, all, CERTAIN);
+      if (!found?.command) return false;
+      this.d.start(found.command[0]!, [...found.command.slice(1), url]);
+      return true;
+    }
     if (this.d.platform === 'darwin') {
       if (!matchApp(mac, await this.apps(), CERTAIN)) return false;
       this.d.start('/usr/bin/open', ['-a', mac, url]);

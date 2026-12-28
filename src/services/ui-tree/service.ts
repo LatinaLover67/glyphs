@@ -21,7 +21,7 @@ export class UiTreeService {
 
   start(): void {
     if (this.host) return;
-    const host = utilityProcess.fork(this.hostPath, [], { serviceName: 'Accessibility reader', stdio: 'inherit' });
+    const host = utilityProcess.fork(this.hostPath, [String(process.pid)], { serviceName: 'Accessibility reader', stdio: 'inherit' });
     this.host = host;
     host.on('message', (m: { id: number; value?: unknown }) => {
       this.waiting.get(m.id)?.(m.value ?? null);

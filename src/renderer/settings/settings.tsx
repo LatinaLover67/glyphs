@@ -8,7 +8,7 @@ import { clock, updateWaits, type ClaudeState, type LocalState, type SpeakerStat
 import { TALK_KEY, talkKey, talkKeyName } from '../../shared/talk.ts';
 import { Menu, type Choice } from '../menu.tsx';
 import { shake } from '../motion.tsx';
-import { bridge, Icon, mac, send, useAppState, useSettings } from '../shared.tsx';
+import { bridge, Icon, mac, send, useAppState, useSettings, windows } from '../shared.tsx';
 
 type Save = (patch: unknown) => Promise<void>;
 interface Props { s: Settings; save: Save }
@@ -271,7 +271,7 @@ function Voice({ s, save, local, speaker }: Props & { local: LocalState; speaker
       <Toggle label={`Come when I say “Hey ${APP_NAME}, wake up”`} hint={`Only while it is in the ${mac ? 'menu bar' : 'system tray'}. The microphone stays open there to listen for it, and nothing leaves this computer.`} on={v.wake} set={(wake) => set({ wake })} />
       <Pick label="Speak aloud" value={v.speak} set={(speak) => set({ speak })} options={[['off', 'Never'], ['answers', 'Answers and questions'], ['everything', 'Everything it says']]} />
       {v.speak !== 'off' && (
-        <Pick<string> label="Voice" hint={v.who === 'system' ? undefined : comes(speaker)} value={v.who} options={[...VOICES, ['system', mac ? 'The one of this Mac' : 'The one of Windows']]}
+        <Pick<string> label="Voice" hint={v.who === 'system' ? undefined : comes(speaker)} value={v.who} options={[...VOICES, ['system', mac ? 'The one of this Mac' : windows ? 'The one of Windows' : 'The one of the system']]}
           set={(who) => void save({ voice: { who } }).then(() => { if (speaker.status === 'ready' || who === 'system') send('voice:sample'); })} />
       )}
       <Fold title="More">
@@ -359,7 +359,7 @@ function Permissions() {
           </div>
         </div>
       ))}
-      {!mac && <p className="lead">{APP_NAME} cannot control windows that run as administrator. Windows does not allow it.</p>}
+      {windows && <p className="lead">{APP_NAME} cannot control windows that run as administrator. Windows does not allow it.</p>}
     </Fold>
   );
 }
@@ -449,7 +449,7 @@ function AppSection({ s, save, update, installed }: Props & { update: UpdateStat
     <Section id="app" title="App">
       <Updates u={update} s={s} save={save} />
       <Row label="Shortcut" hint="Opens the panel, or stops a running task.">{() => <Shortcut value={s.shortcut} set={(shortcut) => void save({ shortcut })} />}</Row>
-      <Toggle label={mac ? 'Start when I log in' : 'Start with Windows'} on={s.startup} set={(startup) => void save({ startup })} />
+      <Toggle label={windows ? 'Start with Windows' : 'Start when I log in'} on={s.startup} set={(startup) => void save({ startup })} />
       <Pick label="Appearance" value={s.theme} set={(theme) => void save({ theme })} options={[['system', 'Match the system'], ['light', 'Light'], ['dark', 'Dark']]} />
       <Pick label="Animations" value={s.motion} set={(motion) => void save({ motion })} options={[['on', 'On'], ['system', 'Match the system'], ['off', 'Off']]} />
       <Colour label="Accent colour" value={s.ink} set={(ink) => void save({ ink })} />

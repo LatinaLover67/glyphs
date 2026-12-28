@@ -22,14 +22,14 @@ const fake = join(import.meta.dirname, 'fake-runner.mjs');
 
 test('every file is pinned to one version and one fingerprint', () => {
   const seen = new Set<string>();
-  for (const [platform, arch] of [['win32', 'x64'], ['win32', 'arm64'], ['darwin', 'arm64']] as const) for (const f of [...Object.values(filesFor(platform, arch)), ...VOICE_FILES] as RemoteFile[]) {
+  for (const [platform, arch] of [['win32', 'x64'], ['win32', 'arm64'], ['darwin', 'arm64'], ['linux', 'x64'], ['linux', 'arm64']] as const) for (const f of [...Object.values(filesFor(platform, arch)), ...VOICE_FILES] as RemoteFile[]) {
     seen.add(f.sha256);
     assert.match(f.sha256, /^[0-9a-f]{64}$/);
     assert.match(f.url, /^https:\/\/(huggingface\.co\/ggml-org\/.*\/resolve\/[0-9a-f]{40}\/|github\.com\/ggml-org\/llama\.cpp\/releases\/download\/b\d+\/)/);
     assert.ok(f.size > 1e7);
   }
-  assert.equal(seen.size, 7, 'no fingerprint stands for two files');
-  assert.equal(filesFor('linux', 'x64').runner, undefined);
+  assert.equal(seen.size, 9, 'no fingerprint stands for two files');
+  assert.equal(filesFor('darwin', 'x64').runner, undefined);
 });
 
 const file = (name: string, data: Buffer): RemoteFile => ({ name, url: `https://files.test/${name}`, size: data.length, sha256: createHash('sha256').update(data).digest('hex') });

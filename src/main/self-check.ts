@@ -37,7 +37,7 @@ export async function selfCheck(dist: string): Promise<boolean> {
   await step('screen capture', async () => {
     const signal = new AbortController().signal;
     const o = await f.perception.observe({ frame: FRAME }, signal);
-    await (await f.worker<CaptureCalls>('capture')).stop();
+    if (process.platform !== 'linux') await (await f.worker<CaptureCalls>('capture')).stop();
     return `ready, ${o.image.width}x${o.image.height}, ${o.elements.size} controls in front`;
   });
   await step('voice window', async () => {

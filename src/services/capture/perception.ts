@@ -30,6 +30,8 @@ export interface PerceptionDeps {
   uiTree: UiTreeService;
   /** Opens (or reuses) the hidden capture window. */
   worker: () => Promise<CaptureCalls>;
+  /** The worker finds the screen by its place, and nothing has to be chosen among the sources that Electron lists. */
+  direct?: boolean;
   onWatching: (w: AppState['watching']) => void;
   ownPid: number;
 }
@@ -85,7 +87,7 @@ export class PerceptionService implements Perception {
 
   /** Holds up the whole app for almost half a second, so this is done while nobody is waiting for anything. */
   findScreens(): void {
-    void this.screens().catch(() => {});
+    if (!this.d.direct) void this.screens().catch(() => {});
   }
 
   private screens(): ReturnType<typeof desktopCapturer.getSources> {
@@ -144,16 +146,16 @@ export class PerceptionService implements Perception {
 
   private async open(display: Display): Promise<CaptureCalls> {
     const { closed } = this;
-    const [worker, sources] = await Promise.all([this.d.worker(), this.screens()]);
+    const [worker, sources] = await Promise.all([this.d.worker(), this.d.direct ? [] : this.screens()]);
     const all = this.d.desktop.displays();
     const source = sources.find((s) => s.display_id === String(display.id)) ?? (all.length === 1 ? sources[0] : undefined);
-    if (!source) {
+    if (!source && !this.d.direct) {
       this.sources = null;
       throw new Error('This screen cannot be captured. Allow screen recording for this app in your system settings.');
     }
     try {
       await worker.start({
-        sourceId: source.id,
+        sourceId: source?.id ?? '', area: this.d.desktop.rectToNative(display.bounds),
         rate: this.d.settings().capture.rate,
         width: Math.round(display.size.width * display.scaleFactor),
         height: Math.round(display.size.height * display.scaleFactor),

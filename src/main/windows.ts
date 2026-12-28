@@ -7,6 +7,7 @@ import type { Rect } from '../services/input/protocol.ts';
 import type { OverlayPort } from '../services/agent/ports.ts';
 import type { Desktop } from './desktop.ts';
 import { createGlass, type Glass } from './glass.ts';
+import { seeThrough } from './linux.ts';
 
 export const ORIGIN = 'app://glyphs';
 
@@ -144,6 +145,8 @@ export class PanelWindow {
   setLayout(solid: Rect[], glass: Rect & { radius: number; opacity: number }): void {
     this.solid = solid;
     this.glass?.shape(glass, glass.radius, glass.opacity);
+    // Where nothing can be see-through, the window itself is cut to what is drawn on it.
+    if (!seeThrough()) this.win.setShape(solid.map((r) => ({ x: Math.floor(r.x), y: Math.floor(r.y), width: Math.ceil(r.width), height: Math.ceil(r.height) })));
     // It grows upwards. Near the top of the screen it has to come down for that.
     const b = this.win.getBounds();
     if (b.y + Math.min(...solid.map((r) => r.y)) < screen.getDisplayMatching(b).workArea.y) this.move(0, 0);
@@ -336,7 +339,14 @@ export class Overlays implements OverlayPort {
     for (const w of this.windows.values()) w.setContentProtection(on);
   }
 
+  /** Every window there is. */
+  get all(): BrowserWindow[] {
+    return [...this.windows.values()].filter((w) => !w.isDestroyed());
+  }
+
   private post(display: Electron.Display, event: OverlayEvent): void {
+    // It would cover the whole screen in black.
+    if (!seeThrough()) return;
     const win = this.get(display);
     void this.ready.get(display.id)!.then(() => {
       if (win.isDestroyed()) return;
@@ -410,7 +420,7 @@ export function createSettingsWindow(paths: WindowPaths, roles: Roles, glass: bo
     width: 640, height: 740, minWidth: 480, minHeight: 480,
     ...(glass ? { backgroundMaterial: 'acrylic' as const, backgroundColor: '#00000000' } : { backgroundColor: dark ? '#151a21' : '#f4f6f9' }),
     titleBarStyle: 'hidden',
-    ...(process.platform === 'win32' ? { titleBarOverlay: titleBar(dark) } : {}),
+    ...(process.platform !== 'darwin' ? { titleBarOverlay: titleBar(dark) } : {}),
     autoHideMenuBar: true,
   }, section);
 }

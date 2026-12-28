@@ -11,6 +11,9 @@ import { AgentEngine } from '../services/agent/engine.ts';
 import { learn } from '../services/agent/lessons.ts';
 import { openRoutines, sayRoutines } from './routines.ts';
 import { windowsSystem } from './system.ts';
+import { unixSystem } from './unix-system.ts';
+import { xid } from './linux.ts';
+import { LinuxCapture } from '../services/capture/linux.ts';
 import { TimerDesk } from './timers.ts';
 import { AppLauncher, type LauncherDeps } from '../services/apps/launcher.ts';
 import { PerceptionService } from '../services/capture/perception.ts';
@@ -253,9 +256,10 @@ export async function startApp(options: AppOptions) {
   }
 
   const uiTree = new UiTreeService(join(dist, 'ui-host.cjs'));
-  const perception = new PerceptionService({
+  const eyes = process.platform === 'linux' ? new LinuxCapture({ path: join(dist, 'eyes-host.cjs'), own: () => (settings.get().privacy.visibleInRecordings ? [] : [panel.win, ...overlays.all].filter((w) => w.isVisible()).map(xid)), onGone: () => perception.gone() }) : null;
+  const perception: PerceptionService = new PerceptionService({
     settings: settings.get, desktop, input, uiTree, ownPid: process.pid,
-    worker: () => worker<CaptureCalls>('capture'),
+    worker: () => (eyes ? Promise.resolve(eyes.prepare()) : worker<CaptureCalls>('capture')), direct: eyes !== null,
     onWatching: (watching) => store.update({ watching }),
   });
 
@@ -371,7 +375,7 @@ export async function startApp(options: AppOptions) {
     },
     perception, input, apps, overlay: overlays, speech: voice, journal,
     routines, timers: { hear: (text) => desk.timers.hear(text), drop: (id) => desk.timers.drop(id) },
-    ...(process.platform === 'win32' && { system: windowsSystem((which) => app.getPath(which)) }),
+    system: (process.platform === 'win32' ? windowsSystem : unixSystem)((which) => app.getPath(which)),
     trouble: (err) => journal.trouble(err),
     teach: (lesson) => settings.set({ lessons: learn(settings.get().lessons, lesson) }),
   });
@@ -543,7 +547,7 @@ export async function startApp(options: AppOptions) {
   };
   applyTheme();
   nativeTheme.on('updated', () => {
-    if (process.platform === 'win32' && settingsWindow && !settingsWindow.isDestroyed()) settingsWindow.setTitleBarOverlay(titleBar(nativeTheme.shouldUseDarkColors));
+    if (process.platform !== 'darwin' && settingsWindow && !settingsWindow.isDestroyed()) settingsWindow.setTitleBarOverlay(titleBar(nativeTheme.shouldUseDarkColors));
   });
   settings.onChange((now, before) => {
     push(panel.win, 'settings', now);
@@ -600,6 +604,7 @@ export async function startApp(options: AppOptions) {
     engine.stop();
     input.dispose();
     uiTree.stop();
+    eyes?.dispose();
     speaker.stop();
     local.stop();
     claude.cancel();

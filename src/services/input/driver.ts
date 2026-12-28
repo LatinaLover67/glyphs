@@ -2,7 +2,7 @@
  * Platform contract for the input host process.
  *
  * All coordinates here are *native desktop coordinates*: physical pixels on
- * Windows, points on macOS. Conversion from display-independent coordinates
+ * Windows and Linux, points on macOS. Conversion from display-independent coordinates
  * happens in the main process, which is the only side that knows about displays.
  */
 
@@ -16,7 +16,7 @@ export type MouseButton = 'left' | 'right' | 'middle';
 export interface WindowInfo {
   id: string;
   title: string;
-  /** Executable or bundle name, e.g. "notepad.exe" or "TextEdit". */
+  /** Executable or bundle name, e.g. "notepad.exe", "TextEdit" or "gedit". */
   app: string;
   /** What people call the app, e.g. "Google Chrome". */
   name: string;

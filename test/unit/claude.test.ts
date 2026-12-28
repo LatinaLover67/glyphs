@@ -93,7 +93,7 @@ test('it is found signed in or not, and only a Claude plan counts', async () => 
   assert.equal(yes.claude.state.status, 'ready');
   await Promise.all(asking);
   assert.deepEqual([yes.claude.state.status, yes.claude.state.plan, no.claude.state.status], ['ready', 'pro', 'signed-out']);
-  assert.equal(rig({ platform: 'linux' }).claude.state.status, 'unsupported');
+  assert.equal(rig({ platform: 'freebsd' }).claude.state.status, 'unsupported');
   await no.claude.connect();
   assert.equal(no.claude.state.status, 'ready');
   assert.ok(no.states.some((s) => s.status === 'signing-in'));
@@ -116,7 +116,7 @@ test('it is fetched once, checked and unpacked', async () => {
   await other.claude.connect();
   assert.equal(other.claude.state.status, 'absent');
   assert.match(other.claude.state.error, /not the file it should be/);
-  for (const p of ['win32-x64', 'win32-arm64', 'darwin-arm64', 'darwin-x64']) assert.match(packageFor(...(p.split('-') as [string, string]))!.sha256, /^sha512-.{86}==$/);
+  for (const p of ['win32-x64', 'win32-arm64', 'darwin-arm64', 'darwin-x64', 'linux-x64', 'linux-arm64']) assert.match(packageFor(...(p.split('-') as [string, string]))!.sha256, /^sha512-.{86}==$/);
 });
 
 test('one conversation per task, and only the news each time', async () => {

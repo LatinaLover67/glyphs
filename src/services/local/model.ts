@@ -26,7 +26,7 @@ export interface LocalModelOptions {
   unpack?: (archive: string, into: string) => Promise<unknown>;
 }
 
-/** Windows and macOS both bring a `tar` that opens .zip as well as .tar.gz. By its full path, so that no other program of that name is started. */
+/** Every system brings a `tar`. The ones of Windows and macOS open .zip as well as .tar.gz. By its full path, so that no other program of that name is started. */
 export const systemTar = (archive: string, into: string): Promise<unknown> =>
   run(process.platform === 'win32' ? join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'tar.exe') : '/usr/bin/tar', ['-xf', archive, '-C', into], { windowsHide: true });
 

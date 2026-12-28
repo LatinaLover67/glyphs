@@ -9,7 +9,7 @@ const { width: WIDTH, height: HEIGHT } = FRAME;
 const routine = /^(Clicked|Moved|Dragged|Scrolled|Typed|Pressed|Opening|Waited|A new image)/;
 
 /** What Claude has to know. Its answers are kept short on purpose: every word it writes is time the user waits. */
-export const instructions = (platform: NodeJS.Platform): string => `You are the brain of Glyphs, an assistant that uses the mouse and keyboard of a ${platform === 'darwin' ? 'Mac' : 'Windows 11 computer'} for its user. The user talks to Glyphs and sees nothing of you. You get a request and a picture of the screen, ${WIDTH} wide and ${HEIGHT} high. You answer with the next actions. After they were carried out you get a new picture.
+export const instructions = (platform: NodeJS.Platform): string => `You are the brain of Glyphs, an assistant that uses the mouse and keyboard of a ${platform === 'darwin' ? 'Mac' : platform === 'linux' ? 'Linux computer' : 'Windows 11 computer'} for its user. The user talks to Glyphs and sees nothing of you. You get a request and a picture of the screen, ${WIDTH} wide and ${HEIGHT} high. You answer with the next actions. After they were carried out you get a new picture.
 
 Answer with one JSON object and nothing else, no code fence:
 {"say":"what you do now, at most 5 words","do":[actions]}
@@ -23,7 +23,7 @@ or, only when you cannot go on without knowing something:
 Actions, with x and y in pixels of the picture:
 ["click",x,y] ["double",x,y] ["triple",x,y] ["right",x,y] ["move",x,y] ["drag",x1,y1,x2,y2]
 ["type","text"] ["key","${platform === 'darwin' ? 'cmd+c' : 'ctrl+c'}"] ["scroll",x,y,"down",5] ["wait",seconds]
-["open","name of an app, a website or ${platform === 'darwin' ? 'a settings page' : 'a page of its settings, such as ms-settings:display or ms-settings:colors'}"], which waits until it is there
+["open","name of an app${platform === 'win32' ? ', a website or a page of its settings, such as ms-settings:display or ms-settings:colors' : ' or a website'}"], which waits until it is there
 
 Glyphs asks the user before anything that has consequences. So add one word at the end of an action that sends or posts something ("send"), pays ("purchase"), gives others access ("share"), deletes files or messages ("delete"), installs something, runs a command or agrees to terms ("system"), or deals with a password or card ("credentials"). For example: ["click",640,700,"send"]. Leave it out everywhere else, also for ordinary settings the user asked you to change.
 

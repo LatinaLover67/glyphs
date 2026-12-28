@@ -1,4 +1,5 @@
 import koffi from 'koffi';
+import { xserver } from './linux.ts';
 
 /** How often the key is looked at. */
 const LOOK_MS = 15;
@@ -95,6 +96,11 @@ export function keyNumber(name: string, platform = process.platform): number {
     if (f) return [122, 120, 99, 118, 96, 97, 98, 100, 101, 109, 103, 111, 105, 107, 113, 106, 64, 79, 80, 90][Number(f[1]) - 1] ?? -1;
     return { ControlRight: 62, AltRight: 61, Insert: 114 }[name] ?? -1;
   }
+  if (platform === 'linux') {
+    const n = Number(f?.[1]);
+    if (f) return n <= 10 ? 66 + n : n <= 12 ? 84 + n : 178 + n;
+    return { ControlRight: 105, AltRight: 108, Insert: 118, Pause: 127, ScrollLock: 78 }[name] ?? -1;
+  }
   if (f) return 0x6f + Number(f[1]);
   return { ControlRight: 0xa3, AltRight: 0xa5, Insert: 0x2d, Pause: 0x13, ScrollLock: 0x91 }[name] ?? -1;
 }
@@ -106,6 +112,26 @@ export function systemKeys(): Keys {
     return {
       isDown: (k) => k >= 0 && Boolean(KeyState(1 /* the hardware */, k)), number: (n) => keyNumber(n), modifiers,
       others: range(0, 127).filter((k) => k < 54 || k > 63),
+    };
+  }
+  if (process.platform === 'linux') {
+    const x = xserver();
+    const query = x?.lib.func('int XQueryKeymap(void *d, _Out_ uint8 *keys)');
+    const down = Buffer.alloc(32);
+    let at = 0;
+    return {
+      // One answer covers the whole keyboard, so it is asked for once each time all of them are looked at.
+      isDown: (k) => {
+        if (!x || !query || k < 0) return false;
+        if (performance.now() - at > 5) {
+          query(x.display, down);
+          at = performance.now();
+        }
+        return (down[k >> 3]! & (1 << (k & 7))) !== 0;
+      },
+      number: (n) => keyNumber(n), modifiers: [37, 105, 64, 108, 133, 134],
+      // Without Shift, Ctrl, Alt, Super and the locks.
+      others: range(9, 247).filter((k) => ![37, 50, 62, 64, 66, 77, 105, 108, 133, 134].includes(k)),
     };
   }
   const GetAsyncKeyState = koffi.load('user32.dll').func('int16 __stdcall GetAsyncKeyState(int key)');

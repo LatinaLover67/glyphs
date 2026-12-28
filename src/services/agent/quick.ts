@@ -28,6 +28,8 @@ const AROUND = /^(?:(?:hey|hi|ok|okay|glyphs|please|pls|just|now|can you|could y
 const KEY = /^(?:(?:ctrl|control|alt|shift|win|windows|cmd|command)\s*\+\s*)*(?:[a-z0-9]|enter|return|esc|escape|tab|space|spacebar|backspace|delete|home|end|page ?up|page ?down|up|down|left|right|f\d{1,2})$/i;
 
 interface Row { is: RegExp; does: Omit<Quick, 'said'>; mac?: string[]; said: string; browser?: boolean; windows?: true }
+/** A Linux desktop has these keys as well. The others with `windows` belong to Windows itself. */
+const MEDIA = new Set(['volumeup', 'volumedown', 'playpause', 'nexttrack', 'previoustrack']);
 const times = (key: string, n: number): string[] => Array<string>(n).fill(key);
 const ROWS: Row[] = [
   { is: /^(?:scroll|go) down$|^scroll$/, does: { scroll: 6 }, said: 'Scrolled down.' },
@@ -127,11 +129,13 @@ export function readQuick(text: string, front: { app: string; name: string; titl
     return { keys: [platform === 'darwin' ? 'cmd+q' : 'alt+f4'], said: `Closed ${front.name}, unless it asks you something first.` };
   }
   const row = ROWS.find((r) => r.is.test(plain));
-  if (row && (row.browser === undefined || row.browser === isBrowser(app)) && (!row.windows || platform === 'win32')) return { ...row.does, ...(platform === 'darwin' && row.mac && { keys: row.mac, back: undefined }), said: row.said };
+  if (row && (row.browser === undefined || row.browser === isBrowser(app)) && (!row.windows || platform === 'win32' || (platform === 'linux' && row.does.keys!.every((k) => MEDIA.has(k))))) return { ...row.does, ...(platform === 'darwin' && row.mac && { keys: row.mac, back: undefined }), said: row.said };
   if (isBrowser(app)) {
     // The page may hold it more than once. The first one is shown, and Enter goes on to the next.
     const find = /^(?:find|search for|look for) ["“']?(.{1,80}?)["”']? (?:on|in) (?:this|the) (?:page|site|website|article)$/i.exec(asked.replace(/[.!?]+$/, ''));
     if (find) return { keys: [platform === 'darwin' ? 'cmd+f' : 'ctrl+f'], fill: find[1]!, idle: true, said: `Looking for “${find[1]}” on this page.` };
   }
-  return platform === 'win32' ? told(asked, plain, app, front?.title ?? '', now) : known(plain, now);
+  const it = told(asked, plain, app, front?.title ?? '', now);
+  // Every Linux desktop keeps its colours somewhere else, so that one takes a look.
+  return platform === 'linux' && it?.system?.do === 'dark' ? null : it;
 }

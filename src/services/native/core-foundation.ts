@@ -1,4 +1,4 @@
-﻿import koffi from 'koffi';
+import koffi from 'koffi';
 
 /** Small CoreFoundation helpers shared by the macOS input and accessibility code. */
 export type Ref = bigint;
@@ -15,6 +15,7 @@ export function loadCoreFoundation() {
   const CFBooleanGetTypeID = lib.func('uint64 CFBooleanGetTypeID()');
   const CFArrayGetTypeID = lib.func('uint64 CFArrayGetTypeID()');
   const CFBooleanGetValue = lib.func('bool CFBooleanGetValue(void *b)');
+  const CFNumberGetTypeID = lib.func('uint64 CFNumberGetTypeID()');
   const CFNumberGetValue = lib.func('bool CFNumberGetValue(void *n, int64 type, _Out_ double *out)');
   const CFArrayGetCount = lib.func('int64 CFArrayGetCount(void *a)');
   const CFArrayGetValueAtIndex = lib.func('void *CFArrayGetValueAtIndex(void *a, int64 i)');
@@ -44,6 +45,7 @@ export function loadCoreFoundation() {
     bool(ref: Ref | null): boolean {
       return Boolean(ref) && CFGetTypeID(ref) === CFBooleanGetTypeID() && Boolean(CFBooleanGetValue(ref));
     },
+    isNumber: (ref: Ref | null): boolean => Boolean(ref) && CFGetTypeID(ref) === CFNumberGetTypeID(),
     number(ref: Ref | null): number {
       if (!ref) return 0;
       const out = [0];

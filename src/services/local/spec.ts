@@ -26,6 +26,8 @@ const RELEASE = `https://github.com/ggml-org/llama.cpp/releases/download/${BUILD
 const RUNNERS: Record<string, RemoteFile> = {
   'win32-x64': file(RELEASE, `llama-${BUILD}-bin-win-vulkan-x64.zip`, 31_131_519, '9e1bf188ad916d7968794ff4db9ff5e980a570c6f80bdcb327534c23945c96bd'),
   'win32-arm64': file(RELEASE, `llama-${BUILD}-bin-win-vulkan-arm64.zip`, 20_256_503, '0821915e924373c7a7dfb2dc5eb476b4ce0b5ce5106f9d73298027383cb26882'),
+  'linux-x64': file(RELEASE, `llama-${BUILD}-bin-ubuntu-x64.tar.gz`, 24_794_697, 'cf51fc734d822337fd0c0518466a8f3fbdb6e3fb5be6f23d33a117b42bb72c93'),
+  'linux-arm64': file(RELEASE, `llama-${BUILD}-bin-ubuntu-arm64.tar.gz`, 20_220_844, 'b8a4ed6d7401664dede52d1d3b028e242801a6d16e3414c54ab6524dbc045fbe'),
   'darwin-arm64': file(RELEASE, `llama-${BUILD}-bin-macos-arm64.tar.gz`, 17_894_984, '9810bfdd8289ab0c82d3f80668d4752e41359c024182748bc872c064f3e7688c'),
 };
 

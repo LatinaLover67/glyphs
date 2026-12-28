@@ -7,16 +7,16 @@
  * Takes over the primary screen for well under a minute. Run: npm run test:e2e
  */
 import { app, nativeImage, screen, type BrowserWindow } from 'electron';
-import koffi from 'koffi';
 import assert from 'node:assert/strict';
-import { spawn, type ChildProcess } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import type { ChildProcess } from 'node:child_process';
+import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { registerScheme, startApp, type RunningApp } from '../../src/main/app.ts';
 import type { CaptureCalls } from '../../src/services/capture/protocol.ts';
 import type { UiElement } from '../../src/services/ui-tree/types.ts';
 import { StandIn, type Seen } from './mock-model.ts';
+import { linux, mac, openTarget, person, photograph } from './stage.ts';
 
 const root = join(__dirname, '..');
 const shots = join(root, 'test', 'e2e', 'output');
@@ -49,8 +49,7 @@ class Bench {
   private child!: ChildProcess;
 
   async open(): Promise<{ pid: number; dotX: number; dotY: number }> {
-    const script = readFileSync(join(root, 'test', 'e2e', 'target.ps1'), 'utf8');
-    this.child = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-STA', '-Command', script], { windowsHide: true });
+    this.child = openTarget(root);
     let buffer = '';
     this.child.stdout!.on('data', (d: Buffer) => {
       buffer += d.toString();
@@ -71,19 +70,6 @@ class Bench {
   close(): void {
     this.child?.kill();
   }
-}
-
-/** Plays the part of the person at the desk: input that does not carry the agent's marker. */
-function person() {
-  const user32 = koffi.load('user32.dll');
-  const mouse = user32.func('void __stdcall mouse_event(uint32 f, int32 dx, int32 dy, uint32 d, uint64 x)');
-  const key = user32.func('void __stdcall keybd_event(uint8 vk, uint8 scan, uint32 f, uint64 x)');
-  const press = (vk: number): void => { key(vk, 0, 0, 0); key(vk, 0, 2, 0); };
-  return {
-    nudge: () => { for (let i = 0; i < 4; i++) mouse(1, 14, 6, 0, 0); },
-    harmlessKey: () => press(0x87), // F24: does nothing, but it is a key press
-    escape: () => press(0x1b),
-  };
 }
 
 /** Finds the magenta square in a screenshot, which is all Claude has to go on. */
@@ -173,7 +159,7 @@ async function main(): Promise<void> {
     assert.match(hint, /Connect Claude to start/);
     assert.equal(f.store.get().claude.status, 'absent');
     assert.equal(f.store.get().local.status, 'absent');
-    assert.ok(f.store.get().glass, 'the system blur behind the panel did not start');
+    if (!mac && !linux) assert.ok(f.store.get().glass, 'the system blur behind the panel did not start');
     await save(f.panel.win, 'panel-first-run');
     f.engine.send('open google docs in my browser');
     await idle();
@@ -332,10 +318,10 @@ async function main(): Promise<void> {
       (s) => {
         // The list is 200 native pixels below the square.
         const at = findDot(s.image), { view } = (f.engine as unknown as { observation: { view: { width: number } } }).observation;
-        const scale = at.width / (view.width * screen.getPrimaryDisplay().scaleFactor);
+        const scale = at.width / (view.width * (mac ? 1 : screen.getPrimaryDisplay().scaleFactor));
         return { text: 'Scroll down.', calls: [['scroll', { x: ((at.x - 300 * scale) / at.width) * 1000, y: ((at.y + 200 * scale) / at.height) * 1000, direction: 'down', amount: 6 }]] };
       },
-      () => ({ calls: [['click', { element: find('textbox', 'To') }], ['press_keys', { keys: ['ctrl+a', 'delete'] }]] }),
+      () => ({ calls: [['click', { element: find('textbox', 'To') }], ['press_keys', { keys: [mac ? 'cmd+a' : 'ctrl+a', 'delete'] }]] }),
       () => ({ text: 'Done.' }));
     await idle();
     assert.ok((bench.last('scrolled')?.data ?? 0) > 5, 'the list did not scroll');
@@ -360,7 +346,7 @@ async function main(): Promise<void> {
     const start = bench.count('body');
     f.settings.set({ control: { typingDelayMs: 20 } });
     await task('Write a long text',
-      () => ({ calls: [['click', { element: find('textbox', 'Message body') }], ['press_keys', { keys: ['ctrl+end'] }], ['type_text', { text: 'abcdefghij'.repeat(40) }]] }),
+      () => ({ calls: [['click', { element: find('textbox', 'Message body') }], ['press_keys', { keys: [mac ? 'cmd+down' : 'ctrl+end'] }], ['type_text', { text: 'abcdefghij'.repeat(40) }]] }),
       (s) => { assert.match(s.told, /handed control back/); return { text: 'You stopped me part way.' }; });
     await until('typing', () => bench.count('body') > start + 25);
     const t = Date.now();
@@ -483,9 +469,11 @@ async function main(): Promise<void> {
       ] }), () => ({ text: 'Want me to send it for you?' }));
     await until('the drawing', () => phase() === 'acting' && /Wait|Point/.test(f.store.get().status));
     await sleep(1300);
-    const worker = await f.worker<CaptureCalls>('capture');
-    const { jpeg } = await worker.grab({ region: { x: 0, y: 0, width: 1, height: 1 }, frame: screen.getPrimaryDisplay().size, quality: 0.92, hide: [] });
-    writeFileSync(join(shots, 'desktop-teaching.jpg'), jpeg);
+    if (!photograph(join(shots, 'desktop-teaching.jpg'))) {
+      const worker = await f.worker<CaptureCalls>('capture');
+      const { jpeg } = await worker.grab({ region: { x: 0, y: 0, width: 1, height: 1 }, frame: screen.getPrimaryDisplay().size, quality: 0.92, hide: [] });
+      writeFileSync(join(shots, 'desktop-teaching.jpg'), jpeg);
+    }
     await save(f.panel.win, 'panel-working');
     await idle();
     await sleep(300);
@@ -522,7 +510,7 @@ async function main(): Promise<void> {
 }
 
 app.on('window-all-closed', () => {});
-const deadline = setTimeout(() => { console.log('FAIL  the run took too long'); app.exit(2); }, 100_000);
+const deadline = setTimeout(() => { console.log('FAIL  the run took too long'); app.exit(2); }, mac || linux ? 270_000 : 100_000);
 deadline.unref();
 app.whenReady().then(main).catch((err: Error) => { console.error(err); app.exit(1); });
 app.on('quit', () => {

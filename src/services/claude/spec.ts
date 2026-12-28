@@ -40,6 +40,8 @@ const file = (system: string, size: number, sha512: string): RemoteFile => {
 const PACKAGES: Record<string, RemoteFile> = {
   'win32-x64': file('win32-x64', 168_599_753, '8zNgZhyt54ncy7yQpqnK7f5ZNBACpmLijnEohBpgChobrZbwhKlZDGkpU5P7Ymp35HmX23hrC1hP8rYJbaz+TA=='),
   'win32-arm64': file('win32-arm64', 169_702_244, 'HOyjS1B+vn6XYKg4Yz3rPVGCKJNGIWRemw6R8JOBFR6TmJHVYq2gsU9IRntYECjn2QygB7I/getdlOSYXPEy9g=='),
+  'linux-x64': file('linux-x64', 165_709_174, '2W8x6NR8us99lXuCtbO4Uh78MgkbZF6HUWifwXgqMH/tpctJkHs0KTwYgF6cfM1V+AaYB41bNuLNuaSXu8ztIg=='),
+  'linux-arm64': file('linux-arm64', 170_251_959, 'bHduv7xyHNhylRbFt31xNdbvCVSKyE0CA05vvMjupdlDqO4lzwAS7EVnQ8v5s8rQnPy6SL2eYLa3ePFgaguN7w=='),
   'darwin-arm64': file('darwin-arm64', 160_539_571, 'kS34aCCJFh2h9BS38WR7iR7yItjjSBRinFx+yuk4kF9mRX7LNrGLFvtlCyWRfwuEDOys0VMdQgB0TLQRfrD6zg=='),
   'darwin-x64': file('darwin-x64', 159_631_727, 'krWzv6JGUNKLEtmAIICGdgW+s5usY+8I8uMnvrJVu03PurB7oLAvMB5tVeXn1Ufp8GANGXnyRVmmRy+6X+olVQ=='),
 };

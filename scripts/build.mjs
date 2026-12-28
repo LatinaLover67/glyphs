@@ -54,7 +54,7 @@ const overlayBody = `<div class="corner"></div><div class="corner"></div><div cl
 <div id="cursor"><svg viewBox="0 0 28 28"><defs><linearGradient id="shine" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#fff" stop-opacity=".5"/><stop offset=".55" stop-color="#fff" stop-opacity="0"/></linearGradient></defs><path class="body" d="M2 2 25.800 9.750 13.700 13.700 9.750 25.800Z"/><path class="shine" d="M2 2 25.800 9.750 13.700 13.700 9.750 25.800Z"/></svg><div id="label" hidden></div></div>`;
 
 await Promise.all([
-  build({ ...node, entryPoints: { main: 'src/main/index.ts', 'input-host': 'src/services/input/host.ts', 'ui-host': 'src/services/ui-tree/host.ts' }, outdir: dist, outExtension: { '.js': '.cjs' } }),
+  build({ ...node, entryPoints: { main: 'src/main/index.ts', 'input-host': 'src/services/input/host.ts', 'ui-host': 'src/services/ui-tree/host.ts', 'eyes-host': 'src/services/capture/eyes-host.ts' }, outdir: dist, outExtension: { '.js': '.cjs' } }),
   // Sandboxed preloads may only require "electron".
   build({ ...common, platform: 'node', format: 'cjs', target: 'chrome140', external: ['electron'], entryPoints: { 'preload-ui': 'src/preload/ui.ts', 'preload-worker': 'src/preload/worker.ts' }, outdir: dist, outExtension: { '.js': '.cjs' } }),
   build({
