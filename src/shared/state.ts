@@ -108,6 +108,8 @@ export interface UpdateState {
   error: string;
   /** When it last looked. */
   checked: number;
+  /** The system asks for a password for it, so it never happens by itself. */
+  byHand: boolean;
 }
 
 export interface AppState {
@@ -147,7 +149,7 @@ export function initialState(): AppState {
     local: { status: 'absent', hears: false, done: 0, total: 0, error: '' },
     speaker: { status: 'absent', done: 0, total: 0, error: '' },
     claude: { status: 'absent', plan: '', done: 0, total: 0, error: '', until: 0, models: [], model: 'sonnet' },
-    update: { status: 'off', version: '', next: '', done: 0, total: 0, error: '', checked: 0 },
+    update: { status: 'off', version: '', next: '', done: 0, total: 0, error: '', checked: 0, byHand: false },
     installed: false,
     glass: false,
     watching: { active: false, screen: '' },

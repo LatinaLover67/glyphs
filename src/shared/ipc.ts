@@ -37,8 +37,10 @@ interface Area { x: number; y: number; width: number; height: number }
 export interface Api {
   'app:state': () => AppState;
   'app:quit': () => void;
-  /** Opens the uninstaller, which asks once more. */
-  'app:uninstall': () => void;
+  /** On Windows this opens the uninstaller, which asks once more. Elsewhere Settings has asked, and `all` says whether the settings go, too. */
+  'app:uninstall': (all?: boolean) => void;
+  /** The first steps are done, or were skipped. */
+  'app:welcomed': () => void;
   'agent:send': (text: string) => void;
   'agent:stop': () => void;
   'agent:pause': () => void;

@@ -49,8 +49,10 @@ export interface AppOptions {
   onStartup?: (on: boolean, asked: boolean) => void;
   /** Only the installed app can update itself. */
   update?: Pick<UpdaterOptions, 'repo' | 'run'> & Partial<UpdaterOptions>;
-  /** Opens the uninstaller. Only there when Glyphs was installed. */
-  uninstall?: () => void;
+  /** Opens the uninstaller, or takes Glyphs off this computer, with the settings when `all`. Only there when Glyphs was installed. */
+  uninstall?: (all: boolean, folders: { settings: string; downloads: string }) => void | Promise<void>;
+  /** There is no installer that asks for the first settings, so Glyphs does it itself. */
+  welcome?: boolean;
   /** Only tests pass these. */
   registerShortcut?: boolean;
   local?: Partial<LocalModelOptions>;
@@ -61,7 +63,7 @@ export interface AppOptions {
 /** Which window may call what. Anything not listed is refused. */
 const ALLOWED: Record<Role, RegExp> = {
   panel: /^(app:state|agent:|voice:|panel:|files:|settings:(open|get|set)$|claude:(connect|cancel|quicker)$|update:install$)/,
-  settings: /^(app:(state|quit|uninstall)$|settings:(get|set)$|local:|voice:sample$|claude:|update:|permissions:|displays:|history:|memory:|timers:)/,
+  settings: /^(app:(state|quit|uninstall|welcomed)$|settings:(get|set)$|local:|voice:sample$|claude:|update:|permissions:|displays:|history:|memory:|timers:)/,
   overlay: /^settings:get$/,
   capture: /^$/,
   voice: /^$/,
@@ -428,7 +430,11 @@ export async function startApp(options: AppOptions) {
   const api: { [K in keyof Api]: (...args: Parameters<Api[K]>) => ReturnType<Api[K]> | Promise<ReturnType<Api[K]>> } = {
     'app:state': () => store.get(),
     'app:quit': () => app.quit(),
-    'app:uninstall': () => options.uninstall?.(),
+    'app:uninstall': (all) => void Promise.resolve(options.uninstall?.(all === true, { settings: dataDir, downloads: heavy })).catch(() => push(settingsWindow, 'section', 'app')),
+    'app:welcomed': () => {
+      settings.set({ welcomed: true });
+      settingsWindow?.close();
+    },
     'agent:send': (text) => {
       drafted = false;
       voice.typed();
@@ -626,7 +632,11 @@ export async function startApp(options: AppOptions) {
   // What broke off, for example without a network, carries on by itself.
   setTimeout(getSpeaker, 20_000).unref();
   setInterval(getSpeaker, 15 * 60_000).unref();
-  if (!options.hidden) {
+  if (options.welcome && !options.hidden && !settings.get().welcomed) {
+    openSettings('welcome');
+    // Closing it means that it can wait. It comes back the next time.
+    settingsWindow!.once('closed', () => panel.show(true));
+  } else if (!options.hidden) {
     panel.win.once('ready-to-show', () => panel.show(true));
     if (!panel.win.webContents.isLoading()) panel.show(true);
   }

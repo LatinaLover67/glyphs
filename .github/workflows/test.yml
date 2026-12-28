@@ -1,4 +1,5 @@
 # Runs Glyphs for real on Linux and macOS: it sees, clicks and types in a test window.
+# What it found is in the notes of the run.
 name: Test on Linux and macOS
 
 on:
@@ -33,22 +34,27 @@ jobs:
       - name: Install a small desktop
         run: |
           sudo apt-get update -q > /dev/null
-          sudo apt-get install -qy --no-install-recommends ${{ matrix.wm }} xvfb x11-utils xdotool imagemagick dbus at-spi2-core python3-gi gir1.2-gtk-3.0 espeak-ng fonts-noto-cjk fonts-noto-color-emoji > /dev/null
-      - run: npm ci --no-audit --no-fund
+          sudo apt-get install -qy --no-install-recommends ${{ matrix.wm }} xvfb x11-utils xdotool imagemagick dbus at-spi2-core python3-gi gir1.2-gtk-3.0 espeak-ng squashfs-tools fonts-noto-cjk fonts-noto-color-emoji > /dev/null
+          npm ci --no-audit --no-fund
+          node node_modules/electron/install.js
+          sudo chown root node_modules/electron/dist/chrome-sandbox && sudo chmod 4755 node_modules/electron/dist/chrome-sandbox
       - name: Unit tests
         run: |
-          npm run check > unit.txt 2>&1 || echo failed >> bad.txt
-          node --test --test-reporter=spec "test/unit/*.test.ts" > all.txt 2>&1 || echo failed >> bad.txt
-          sed -n '/failing tests/,$p' all.txt >> unit.txt; tail -n 9 all.txt >> unit.txt
+          npm run check > unit.txt 2>&1 || touch bad.txt
+          node --test --test-reporter=spec "test/unit/*.test.ts" > all.txt 2>&1 || touch bad.txt
+          sed -n '/failing tests:/,$p' all.txt >> unit.txt; tail -n 9 all.txt >> unit.txt
           node test/ci/report.mjs "Unit ${{ matrix.os }}" unit.txt
-      - name: Self-check and end to end
-        if: always()
+      - name: End to end
         run: |
-          sudo chown root node_modules/electron/dist/chrome-sandbox && sudo chmod 4755 node_modules/electron/dist/chrome-sandbox
-          bash test/ci/linux.sh ${{ matrix.wm }} bash test/e2e/run.sh > e2e.txt 2>&1 || echo failed >> bad.txt
-          o=test/e2e/output
-          node test/ci/report.mjs "E2E ${{ matrix.wm }}" e2e.txt $o/desktop-teaching.jpg $o/what-the-model-sees.jpg $o/settings-control.png
-          test ! -e bad.txt
+          bash test/ci/linux.sh ${{ matrix.wm }} bash test/e2e/run.sh > e2e.txt 2>&1 || touch bad.txt
+          node test/ci/report.mjs "E2E ${{ matrix.wm }}" e2e.txt
+      - name: Picture of the screen
+        run: node test/ci/report.mjs "Screen ${{ matrix.wm }}" test/e2e/output/desktop-teaching.jpg
+      - name: The packages
+        run: |
+          (node scripts/pack.mjs && bash test/ci/packages.sh ${{ matrix.wm }}) > pack.txt 2>&1 || touch bad.txt
+          node test/ci/report.mjs "Packages ${{ matrix.os }}" pack.txt
+      - run: test ! -e bad.txt
 
   macos:
     strategy:
@@ -64,19 +70,24 @@ jobs:
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
           node-version: 26
-      - run: npm ci --no-audit --no-fund
+      - run: npm ci --no-audit --no-fund && node node_modules/electron/install.js
       - name: Unit tests
         run: |
-          npm run check > unit.txt 2>&1 || echo failed >> bad.txt
-          node --test --test-reporter=spec "test/unit/*.test.ts" > all.txt 2>&1 || echo failed >> bad.txt
-          sed -n '/failing tests/,$p' all.txt >> unit.txt; tail -n 9 all.txt >> unit.txt
+          npm run check > unit.txt 2>&1 || touch bad.txt
+          node --test --test-reporter=spec "test/unit/*.test.ts" > all.txt 2>&1 || touch bad.txt
+          sed -n '/failing tests:/,$p' all.txt >> unit.txt; tail -n 9 all.txt >> unit.txt
           node test/ci/report.mjs "Unit ${{ matrix.os }}" unit.txt
-      - name: Self-check and end to end
-        if: always()
+      - name: End to end
         run: |
-          perl -e 'alarm 420; exec @ARGV' bash test/e2e/run.sh > e2e.txt 2>&1 || echo failed >> bad.txt
-          { sw_vers; csrutil status; system_profiler SPDisplaysDataType | grep -i resolution; } >> e2e.txt 2>&1 || true
-          o=test/e2e/output
-          screencapture -x -t jpg $o/after.jpg || true
-          node test/ci/report.mjs "E2E ${{ matrix.os }}" e2e.txt $o/desktop-teaching.jpg $o/what-the-model-sees.jpg $o/after.jpg
-          test ! -e bad.txt
+          perl -e 'alarm 420; exec @ARGV' bash test/e2e/run.sh > e2e.txt 2>&1 || touch bad.txt
+          sudo sqlite3 "/Library/Application Support/com.apple.TCC/TCC.db" "select service, client, auth_value from access" >> e2e.txt 2>&1 || true
+          node test/ci/report.mjs "E2E ${{ matrix.os }}" e2e.txt
+      - name: Picture of the screen
+        run: |
+          test -e test/e2e/output/desktop-teaching.jpg || screencapture -x -t jpg test/e2e/output/desktop-teaching.jpg || true
+          node test/ci/report.mjs "Screen ${{ matrix.os }}" test/e2e/output/desktop-teaching.jpg
+      - name: The packages
+        run: |
+          (node scripts/pack.mjs && bash test/ci/packages.sh) > pack.txt 2>&1 || touch bad.txt
+          node test/ci/report.mjs "Packages ${{ matrix.os }}" pack.txt
+      - run: test ! -e bad.txt

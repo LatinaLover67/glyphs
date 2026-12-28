@@ -91,3 +91,24 @@ input::placeholder { color: var(--muted); opacity: 1; }
 .inks button { width: 26px; height: 26px; border-radius: 50%; box-shadow: inset 0 1px 1px rgb(255 255 255 / 0.45), inset 0 0 0 1px rgb(0 0 0 / 0.12); transition: transform 0.2s var(--settle); }
 .inks button:hover { transform: scale(1.1); }
 .inks button[aria-checked='true'] { outline: 2px solid var(--text); outline-offset: 3px; }
+
+.remove { animation: text-in 0.35s var(--out) both; }
+.remove .control { flex: none; }
+
+/* The first steps, one at a time. */
+.welcome { height: 100vh; display: grid; grid-template-rows: auto minmax(0, 1fr) auto; }
+.welcome header { height: 64px; padding: 0; }
+.welcome main { padding: 0 56px 24px; mask-image: none; }
+.welcome main > * { animation: block-in 0.55s var(--out) both; }
+.welcome main > :nth-child(2) { animation-delay: 0.05s; }
+.welcome main > :nth-child(n + 3) { animation-delay: 0.1s; }
+.welcome h1 { margin: 12px 0 8px; font-size: 32px; line-height: 1.15; font-weight: 640; letter-spacing: -0.02em; }
+.welcome main > .lead { margin-bottom: 26px; font-size: 15px; }
+.welcome section { padding: 0; }
+.welcome section h2 { display: none; }
+.welcome .inks { gap: 16px; padding-top: 10px; }
+.welcome .inks button { width: 38px; height: 38px; }
+.welcome footer { display: flex; align-items: center; gap: 8px; padding: 18px 56px 34px; }
+.welcome ol { flex: 1; display: flex; gap: 7px; margin: 0; padding: 0; list-style: none; }
+.welcome li { width: 7px; height: 7px; border-radius: 4px; background: var(--fill-strong); transition: width 0.4s var(--settle), background 0.3s; }
+.welcome li[aria-current] { width: 24px; background: var(--solid); }

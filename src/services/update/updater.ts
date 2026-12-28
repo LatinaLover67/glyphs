@@ -5,18 +5,25 @@ import type { UpdateState } from '../../shared/state.ts';
 import { download, DownloadError } from '../local/download.ts';
 
 /** What scripts/release.mjs writes beside the installer. */
+const print = { size: z.number().int().min(1).max(2e9), sha256: z.string().regex(/^[0-9a-f]{64}$/) };
 const latest = z.object({
   version: z.string().regex(/^\d{1,5}\.\d{1,5}\.\d{1,5}$/),
-  size: z.number().int().min(1).max(2e9),
-  sha256: z.string().regex(/^[0-9a-f]{64}$/),
+  /** The installer for Windows. */
+  ...print,
+  /** The ones for macOS and Linux, by what they are for. */
+  files: z.record(z.string(), z.object({ name: z.string().regex(/^Glyphs[\w.-]{0,80}$/), ...print })).optional(),
 });
-type Latest = z.infer<typeof latest>;
+type Latest = z.infer<typeof latest> & { name: string };
 
 export interface UpdaterOptions {
   /** "owner/repository" on GitHub. Empty: this copy does not update itself. */
   repo: string;
   /** The version that is running. */
   version: string;
+  /** Which of the files is for this computer. Without it, the installer for Windows. */
+  file?: string;
+  /** The system asks for a password, so it only happens when the user presses the button. */
+  byHand?: boolean;
   dir: string;
   fetch: typeof fetch;
   onState: (s: UpdateState) => void;
@@ -74,7 +81,7 @@ export class Updater {
   constructor(options: UpdaterOptions) {
     this.o = options;
     const on = /^[\w.-]+\/[\w.-]+$/.test(options.repo);
-    this.state_ = { status: on ? 'idle' : 'off', version: options.version, next: '', done: 0, total: 0, error: '', checked: 0 };
+    this.state_ = { status: on ? 'idle' : 'off', version: options.version, next: '', done: 0, total: 0, error: '', checked: 0, byHand: options.byHand === true };
     if (on) this.lookBack();
   }
 
@@ -145,8 +152,8 @@ export class Updater {
     try { await this.get(); } finally { this.busy = false; }
   }
 
-  private willful(): boolean { return this.asked || (this.o.auto() && this.failed !== this.next?.version); }
-  private file(v: string): string { return join(this.o.dir, `Glyphs-Setup-${v}.exe`); }
+  private willful(): boolean { return this.asked || (!this.o.byHand && this.o.auto() && this.failed !== this.next?.version); }
+  private file(v: string): string { return join(this.o.dir, this.o.file ? `Glyphs-${v}.${this.o.file.split('-').at(-1)}` : `Glyphs-Setup-${v}.exe`); }
   private get note(): string { return join(this.o.dir, 'pending.json'); }
   private get log(): string { return join(this.o.dir, 'error.txt'); }
 
@@ -156,19 +163,22 @@ export class Updater {
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const read = latest.safeParse(await res.json().catch(() => null));
     if (!read.success) throw new DownloadError('What was published there is not a version of Glyphs.');
-    return read.data;
+    if (!this.o.file) return { ...read.data, name: 'Glyphs.exe' };
+    const mine = read.data.files?.[this.o.file];
+    // A version that came out for other systems only is none for this one.
+    return mine ? { ...read.data, ...mine } : { ...read.data, name: '', version: this.o.version };
   }
   private get base(): string { return `https://github.com/${this.o.repo}/releases/latest/download`; }
 
   private async get(): Promise<void> {
-    const { version, size, sha256 } = this.next!;
+    const { version, name, size, sha256 } = this.next!;
     const to = this.file(version);
     let shown = 0;
     this.show({ status: 'loading', done: 0, total: size, error: '' });
     try {
       mkdirSync(this.o.dir, { recursive: true });
       this.tidy(to);
-      await download({ name: 'The update', url: `${this.base}/Glyphs.exe`, size, sha256 }, to, {
+      await download({ name: 'The update', url: `${this.base}/${name}`, size, sha256 }, to, {
         fetch: this.o.fetch, signal: this.stopped.signal,
         onBytes: (done) => { if (Date.now() - shown > 250) { shown = Date.now(); this.show({ done }); } },
       });
@@ -220,7 +230,7 @@ export class Updater {
     if (!existsSync(this.o.dir)) return;
     for (const f of readdirSync(this.o.dir)) {
       const path = join(this.o.dir, f);
-      if (/^(Glyphs-Setup-[\d.]+\.exe(\.part)?|pending\.json|error\.txt)$/.test(f) && !(except && path.startsWith(except))) try { rmSync(path); } catch { /* next time */ }
+      if (/^(Glyphs-Setup-[\d.]+\.exe(\.part)?|Glyphs-[\d.]+\.(arm64|x64|appimage|deb)(\.part)?|pending\.json|error\.txt)$/.test(f) && !(except && path.startsWith(except))) try { rmSync(path); } catch { /* next time */ }
     }
   }
 

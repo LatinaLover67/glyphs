@@ -1,5 +1,5 @@
 import { app, dialog, shell } from 'electron';
-import { existsSync, mkdtempSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { installerRunner } from '../services/update/run.ts';
@@ -9,6 +9,8 @@ import { registerScheme, startApp, type RunningApp } from './app.ts';
 import { selfCheck } from './self-check.ts';
 import { installerIn } from './setup.ts';
 import { HIDDEN, QUIT, startWithSystem } from './startup.ts';
+import { addToMenu, linuxLogin, ownProgram, removeFromMenu } from './linux.ts';
+import { fileKey, homeOf, remove, replacer } from '../services/update/unix.ts';
 
 /** "updates" in package.json, put in by scripts/build.mjs. */
 declare const __UPDATES__: string;
@@ -42,7 +44,19 @@ else {
       // A copy that is being developed or tested, with a profile of its own, does not belong there.
       const real = app.isPackaged && !app.commandLine.hasSwitch('user-data-dir');
       const installed = real && process.platform === 'win32' && existsSync(join(dirname(process.execPath), 'installed.txt'));
-      running = await startApp({ dist: __dirname, hidden, installer: installerIn(process.argv), ...(installed && { update: { repo: __UPDATES__, run: installerRunner() }, uninstall: openRemover(join(dirname(process.execPath), `Uninstall ${APP_NAME}.exe`), () => void shell.openExternal('ms-settings:appsfeatures')) }), ...(real && { onStartup: (on, asked) => startWithSystem(app, process.execPath, on, asked) }) });
+      const home = real ? homeOf(process.platform, process.execPath, process.env) : null;
+      const login = process.platform === 'linux' ? linuxLogin() : app, program = home && home.kind !== 'mac' ? home.path : ownProgram();
+      if (home?.kind === 'appimage') try { addToMenu(home.path, readFileSync(join(__dirname, 'assets', 'icon.png'))); } catch { /* it can still be opened from its folder */ }
+      running = await startApp({ dist: __dirname, hidden, installer: installerIn(process.argv), welcome: real && process.platform !== 'win32', ...(installed && { update: { repo: __UPDATES__, run: installerRunner() }, uninstall: openRemover(join(dirname(process.execPath), `Uninstall ${APP_NAME}.exe`), () => void shell.openExternal('ms-settings:appsfeatures')) }), ...(home && {
+        update: { repo: __UPDATES__, file: fileKey(home, process.arch), byHand: home.kind !== 'appimage', run: replacer(home, app, HIDDEN) },
+        uninstall: async (all, { settings, downloads }) => {
+          const trash = (path: string): Promise<void> => shell.trashItem(path);
+          startWithSystem(login, program, false, true);
+          if (home.kind === 'appimage') removeFromMenu();
+          // Settings and downloads share a folder there. Without the first, only what can be fetched again goes.
+          await remove(home, { quit: () => app.quit(), trash }, all ? [settings] : ['models', 'claude', 'updates'].map((d) => join(downloads, d)));
+        },
+      }), ...(real && { onStartup: (on, asked) => startWithSystem(login, program, on, asked) }) });
     })
     .catch((err: Error) => {
       dialog.showErrorBox(`${APP_NAME} could not start`, err.message);

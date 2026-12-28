@@ -1,4 +1,5 @@
 import { desktopCapturer, shell, systemPreferences } from 'electron';
+import koffi from 'koffi';
 import { isWayland } from '../native/x11.ts';
 import type { PermissionId, PermissionInfo } from '../../shared/ipc.ts';
 
@@ -20,6 +21,18 @@ const MAC_PANES: Record<PermissionId, string> = {
   microphone: 'Privacy_Microphone',
 };
 
+/** Whether it may notice key presses. `ask` brings up the system's own question, once. */
+function listening(ask = false): PermissionInfo['status'] {
+  try {
+    const cg = koffi.load('/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics');
+    return cg.func(`bool ${ask ? 'CGRequestListenEventAccess' : 'CGPreflightListenEventAccess'}()`)() ? 'granted' : 'denied';
+  } catch {
+    return 'unknown';
+  }
+}
+
+const WAYLAND = 'This session uses Wayland, which lets no app see or control the screen. Log out, choose the session with “X11” or “Xorg” in its name on the sign-in screen, and log in again. Some systems have none. Glyphs can only open things there.';
+
 function media(kind: 'screen' | 'microphone'): PermissionInfo['status'] {
   // Linux has no such list. An app in a box of its own is asked by the box.
   if (process.platform === 'linux') return 'not-needed';
@@ -29,11 +42,11 @@ function media(kind: 'screen' | 'microphone'): PermissionInfo['status'] {
 
 export function listPermissions(): PermissionInfo[] {
   const mac = process.platform === 'darwin';
+  if (process.platform === 'linux' && isWayland()) return [{ id: 'control', title: 'Seeing and controlling the screen', why: WAYLAND, status: 'denied' }];
   const status: Record<PermissionId, PermissionInfo['status']> = {
     screen: mac ? media('screen') : 'not-needed',
     control: mac ? (systemPreferences.isTrustedAccessibilityClient(false) ? 'granted' : 'denied') : 'not-needed',
-    // macOS offers no way to query this one without asking; the input host reports a refusal.
-    keyboard: mac ? 'unknown' : 'not-needed',
+    keyboard: mac ? listening() : 'not-needed',
     microphone: media('microphone'),
   };
   return (Object.keys(WHY) as PermissionId[]).map((id) => ({ id, title: WHY[id][0], why: WHY[id][1], status: status[id] }));
@@ -45,6 +58,7 @@ export async function requestPermission(id: PermissionId): Promise<PermissionInf
     else if (id === 'control' && !systemPreferences.isTrustedAccessibilityClient(true)) { /* the call itself shows the prompt */ }
     else {
       // Asking for a capture once is what registers the app in the Screen Recording list.
+      if (id === 'keyboard' && listening(true) === 'granted') return listPermissions();
       if (id === 'screen') await desktopCapturer.getSources({ types: ['screen'], thumbnailSize: { width: 1, height: 1 } }).catch(() => []);
       await shell.openExternal(`x-apple.systempreferences:com.apple.preference.security?${MAC_PANES[id]}`);
     }
@@ -56,7 +70,7 @@ export async function requestPermission(id: PermissionId): Promise<PermissionInf
 
 /** A short instruction when something essential is missing, or null when ready to act. */
 export function missingForControl(): string | null {
-  if (process.platform === 'linux' && isWayland()) return 'This session uses Wayland, which lets no app see or control the screen. Log out, choose the session with “X11” or “Xorg” in its name on the sign-in screen, and log in again. Some systems have none; then Glyphs cannot do tasks there.';
+  if (process.platform === 'linux' && isWayland()) return WAYLAND;
   if (process.platform !== 'darwin') return null;
   const byId = Object.fromEntries(listPermissions().map((p) => [p.id, p.status]));
   if (byId.screen !== 'granted') return 'Allow screen recording in System Settings, then restart the app.';

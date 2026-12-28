@@ -38,6 +38,8 @@ export const settingsSchema = z.object({
     slow: z.string().max(80).default(''),
   }).prefault({}),
   maxSteps: z.number().int().min(5).max(500).default(80),
+  /** The first steps are done. Only asked where no installer goes through them. */
+  welcomed: z.boolean().default(false),
 
   capture: z.object({
     /** "auto" follows the active window. Otherwise an Electron display id. */

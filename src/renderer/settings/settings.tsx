@@ -340,25 +340,34 @@ function Privacy({ s, save }: Props) {
 
 const STATUS = { granted: 'Allowed', denied: 'Not allowed', unknown: 'Not checked', 'not-needed': 'Not needed here' } as const;
 
-function Permissions() {
+function usePermissions(): [PermissionInfo[], (list: PermissionInfo[]) => void] {
   const [list, setList] = useState<PermissionInfo[]>([]);
   useEffect(() => {
     const load = (): void => void bridge.call('permissions:list').then(setList);
     load();
     window.addEventListener('focus', load); // picks up changes made in system settings
-    return () => window.removeEventListener('focus', load);
+    // System Settings stays in front on a Mac while one goes through the list.
+    const often = mac ? setInterval(load, 2000) : undefined;
+    return () => { window.removeEventListener('focus', load); clearInterval(often); };
   }, []);
+  return [list, setList];
+}
+
+const Allowed = ({ list, set }: { list: PermissionInfo[]; set: (list: PermissionInfo[]) => void }): ReactNode => list.map((p) => (
+  <div className="field" key={p.id}>
+    <div><strong>{p.title}</strong><p>{p.why}</p></div>
+    <div className="control">
+      <span className={`fixed ${p.status === 'granted' ? 'good' : p.status === 'denied' ? 'bad' : ''}`}>{STATUS[p.status]}</span>
+      {(p.status === 'denied' || p.status === 'unknown') && (mac || windows) && <button className="quiet" onClick={() => void bridge.call('permissions:request', p.id).then(set)}>{mac ? 'Allow' : 'Open system settings'}</button>}
+    </div>
+  </div>
+));
+
+function Permissions() {
+  const [list, setList] = usePermissions();
   return (
     <Fold id="permissions" title="Permissions" now={!list.length ? '' : list.some((p) => p.status === 'denied') ? <span className="bad">Something is missing</span> : 'All fine'}>
-      {list.map((p) => (
-        <div className="field" key={p.id}>
-          <div><strong>{p.title}</strong><p>{p.why}</p></div>
-          <div className="control">
-            <span className={`fixed ${p.status === 'granted' ? 'good' : p.status === 'denied' ? 'bad' : ''}`}>{STATUS[p.status]}</span>
-            {(p.status === 'denied' || p.status === 'unknown') && <button className="quiet" onClick={() => void bridge.call('permissions:request', p.id).then(setList)}>{mac ? 'Allow' : 'Open system settings'}</button>}
-          </div>
-        </div>
-      ))}
+      <Allowed list={list} set={setList} />
       {windows && <p className="lead">{APP_NAME} cannot control windows that run as administrator. Windows does not allow it.</p>}
     </Fold>
   );
@@ -405,13 +414,13 @@ const hexToHue = (hex: string): number => {
 };
 
 /** Ten to choose from, and a slider for every other. */
-function Colour({ label, value, shown = value, set, children }: { label: string; value: string; shown?: string; set: (hex: string) => void; children?: ReactNode }) {
+function Colour({ label, value, shown = value, set, open, children }: { label: string; value: string; shown?: string; set: (hex: string) => void; open?: boolean; children?: ReactNode }) {
   const [hue, setHue] = useState<number | null>(null);
   useEffect(() => setHue(null), [value]);
   const commit = (): void => { if (hue !== null) set(hueToHex(hue)); };
   const seen = hue === null ? shown : hueToHex(hue);
-  return (
-    <Fold title={label} now={<i className="dot" style={{ background: seen }} />}>
+  const all = (
+    <>
       <div className="inks" role="radiogroup" aria-label={label}>
         {children}
         {INKS.map(([hex, name]) => <button key={hex} role="radio" aria-checked={value === hex} aria-label={name} title={name} style={{ background: hex }} onClick={() => set(hex)} />)}
@@ -420,15 +429,16 @@ function Colour({ label, value, shown = value, set, children }: { label: string;
         type="range" className="hue" min={0} max={359} aria-label={`${label}: any other`} value={hue ?? hexToHue(shown)} style={{ '--thumb': seen } as React.CSSProperties}
         onChange={(e) => setHue(Number(e.target.value))} onPointerUp={commit} onKeyUp={commit} onBlur={commit}
       />
-    </Fold>
+    </>
   );
+  return open ? all : <Fold title={label} now={<i className="dot" style={{ background: seen }} />}>{all}</Fold>;
 }
 
 /** New versions of the app. The button is there for when it does not happen by itself. */
-function Updates({ u: { status, version, next, done, total, error, checked }, s, save }: { u: UpdateState } & Props) {
+function Updates({ u: { status, version, next, done, total, error, checked, byHand }, s, save }: { u: UpdateState } & Props) {
   if (status === 'off') return <Row label={`${APP_NAME} ${version}`}>{() => <span className="fixed">This copy does not update itself</span>}</Row>;
   const loading = status === 'loading', here = status === 'found' || status === 'ready';
-  const by = s.autoUpdate && !error && status === 'ready' ? 'It installs itself once you are not using it. ' : '';
+  const by = byHand ? (mac ? 'macOS asks for its permissions once more afterwards. ' : 'The system asks for your password. ') : s.autoUpdate && !error && status === 'ready' ? 'It installs itself once you are not using it. ' : '';
   return (
     <div id="updates">
       <Fetch
@@ -439,7 +449,30 @@ function Updates({ u: { status, version, next, done, total, error, checked }, s,
         {here ? <button className="primary" onClick={() => send('update:install')}>Update now</button>
           : status === 'idle' && <button className="quiet" onClick={() => send('update:check')}>Check for updates</button>}
       </Fetch>
-      <Toggle label="Update automatically" hint="Gets new versions and installs them while you are not using it." on={s.autoUpdate} set={(autoUpdate) => void save({ autoUpdate })} />
+      {!byHand && <Toggle label="Update automatically" hint="Gets new versions and installs them while you are not using it." on={s.autoUpdate} set={(autoUpdate) => void save({ autoUpdate })} />}
+    </div>
+  );
+}
+
+/** Windows has an uninstaller with a window of its own. Elsewhere it is asked here. */
+function Uninstall() {
+  const [sure, setSure] = useState(false);
+  if (windows) return <div className="field"><div><strong>Uninstall {APP_NAME}</strong><p>Asks you once more first, and whether your settings should go, too.</p></div><div className="control"><button className="quiet" onClick={() => send('app:uninstall')}>Uninstall</button></div></div>;
+  return (
+    <div className="field remove" key={String(sure)}>
+      <div>
+        <strong>{sure ? `Take ${APP_NAME} off this computer?` : `Uninstall ${APP_NAME}`}</strong>
+        <p>{sure ? 'It closes, and what it downloaded goes with it. Your settings can stay for later.' : 'Asks you once more first.'}</p>
+      </div>
+      <div className="control">
+        {sure ? (
+          <>
+            <button className="quiet" onClick={() => setSure(false)}>Cancel</button>
+            <button className="quiet" onClick={() => send('app:uninstall', false)}>Keep settings</button>
+            <button className="primary" onClick={() => send('app:uninstall', true)}>Remove all</button>
+          </>
+        ) : <button className="quiet" onClick={() => setSure(true)}>Uninstall</button>}
+      </div>
     </div>
   );
 }
@@ -457,8 +490,44 @@ function AppSection({ s, save, update, installed }: Props & { update: UpdateStat
         <button className="same" role="radio" aria-checked={!s.cursorInk} onClick={() => void save({ cursorInk: '' })}>Like the accent</button>
       </Colour>
       <div className="field"><div><strong>Quit {APP_NAME}</strong><p>The cross on the panel only puts it in the {mac ? 'menu bar' : 'system tray'}.</p></div><div className="control"><button className="quiet" onClick={() => send('app:quit')}>Quit</button></div></div>
-      {installed && <div className="field"><div><strong>Uninstall {APP_NAME}</strong><p>Asks you once more first, and whether your settings should go, too.</p></div><div className="control"><button className="quiet" onClick={() => send('app:uninstall')}>Uninstall</button></div></div>}
+      {installed && <Uninstall />}
     </Section>
+  );
+}
+
+// ---- First steps -------------------------------------------------------------------------------
+
+/** Where no installer asks for it: one thing at a time, and everything can wait. */
+function Welcome({ s, save, claude, local }: Props & { claude: ClaudeState; local: LocalState }) {
+  const [list, setList] = usePermissions();
+  const [at, setAt] = useState(0);
+  const missing = list.some((p) => p.status === 'denied' || p.status === 'unknown');
+  const steps = [
+    { id: 'colour', title: 'Pick your colour', text: 'For the panel and the cursor. Both can be changed later.', done: true,
+      body: <Colour open label="Accent colour" value={s.ink} set={(ink) => void save({ ink })} /> },
+    { id: 'key', title: 'Hold a key to talk', text: 'While you hold it, Glyphs listens. Click the key to choose another one.', done: true,
+      body: <Row label="Key to talk">{(id) => <HeldKey id={id} value={s.voice.key} set={(key) => void save({ voice: { key } })} />}</Row> },
+    ...(mac || missing ? [{ id: 'allow', title: mac ? 'Let it see and click' : 'One thing about this session', text: mac ? 'macOS asks for each of these once. After screen recording it may want to open Glyphs again.' : '', done: !missing,
+      body: <Allowed list={list} set={setList} /> }] : []),
+    { id: 'claude', title: 'Connect Claude', text: 'Glyphs works with your own Claude plan.', done: claude.status === 'ready', body: <Model claude={claude} s={s} save={save} /> },
+    { id: 'voice', title: 'Give it ears', text: 'Only needed for talking. Typing works without it.', done: local.status === 'ready' || local.status === 'downloading',
+      body: local.status === 'ready' ? <p className="lead good">Voice is ready.</p> : <Speech local={local} /> },
+  ];
+  const n = Math.min(at, steps.length - 1), step = steps[n]!, last = n === steps.length - 1;
+  return (
+    <div className="welcome">
+      <header />
+      <main key={step.id} data-step={step.id}>
+        <h1>{step.title}</h1>
+        {step.text && <p className="lead">{step.text}</p>}
+        {step.body}
+      </main>
+      <footer>
+        <ol aria-label={`Step ${n + 1} of ${steps.length}`}>{steps.map((x, i) => <li key={x.id} aria-current={i === n ? 'step' : undefined} />)}</ol>
+        {n > 0 && <button className="quiet" onClick={() => setAt(n - 1)}>Back</button>}
+        <button className={step.done ? 'primary' : 'quiet'} onClick={() => (last ? send('app:welcomed') : setAt(n + 1))}>{last ? `Start ${APP_NAME}` : step.done ? 'Next' : 'Later'}</button>
+      </footer>
+    </div>
   );
 }
 
@@ -503,6 +572,7 @@ function App() {
   }, [ready]);
 
   if (!s || !state) return null;
+  if (location.hash === '#welcome') return <Welcome s={s} save={save} claude={state.claude} local={state.local} />;
   const onScroll = (): void => {
     if (target.current) return;
     const el = page.current!;

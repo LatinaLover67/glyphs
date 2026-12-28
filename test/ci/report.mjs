@@ -1,25 +1,39 @@
 /**
  * Puts what a run on GitHub found where it can be read without an account: into
- * the notes of the run. Usage: node test/ci/report.mjs <title> <text file> [picture...]
+ * the notes of the run, which hold 4096 letters each and ten of a kind per step.
+ * Usage: node test/ci/report.mjs <title> <text file or picture>
  */
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-const [title, log, ...pictures] = process.argv.slice(2);
-const say = (name, text) => console.log(`::notice title=${name}::${text.replace(/%/g, '%25').replace(/\r/g, '').replace(/\n/g, '%0A')}`);
-say(title, existsSync(log) ? readFileSync(log, 'utf8').slice(-30_000) || '(empty)' : '(no log)');
-
-const PIECE = 60_000, dir = mkdtempSync(join(tmpdir(), 'pictures-'));
-let room = 8;
-for (const [i, file] of pictures.entries()) {
-  if (!existsSync(file)) continue;
-  const small = join(dir, `${i}.jpg`);
-  if (process.platform === 'darwin') execFileSync('sips', ['-s', 'format', 'jpeg', '-s', 'formatOptions', '55', '-Z', '1100', file, '--out', small], { stdio: 'ignore' });
-  else execFileSync('convert', [file, '-background', '#808080', '-flatten', '-resize', '1100x1100>', '-quality', '55', small]);
-  const data = readFileSync(small).toString('base64'), parts = Math.ceil(data.length / PIECE);
-  if (parts > room) continue;
-  room -= parts;
-  for (let p = 0; p < parts; p++) say(`${title} picture ${i} ${p + 1}/${parts} ${file.split('/').at(-1)}`, data.slice(p * PIECE, (p + 1) * PIECE));
+const [title, file] = process.argv.slice(2), ROOM = 20;
+let said = 0;
+const say = (name, text) => console.log(`::${said++ < 10 ? 'notice' : 'warning'} title=${name}::${text.replace(/%/g, '%25').replace(/\r/g, '').replace(/\n/g, '%0A')}`);
+if (!file || !existsSync(file)) say(title, `(there is no ${file})`);
+else if (/\.(png|jpe?g)$/.test(file)) {
+  const small = join(mkdtempSync(join(tmpdir(), 'pictures-')), 'small.jpg');
+  let data = '';
+  // As good as it fits.
+  for (const [width, quality] of [[1200, 60], [1200, 40], [1000, 40], [1000, 25], [800, 25]]) {
+    if (process.platform === 'darwin') execFileSync('sips', ['-s', 'format', 'jpeg', '-s', 'formatOptions', String(quality), '-Z', String(width), file, '--out', small], { stdio: 'ignore' });
+    else execFileSync('convert', [file, '-background', '#808080', '-flatten', '-resize', `${width}x${width}>`, '-quality', String(quality), small]);
+    data = readFileSync(small).toString('base64');
+    if (data.length <= ROOM * 4000) break;
+  }
+  const parts = Math.min(ROOM, Math.ceil(data.length / 4000));
+  for (let p = 0; p < parts; p++) say(`${title} picture 0 ${p + 1}/${parts} ${file.split('/').at(-1)}`, data.slice(p * 4000, (p + 1) * 4000));
+} else {
+  const text = readFileSync(file, 'utf8').split('\n').filter((l) => !/dbus-daemon\[|Fontconfig|GLib-GIO/.test(l)).map((l) => l.slice(0, 600));
+  let piece = '', n = 0;
+  const pieces = [];
+  for (const l of text) {
+    // Counted in bytes, and lines are marked with three of them.
+    if (Buffer.byteLength(piece) + Buffer.byteLength(l) + 3 * piece.split('\n').length > 3600) { pieces.push(piece); piece = ''; }
+    piece += `${l}\n`;
+  }
+  pieces.push(piece);
+  // What went wrong is mostly said at the end.
+  for (const p of pieces.slice(-8)) say(`${title} text ${++n}`, p || '(empty)');
 }
