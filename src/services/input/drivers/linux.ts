@@ -288,7 +288,7 @@ function x11Driver(x: X11): InputDriver {
     },
 
     windows() {
-      const list = x.property(root, '_NET_CLIENT_LIST_STACKING')?.numbers ?? x.property(root, '_NET_CLIENT_LIST')?.numbers ?? x.tree(root).children;
+      const list = x.clients();
       const active = x.property(root, '_NET_ACTIVE_WINDOW')?.numbers[0] ?? 0;
       const here = x.property(root, '_NET_CURRENT_DESKTOP')?.numbers[0];
       const out: WindowInfo[] = [];

@@ -10,10 +10,6 @@ on:
 permissions:
   contents: read
 
-concurrency:
-  group: test-${{ github.ref }}
-  cancel-in-progress: true
-
 jobs:
   linux:
     strategy:
@@ -77,11 +73,14 @@ jobs:
           node-version: 26
       - run: |
           sudo apt-get update -q > /dev/null
-          sudo apt-get install -qy --no-install-recommends xfwm4 xvfb x11-utils dbus at-spi2-core python3-gi gir1.2-gtk-3.0 > /dev/null
+          sudo apt-get install -qy --no-install-recommends xfwm4 xvfb x11-utils xdotool imagemagick dbus at-spi2-core python3-gi gir1.2-gtk-3.0 > /dev/null
           npm ci --no-audit --no-fund
+          node node_modules/electron/install.js
+          sudo chown root node_modules/electron/dist/chrome-sandbox && sudo chmod 4755 node_modules/electron/dist/chrome-sandbox
       - name: Names of the controls
         run: |
           bash test/ci/linux.sh xfwm4 timeout 60 node test/ci/controls.ts > controls.txt 2>&1 || touch bad.txt
+          GLYPHS_TRACE=1 NO_VOICE=1 E2E_ONLY=form timeout 90 bash test/ci/linux.sh xfwm4 bash test/e2e/run.sh >> controls.txt 2>&1 || touch bad.txt
           node test/ci/report.mjs "Controls xfwm4" controls.txt
       - run: test ! -e bad.txt
 

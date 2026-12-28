@@ -39,6 +39,7 @@ export class UiTreeService {
     const id = ++this.seq;
     return new Promise((resolve) => {
       const timer = setTimeout(() => {
+        if (process.env.GLYPHS_TRACE) console.error('controls: no answer in time', req.t);
         // The target app is hanging the call. Replace the process so the next read is not queued behind it.
         this.host?.kill();
         this.host = null;

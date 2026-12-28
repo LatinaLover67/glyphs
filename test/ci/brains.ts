@@ -11,6 +11,7 @@ import { join } from 'node:path';
 import { Claude } from '../../src/services/claude/claude.ts';
 import { packageFor } from '../../src/services/claude/spec.ts';
 import { LocalModel } from '../../src/services/local/model.ts';
+import { silence } from '../../src/services/local/sound.ts';
 import { Speaker } from '../../src/services/local/speaker.ts';
 
 const dir = mkdtempSync(join(tmpdir(), 'glyphs-brains-'));
@@ -24,10 +25,20 @@ const model = new LocalModel({ dir: join(dir, 'models'), fetch, onState: () => {
 const speaker = new Speaker({ dir: join(dir, 'models'), fetch, program: () => model.program(), onState: () => {} });
 const claude = new Claude({ dir: join(dir, 'claude'), fetch, onState: () => {}, open: () => {} } as never);
 let bad = false;
+/** What the voice makes has 24,000 values a second, and what is written down has 16,000. */
+function recording(spoken: Uint8Array): Uint8Array {
+  const from = new Int16Array(spoken.slice().buffer, 0, spoken.length >> 1), n = Math.floor((from.length * 2) / 3), wav = Buffer.from(silence(n / 16_000));
+  for (let i = 0; i < n; i++) {
+    const at = i * 1.5, low = Math.floor(at);
+    wav.writeInt16LE(Math.round(from[low]! + ((from[low + 1] ?? from[low]!) - from[low]!) * (at - low)), wav.length - (n - i) * 2);
+  }
+  return new Uint8Array(wav);
+}
 const say = async (text: string): Promise<Uint8Array[]> => {
   const at = performance.now(), out: Uint8Array[] = [];
   for await (const part of speaker.say(text, 'af_heart', 1, new AbortController().signal)) {
-    if (!out.push(part) || out.length === 1) console.log(`  the first of it after ${((performance.now() - at) / 1000).toFixed(1)} s`);
+    out.push(recording(part));
+    if (out.length === 1) console.log(`  the first of it after ${((performance.now() - at) / 1000).toFixed(1)} s`);
   }
   return out;
 };

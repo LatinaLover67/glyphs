@@ -3,6 +3,7 @@ import { spawn } from 'node:child_process';
 import { join } from 'node:path';
 import { createLinuxDriver } from '../../src/services/input/drivers/linux.ts';
 import { openGlib } from '../../src/services/native/gdbus.ts';
+import { openX11 } from '../../src/services/native/x11.ts';
 import { createAtspiReader } from '../../src/services/ui-tree/linux-atspi.ts';
 
 const bench = spawn('python3', [join(import.meta.dirname, '..', 'e2e', 'target.py')]);
@@ -34,10 +35,14 @@ try {
     if (!i) for (const e of elements.slice(0, 14)) console.log('  ', e.role, JSON.stringify(e.name), JSON.stringify(e.bounds), e.focused ? 'focused' : '', e.secret ? 'secret' : '');
     if (i === 2 && !elements.some((e) => e.name === 'Send message')) process.exitCode = 1;
   }
+  const x = openX11()!;
+  for (const name of ['_NET_CLIENT_LIST_STACKING', '_NET_CLIENT_LIST']) console.log(name, x.property(x.root, name)?.numbers);
+  for (const id of x.clients()) console.log(id, x.look(id), x.property(id, '_NET_WM_PID')?.numbers);
   let t = performance.now();
   console.log('focused:', reader.focused(), Math.round(performance.now() - t), 'ms');
   t = performance.now();
   console.log('at Send message:', reader.at(window.bounds.x + window.bounds.width / 2 - 460 + 200, window.bounds.y + 170 + 440), Math.round(performance.now() - t), 'ms');
+  if (reader.at(window.bounds.x + window.bounds.width / 2 - 460 + 200, window.bounds.y + 170 + 440)?.name !== 'Send message') process.exitCode = 1;
 } finally {
   bench.kill();
 }

@@ -4,14 +4,14 @@
 
 | Stage | What it delivers | Status |
 |---|---|---|
-| 1. Hands | Mouse and keyboard control in its own process, with the kill switch built in | Done on Windows. Written for macOS, never run |
-| 2. Eyes | Screen stills, control names and positions, private apps, screen selection | Done on Windows. Written for macOS, never run |
-| 3. Thinking | Claude through the user's own plan | Done on Windows, tried with the real Claude on a practice desktop |
+| 1. Hands | Mouse and keyboard control in its own process, with the kill switch built in | Done on Windows, macOS and Linux with X11 |
+| 2. Eyes | Screen stills, control names and positions, private apps, screen selection | Done on Windows, macOS and Linux with X11 |
+| 3. Thinking | Claude through the user's own plan | Done, tried with the real Claude on Windows only |
 | 4. Judgement | Approvals, takeover, interruption, noticing when it goes in circles | Done |
 | 5. Voice | Hold a key to talk, "Hey Glyphs, wake up" in the tray, live captions, transcription on this computer, spoken replies | Done with sound files and the real speech model. With the real microphone only the time it takes to open was measured |
 | 6. Opening and teaching | Websites, apps, folders and settings without the model; phrases the user teaches | Done |
-| 7. Interface | Glass panel, cursor, drawings, settings, animations, light and dark | Done on Windows 11. Solid instead of glass elsewhere |
-| 8. Packaging | Standalone Windows app, installer, self-check | Done, unsigned |
+| 7. Interface | Glass panel, cursor, drawings, settings, animations, light and dark | Done. Glass on Windows 11 and macOS, solid elsewhere |
+| 8. Packaging | Installer for Windows, disk image for macOS, package and AppImage for Linux, self-check | Done, unsigned |
 
 Version 0.18.0 reads the answers with a natural voice, searches websites with their own search bar, does a remembered task with other names, sets the volume, dark mode and folders without a click, takes back a whole task, and has reminders and timed tasks. Version 0.17.0 remembers tasks that worked, waits less, and sees through invisible windows that lie over the screen. Version 0.16.0 finds a new version within ten minutes, shows it beside the gear, and can be uninstalled from Settings. Version 0.14.0 updates itself, and its installer can repair and uninstall. Version 0.13.0 sets everything up in the installer: colour, key to talk, voice and Claude. The installer moves like the app, and purple is the colour from the start. Version 0.12.0 is much quicker, and has an installer that looks like the app. Version 0.11.0 puts the choice of model on the panel, finds the models of the plan by itself, connects Claude right from the panel, and has a gear that looks like one. Version 0.10.0 brings back "Hey Glyphs, wake up", but only while it is in the system tray. It thinks only with Claude: the small model on this computer is gone. Settings show less at once, and what is seldom needed opens with a click. Version 0.9.0 listens while a key is held. The listening for its name while the panel is open, described below, went with it: it lost too much of what was said. Version 0.8.1 starts with Windows, in the system tray. Version 0.8.0 takes files and pictures, and fixes a panel that could no longer be clicked. Version 0.7.3 listens for "Glyphs" anywhere in a sentence and ignores all other talk; 0.7.2 took any speech for a request while the panel was open, which was too much. Since 0.7.2 three seconds of silence switch voice off. Version 0.7.1 made the panel follow the accent colour and understands "Hey Glyphs, wake up". Version 0.7.0 added "Hey Glyphs", the noise filter and more colours, and the cross now leads to the system tray. Version 0.6.0 added a button to close Glyphs and made the panel easy to drag. Version 0.5.0 added the choice of model and effort. Version 0.4.0 added Claude. Version 0.3.0 removed every online model. Up to 0.2.0 Glyphs could also use models at OpenRouter.
 
@@ -175,7 +175,11 @@ What the second run showed:
 - **The older models.** They were found on the real account, but none was asked anything.
 - **Long tasks in real apps.** Short ones were tried in Calculator, File Explorer, Edge and Settings. Anything longer, and apps with an account, were not.
 - **A real microphone and speakers**, for the phrase and for the key, including whether spoken replies are picked up as speech, and languages other than English.
-- **Anything on macOS.**
+- **macOS and Linux with a person in front.** Only fresh test computers at GitHub have run it there. The real Claude, a real account, a real microphone and other apps than the test window were never tried on either.
+- **macOS asking for its permissions.** The test computers have them all switched on already, so the first steps and what comes after an update were not seen with real switches.
+- **Updating and uninstalling on macOS and Linux** were only tested piece by piece, not from one published version to the next.
+- **A Mac with an Intel chip.** It is only built there, and never opened.
+- **Linux desktops as people have them**, such as Mint with Cinnamon or KDE Plasma. Tried were the bare window managers of Xfce and Openbox.
 - **More than one screen**, or a screen scaled to anything but 100%. The coordinate conversion has unit tests only.
 - **Windows that run as administrator.**
 - **Long tasks.** The longest one was 13 steps.
@@ -186,8 +190,9 @@ What the second run showed:
 |---|---|
 | Thinking | A Claude plan, and a one-time download of 169 MB |
 | Voice | A one-time download of 504 MB, and 270 MB for the natural voice. No key and no account |
-| Running on a Mac | A Mac to build it on, and the Screen Recording, Accessibility, Input Monitoring and Microphone permissions |
-| Giving it to other people | The yes from SignPath Foundation ([SIGNING.md](SIGNING.md)), plus an Apple Developer account for macOS |
+| Running on a Mac | The Screen Recording, Accessibility, Input Monitoring and Microphone permissions |
+| Running on Linux | An X11 session |
+| Giving it to other people | The yes from SignPath Foundation ([SIGNING.md](SIGNING.md)), and an Apple Developer account (paid) if macOS should stop warning and keep its permissions after updates |
 
 ## Can it be trained?
 

@@ -8,6 +8,9 @@ import type { UiElement, UiSnapshot, UiTreeReader } from './types.ts';
  * a time, level by level, instead of one after the other.
  */
 
+/** Says where it ends when a desktop answers differently: `GLYPHS_TRACE=1`. Numbers and addresses only, nothing that is on the screen. */
+const trace = (...what: unknown[]): void => { if (process.env.GLYPHS_TRACE) console.error('controls:', ...what); };
+
 /** Numbers from atspi-constants.h. */
 const ROLES: Record<number, string> = {
   7: 'checkbox', 8: 'menuitem', 11: 'combobox', 32: 'listitem', 33: 'menuitem', 35: 'menuitem', 37: 'tab', 40: 'textbox', 43: 'button',
@@ -62,8 +65,10 @@ export function createAtspiReader(own: number): UiTreeReader {
     tried = Date.now();
     const glib = openGlib(), session = glib.session();
     const address = (session?.ask('org.a11y.Bus', '/org/a11y/bus', 'org.a11y.Bus', 'GetAddress', '', 3000) as [string] | null)?.[0];
+    trace('session', Boolean(session), 'address', address);
     if (!session || !address) return null;
     bus = glib.at(address);
+    trace('connected', Boolean(bus));
     if (!bus) return null;
     bus.hear(`${A11Y}.Event.Object`, 'StateChanged', (sender, path, v) => {
       const [what, on] = v as [string, number];
@@ -141,6 +146,7 @@ export function createAtspiReader(own: number): UiTreeReader {
     const score = (n: Node): number => (clean(n.name) === title && title ? 4 : 0) + (has(n.states, STATE.active) ? 2 : 0) + (n.role === FRAME ? 0.5 : 0)
       + (Math.min(Math.abs(n.box.width - window.seen.width), Math.abs(n.box.width - window.whole.width)) < 4 ? 1 : 0);
     const frame = tops.filter((n) => same.length || (title && clean(n.name) === title)).sort((p, q) => score(q) - score(p))[0];
+    trace('window', id, 'process', pid, 'apps', apps.length, [...pids], 'same', same.length, 'tops', tops.length, 'found', Boolean(frame));
     return frame ? { frame, shift: shiftOf(frame.box, window) } : null;
   }
 
@@ -179,8 +185,7 @@ export function createAtspiReader(own: number): UiTreeReader {
 
   /** The window at a point that takes the click, as the window manager knows it. */
   function windowAt(w: X11, px: number, py: number): number {
-    const ours = new Set(w.property(w.root, '_NET_CLIENT_LIST_STACKING')?.numbers ?? []);
-    for (const id of [...ours].toReversed()) {
+    for (const id of w.clients().toReversed()) {
       const at = w.look(id);
       if (!at || at.state !== 2 || px < at.x || py < at.y || px >= at.x + at.width || py >= at.y + at.height) continue;
       // Those of Glyphs let clicks through where they matter.

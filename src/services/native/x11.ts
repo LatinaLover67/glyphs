@@ -93,8 +93,17 @@ export function openX11(quiet = true) {
     return { x: x[0]!, y: y[0]!, ...at };
   }
 
+  /** The windows people know, the lowest first. Not every window manager keeps the sorted list. */
+  function clients(): number[] {
+    for (const name of ['_NET_CLIENT_LIST_STACKING', '_NET_CLIENT_LIST']) {
+      const list = property(root, name)?.numbers;
+      if (list?.length) return list;
+    }
+    return tree(root).children;
+  }
+
   return {
-    lib, display, root, atom, property, tree, look, copy,
+    lib, display, root, atom, property, tree, look, copy, clients,
     free: (p: Ptr): void => void XFree(p),
     flush: (): void => void XFlush(display),
     sync: (): void => void XSync(display, 0),

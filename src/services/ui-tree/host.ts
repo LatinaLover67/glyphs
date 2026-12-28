@@ -22,6 +22,7 @@ process.parentPort.on('message', (e: MessageEvent) => {
       req.t === 'read' ? reader.read(req.window, req.limit) : req.t === 'at' ? reader.at(req.x, req.y) : reader.focused();
     process.parentPort.postMessage({ id: req.id, value });
   } catch (err) {
+    console.error('Reading the controls failed:', err);
     process.parentPort.postMessage({ id: req.id, error: err instanceof Error ? err.message : String(err) });
   }
 });
