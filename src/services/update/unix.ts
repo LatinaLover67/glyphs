@@ -1,19 +1,28 @@
 import { execFile, spawn } from 'node:child_process';
-import { accessSync, chmodSync, constants, existsSync, mkdirSync, readdirSync, rmSync } from 'node:fs';
+import { accessSync, chmodSync, constants, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, dirname, isAbsolute, join } from 'node:path';
 import type { UpdaterOptions } from './updater.ts';
 
 /**
  * Installing, updating and removing on macOS and Linux, where Glyphs has no
- * installer of its own: it is dragged to Applications, is one file (AppImage),
- * or belongs to the system's own list of programs (deb).
+ * installer of its own: it is dragged to Applications, is one file (AppImage) or
+ * one folder, or belongs to the system's own list of programs (deb, rpm, pacman).
  */
-export type Kind = 'mac' | 'appimage' | 'deb';
+export type Kind = 'mac' | 'appimage' | 'folder' | Listed;
+/** Those that the system installs and removes itself, and how. */
+type Listed = 'deb' | 'rpm' | 'pacman';
+const SYSTEM: Record<Listed, { add: string[]; drop: string[] }> = {
+  deb: { add: ['dpkg', '-i'], drop: ['dpkg', '-r', 'glyphs'] },
+  // Its fingerprint has been checked already, and there is no signature that rpm would know.
+  rpm: { add: ['rpm', '-U', '--nosignature'], drop: ['rpm', '-e', 'glyphs'] },
+  pacman: { add: ['pacman', '-U', '--noconfirm'], drop: ['pacman', '-R', '--noconfirm', 'glyphs'] },
+};
+const listed = (kind: Kind): kind is Listed => Object.hasOwn(SYSTEM, kind);
 export interface Home { kind: Kind; /** The app, the file, or the program that the package put there. */ path: string }
 
 /** What this copy is. Null for one that is only being tried out. */
-export function homeOf(platform: NodeJS.Platform, exe: string, env: NodeJS.ProcessEnv = {}): Home | null {
+export function homeOf(platform: NodeJS.Platform, exe: string, env: NodeJS.ProcessEnv = {}, read: (file: string) => string = (file) => readFileSync(file, 'utf8')): Home | null {
   if (platform === 'darwin') {
     const path = /^(.*\.app)\/Contents\/MacOS\/[^/]+$/.exec(exe)?.[1];
     // Opened from the disk image, or put aside by macOS because it was never moved out of the downloads.
@@ -21,8 +30,15 @@ export function homeOf(platform: NodeJS.Platform, exe: string, env: NodeJS.Proce
   }
   if (platform !== 'linux') return null;
   if (env.APPIMAGE && isAbsolute(env.APPIMAGE)) return { kind: 'appimage', path: env.APPIMAGE };
-  return exe === '/opt/Glyphs/Glyphs' ? { kind: 'deb', path: '/usr/bin/glyphs' } : null;
+  let kind = '';
+  // scripts/pack.mjs puts it there. Up to 0.19.0 there was only the package for Debian.
+  try { kind = read(join(dirname(exe), 'package.txt')).trim(); } catch { if (exe === '/opt/Glyphs/Glyphs') kind = 'deb'; }
+  if (kind === 'folder') return { kind, path: join(dirname(exe), 'glyphs') };
+  return exe === '/opt/Glyphs/Glyphs' && listed(kind as Kind) ? { kind: kind as Listed, path: '/usr/bin/glyphs' } : null;
 }
+
+/** These replace themselves, without a password. */
+export const byItself = ({ kind }: Home): boolean => kind === 'appimage' || kind === 'folder';
 
 /** The names under which scripts/pack.mjs publishes them. */
 export const fileKey = ({ kind }: Home, arch: string): string => (kind === 'mac' ? `mac-${arch}` : `linux-${arch}-${kind}`);
@@ -49,6 +65,19 @@ exec "$@"
  */
 const ASK_ANEW = `[ -e "$log" ] || for what in Accessibility ListenEvent PostEvent ScreenCapture Microphone; do /usr/bin/tccutil reset $what app.glyphs.desktop > /dev/null 2>&1; done`;
 
+class NoWindow extends Error {}
+/** The system asks for the password itself. Glyphs never sees it. */
+async function asRoot(command: string[]): Promise<void> {
+  try {
+    await run('pkexec', command);
+  } catch (err) {
+    // 127: nobody is there who could ask for it, as in some small desktops.
+    const { code } = err as { code?: number | string };
+    if (code === 127 || code === 'ENOENT') throw new NoWindow(`This desktop has no window that asks for the password. Run this in a terminal instead: sudo ${command.join(' ')}`);
+    throw err;
+  }
+}
+
 export interface Quitter { quit(): void }
 const never = (): Promise<never> => new Promise((_, no) => setTimeout(() => no(new Error('Glyphs did not close.')), 40_000));
 
@@ -56,10 +85,23 @@ const never = (): Promise<never> => new Promise((_, no) => setTimeout(() => no(n
 export function replacer(home: Home, app: Quitter, hidden: string, more: string[] = []): UpdaterOptions['run'] {
   return async (file, { shown, log }) => {
     const how = [...more, ...(shown ? [] : [hidden])];
-    if (home.kind === 'deb') {
-      // The system asks for the password itself. Glyphs never sees it.
-      await run('pkexec', ['dpkg', '-i', file]);
+    if (listed(home.kind)) {
+      try { await asRoot([...SYSTEM[home.kind].add, file]); } catch (err) {
+        if (err instanceof NoWindow) writeFileSync(log, err.message);
+        throw err;
+      }
       after('exec "$@"', [home.path, ...how]);
+      app.quit();
+      return never();
+    }
+    if (home.kind === 'folder') {
+      const folder = dirname(home.path), above = dirname(folder), unpacked = join(above, `.${basename(folder)}.new`);
+      accessSync(above, constants.W_OK);
+      rmSync(unpacked, { recursive: true, force: true });
+      mkdirSync(unpacked);
+      await run('tar', ['-xzf', file, '-C', unpacked, '--strip-components=1']);
+      if (!existsSync(join(unpacked, 'glyphs'))) throw new Error('That is not Glyphs.');
+      after(SWAP, [unpacked, folder, log, home.path, ...how]);
       app.quit();
       return never();
     }
@@ -99,8 +141,8 @@ export const own = (dir: string): boolean => /^(\/[^/]+){2,}\/Glyphs(\/(models|c
 
 /** Takes Glyphs off this computer. `data` are the folders to go with it. */
 export async function remove(home: Home, app: Quitter & { trash(path: string): Promise<void> }, data: string[]): Promise<void> {
-  if (home.kind === 'deb') await run('pkexec', ['dpkg', '-r', 'glyphs']);
-  else if (existsSync(home.path)) await app.trash(home.path);
+  if (listed(home.kind)) await asRoot(SYSTEM[home.kind].drop);
+  else if (existsSync(home.path)) await app.trash(home.kind === 'folder' ? dirname(home.path) : home.path);
   const dirs = data.filter(own);
   if (dirs.length) after('rm -rf "$@"', dirs);
   app.quit();

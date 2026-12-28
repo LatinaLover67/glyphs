@@ -212,7 +212,7 @@ export class Updater {
   }
 
   private reason(): string {
-    try { return readFileSync(this.log, 'utf8').split(/\r?\n/)[0]!.replace(/^\uFEFF/, '').slice(0, 200); } catch { return ''; }
+    try { return readFileSync(this.log, 'utf8').split(/\r?\n/)[0]!.replace(/^\uFEFF/, '').slice(0, 300); } catch { return ''; }
   }
 
   /** What became of the last update. */

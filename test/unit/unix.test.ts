@@ -12,7 +12,13 @@ test('it knows how it got onto this computer', () => {
   assert.deepEqual(homeOf('darwin', '/Applications/Glyphs.app/Contents/MacOS/Glyphs'), { kind: 'mac', path: '/Applications/Glyphs.app' });
   for (const p of ['/Volumes/Glyphs/Glyphs.app/Contents/MacOS/Glyphs', '/private/var/folders/x/AppTranslocation/1-2/d/Glyphs.app/Contents/MacOS/Glyphs', '/usr/local/bin/electron']) assert.equal(homeOf('darwin', p), null);
   assert.deepEqual(homeOf('linux', '/tmp/.mount_x/Glyphs', { APPIMAGE: '/home/a/Glyphs.AppImage' }), { kind: 'appimage', path: '/home/a/Glyphs.AppImage' });
-  assert.deepEqual(homeOf('linux', '/opt/Glyphs/Glyphs'), { kind: 'deb', path: '/usr/bin/glyphs' });
+  const says = (kind: string) => (file: string): string => { assert.match(file.replaceAll('\\', '/'), /\/package\.txt$/); return `${kind}\n`; };
+  // The first one did not say how it came.
+  assert.deepEqual(homeOf('linux', '/opt/Glyphs/Glyphs', {}, () => { throw new Error('there is none'); }), { kind: 'deb', path: '/usr/bin/glyphs' });
+  for (const kind of ['deb', 'rpm', 'pacman'] as const) assert.deepEqual(homeOf('linux', '/opt/Glyphs/Glyphs', {}, says(kind)), { kind, path: '/usr/bin/glyphs' });
+  const folder = homeOf('linux', '/home/a/Glyphs/Glyphs', {}, says('folder'))!;
+  assert.deepEqual({ ...folder, path: folder.path.replaceAll('\\', '/') }, { kind: 'folder', path: '/home/a/Glyphs/glyphs' });
+  assert.equal(homeOf('linux', '/home/a/other/Glyphs', {}, says('rpm')), null);
   assert.equal(homeOf('linux', '/home/a/unpacked/Glyphs'), null);
   assert.equal(homeOf('win32', 'C:\\x\\Glyphs.exe'), null);
   assert.deepEqual([fileKey({ kind: 'mac', path: '' }, 'arm64'), fileKey({ kind: 'deb', path: '' }, 'x64')], ['mac-arm64', 'linux-x64-deb']);
@@ -28,7 +34,7 @@ test('it starts with a Linux desktop, and what the user turned off stays off', (
   try {
     const path = '/home/a/My Apps/100%/Glyphs.AppImage';
     startWithSystem(items, path, true, false);
-    assert.match(readFileSync(file, 'utf8'), /^Exec="\/home\/a\/My Apps\/100%%\/Glyphs\.AppImage" --ozone-platform=x11 --hidden$/m);
+    assert.match(readFileSync(file, 'utf8'), /^Exec="\/home\/a\/My Apps\/100%%\/Glyphs\.AppImage" --hidden$/m);
     assert.equal(items.getLoginItemSettings({ path }).openAtLogin, true);
     writeFileSync(file, readFileSync(file, 'utf8').replace('enabled=true', 'enabled=false'));
     assert.equal(items.getLoginItemSettings({ path }).openAtLogin, false);

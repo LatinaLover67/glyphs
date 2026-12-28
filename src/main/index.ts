@@ -10,7 +10,7 @@ import { selfCheck } from './self-check.ts';
 import { installerIn } from './setup.ts';
 import { HIDDEN, QUIT, startWithSystem } from './startup.ts';
 import { addToMenu, linuxLogin, ownProgram, removeFromMenu } from './linux.ts';
-import { fileKey, homeOf, remove, replacer } from '../services/update/unix.ts';
+import { byItself, fileKey, homeOf, remove, replacer } from '../services/update/unix.ts';
 
 /** "updates" in package.json, put in by scripts/build.mjs. */
 declare const __UPDATES__: string;
@@ -50,13 +50,13 @@ else {
       const installed = real && process.platform === 'win32' && existsSync(join(dirname(process.execPath), 'installed.txt'));
       const home = real ? homeOf(process.platform, process.execPath, process.env) : null;
       const login = process.platform === 'linux' ? linuxLogin() : app, program = home && home.kind !== 'mac' ? home.path : ownProgram();
-      if (home?.kind === 'appimage') try { addToMenu(home.path, readFileSync(join(__dirname, 'assets', 'icon.png'))); } catch { /* it can still be opened from its folder */ }
+      if (home && process.platform === 'linux' && byItself(home)) try { addToMenu(home.path, readFileSync(join(__dirname, 'assets', 'icon.png'))); } catch { /* it can still be opened from its folder */ }
       running = await startApp({ dist: __dirname, hidden, installer: installerIn(process.argv), welcome: real && process.platform !== 'win32', ...(installed && { update: { repo: __UPDATES__, run: installerRunner() }, uninstall: openRemover(join(dirname(process.execPath), `Uninstall ${APP_NAME}.exe`), () => void shell.openExternal('ms-settings:appsfeatures')) }), ...(home && {
-        update: { repo: __UPDATES__, file: fileKey(home, process.arch), byHand: home.kind !== 'appimage', run: replacer(home, app, HIDDEN) },
+        update: { repo: __UPDATES__, file: fileKey(home, process.arch), byHand: !byItself(home), run: replacer(home, app, HIDDEN) },
         uninstall: async (all, { settings, downloads }) => {
           const trash = (path: string): Promise<void> => shell.trashItem(path);
           startWithSystem(login, program, false, true);
-          if (home.kind === 'appimage') removeFromMenu();
+          if (byItself(home)) removeFromMenu();
           // Settings and downloads share a folder there. Without the first, only what can be fetched again goes.
           await remove(home, { quit: () => app.quit(), trash }, all ? [settings] : ['models', 'claude', 'updates'].map((d) => join(downloads, d)));
         },

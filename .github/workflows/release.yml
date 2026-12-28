@@ -160,7 +160,7 @@ jobs:
     if: needs.build.outputs.new == 'yes'
     strategy:
       matrix:
-        include: [{ os: ubuntu-22.04, for: linux }]
+        include: [{ os: ubuntu-22.04, for: linux }, { os: ubuntu-22.04-arm, for: linux-arm64 }]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     permissions:
@@ -182,6 +182,7 @@ jobs:
           npm ci --no-audit --no-fund
           npm run check
           npm test
+          if [ "$(uname)" = Linux ]; then sudo apt-get update -q > /dev/null; sudo apt-get install -qy --no-install-recommends rpm squashfs-tools zstd > /dev/null; fi
           node scripts/pack.mjs
 
       - name: Pass it on
@@ -305,7 +306,7 @@ jobs:
               $files[$f.Name] = $f.Value
             }
           }
-          if ($files.Count -ne 4) { throw "There should be 4 files for macOS and Linux, not $($files.Count)." }
+          if ($files.Count -ne 11) { throw "There should be 11 files for macOS and Linux, not $($files.Count)." }
           $latest | Add-Member files $files
           $latest | ConvertTo-Json -Depth 5 | Set-Content release/latest.json
           $sum = (Get-FileHash release/Glyphs.exe).Hash.ToLower()
@@ -316,7 +317,7 @@ jobs:
           **[Download Glyphs.exe](https://github.com/$env:GH_REPO/releases/download/v$env:VERSION/Glyphs.exe)** for Windows 11. You need your own Claude plan.
 
           - **Mac:** [with an Apple chip](https://github.com/$env:GH_REPO/releases/download/v$env:VERSION/Glyphs-mac-arm64.dmg), or [with an Intel chip](https://github.com/$env:GH_REPO/releases/download/v$env:VERSION/Glyphs-mac-x64.dmg), which has no voice. macOS 13 or newer. It is not signed with an Apple certificate, so macOS asks you to allow it under System Settings, Privacy & Security.
-          - **Linux with X11:** [Glyphs-linux-x64.deb](https://github.com/$env:GH_REPO/releases/download/v$env:VERSION/Glyphs-linux-x64.deb) for Ubuntu, Debian and Mint, or the [AppImage](https://github.com/$env:GH_REPO/releases/download/v$env:VERSION/Glyphs-linux-x64.AppImage). It cannot do tasks in a Wayland session.
+          - **Linux, with Wayland or X11:** [.deb](https://github.com/$env:GH_REPO/releases/download/v$env:VERSION/Glyphs-linux-x64.deb) for Ubuntu, Debian and Mint, [.rpm](https://github.com/$env:GH_REPO/releases/download/v$env:VERSION/Glyphs-linux-x64.rpm) for Fedora and openSUSE, [.pkg.tar.zst](https://github.com/$env:GH_REPO/releases/download/v$env:VERSION/Glyphs-linux-x64.pkg.tar.zst) for Arch, and for all others the [AppImage](https://github.com/$env:GH_REPO/releases/download/v$env:VERSION/Glyphs-linux-x64.AppImage) or the [.tar.gz](https://github.com/$env:GH_REPO/releases/download/v$env:VERSION/Glyphs-linux-x64.tar.gz). For computers with an ARM chip, take the ones with ``arm64`` in the name.
 
           $trust It was built by GitHub from this code. Its SHA-256 is ``$sum``.
 

@@ -52,7 +52,7 @@ export function linuxLogin(folder = join(config(), 'autostart')): LoginItems {
     setLoginItemSettings({ openAtLogin, path = '', args = [] }) {
       if (!openAtLogin) return rmSync(file, { force: true });
       mkdirSync(folder, { recursive: true });
-      writeFileSync(file, `[Desktop Entry]\nType=Application\nName=${APP_NAME}\nExec=${exec(path, [X11_ONLY, ...args])}\nIcon=glyphs\nX-GNOME-Autostart-enabled=true\n`);
+      writeFileSync(file, `[Desktop Entry]\nType=Application\nName=${APP_NAME}\nExec=${exec(path, args)}\nIcon=glyphs\nX-GNOME-Autostart-enabled=true\n`);
     },
   };
 }
@@ -62,7 +62,7 @@ const iconFile = (): string => join(data(), 'icons', 'hicolor', '512x512', 'apps
 
 /** Puts an AppImage into the menu of apps. A package does that by itself. */
 export function addToMenu(path: string, icon: Buffer): void {
-  const text = `[Desktop Entry]\nType=Application\nName=${APP_NAME}\nComment=An assistant that sees your screen and works alongside you\nExec=${exec(path, [X11_ONLY])}\nIcon=glyphs\nStartupWMClass=${APP_NAME}\nCategories=Utility;\n`;
+  const text = `[Desktop Entry]\nType=Application\nName=${APP_NAME}\nComment=An assistant that sees your screen and works alongside you\nExec=${exec(path, [])}\nIcon=glyphs\nStartupWMClass=${APP_NAME}\nCategories=Utility;\n`;
   let before = '';
   try { before = readFileSync(menuFile(), 'utf8'); } catch { /* the first time */ }
   if (before === text) return;

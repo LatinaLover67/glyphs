@@ -35,7 +35,7 @@ jobs:
       - name: Install a small desktop
         run: |
           sudo apt-get update -q > /dev/null
-          sudo apt-get install -qy --no-install-recommends ${{ matrix.wm }} xvfb x11-utils xdotool imagemagick dbus at-spi2-core python3-gi gir1.2-gtk-3.0 espeak-ng squashfs-tools fonts-noto-cjk fonts-noto-color-emoji > /dev/null
+          sudo apt-get install -qy --no-install-recommends ${{ matrix.wm }} xvfb x11-utils xdotool imagemagick dbus at-spi2-core python3-gi gir1.2-gtk-3.0 espeak-ng squashfs-tools rpm zstd fonts-noto-cjk fonts-noto-color-emoji > /dev/null
           npm ci --no-audit --no-fund
           node node_modules/electron/install.js
           sudo chown root node_modules/electron/dist/chrome-sandbox && sudo chmod 4755 node_modules/electron/dist/chrome-sandbox
