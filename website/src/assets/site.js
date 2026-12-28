@@ -6,11 +6,16 @@
 
   // ---- The download for this computer. Phones get the one for Windows, as before. ---------------
   const system = /Android|iPhone|iPad|CrOS/.test(navigator.userAgent) || (/Mac/.test(navigator.userAgent) && navigator.maxTouchPoints > 1) ? '' : /Macintosh/.test(navigator.userAgent) ? 'mac' : /Linux/.test(navigator.userAgent) ? 'linux' : '';
-  const mine = system && document.querySelector(`[data-for="${system}"]`);
-  if (mine) for (const el of document.querySelectorAll('[data-get]')) {
-    el.href = mine.href;
-    if (!el.classList.contains('small')) el.textContent = system === 'mac' ? 'Download for Mac' : 'Download for Linux';
-  }
+  const offer = (which) => {
+    const mine = document.querySelector(`[data-for="${which}"]`);
+    if (mine) for (const el of document.querySelectorAll('[data-get]')) {
+      el.href = mine.href;
+      if (!el.classList.contains('small')) el.textContent = system === 'mac' ? 'Download for Mac' : 'Download for Linux';
+    }
+  };
+  if (system) offer(system);
+  // Every Mac calls itself Intel. Chrome and Edge tell the truth when asked, Safari and Firefox do not.
+  if (system === 'mac') navigator.userAgentData?.getHighEntropyValues?.(['architecture']).then((it) => { if (it.architecture === 'x86') offer('mac-intel'); }, () => {});
 
   // ---- The accent colour, for the whole page --------------------------------------------------
   const INKS = [

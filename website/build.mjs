@@ -59,7 +59,7 @@ const words = {
     download: `${github}/releases/latest/download/Glyphs.exe`,
     get: 'Download for Windows', getshort: 'Download',
     // site.js offers the one for the visitor's own computer.
-    also: site.others ? `<p class="small also">Windows 11: <a href="${github}/releases/latest/download/Glyphs.exe" data-for="win">Glyphs.exe</a><br>Mac: <a href="${github}/releases/latest/download/Glyphs-mac-arm64.dmg" data-for="mac">Apple chip</a> or <a href="${github}/releases/latest/download/Glyphs-mac-x64.dmg">Intel, without voice</a><br>Linux with X11: <a href="${github}/releases/latest/download/Glyphs-linux-x64.deb" data-for="linux">Ubuntu, Debian, Mint</a> or <a href="${github}/releases/latest/download/Glyphs-linux-x64.AppImage">AppImage</a></p>` : '',
+    also: site.others ? `<p class="small also">Windows 11: <a href="${github}/releases/latest/download/Glyphs.exe" data-for="win">Glyphs.exe</a><br>Mac: <a href="${github}/releases/latest/download/Glyphs-mac-arm64.dmg" data-for="mac">Apple chip</a> or <a href="${github}/releases/latest/download/Glyphs-mac-x64.dmg" data-for="mac-intel">Intel, without voice</a><br>Linux with X11: <a href="${github}/releases/latest/download/Glyphs-linux-x64.deb" data-for="linux">Ubuntu, Debian, Mint</a> or <a href="${github}/releases/latest/download/Glyphs-linux-x64.AppImage">AppImage</a></p>` : '',
     getnote: `About 114 MB. ${site.signed ? 'Signed by SignPath Foundation' : `Not code-signed yet, so Windows${site.others ? ' and macOS' : ''} may show a warning. Signing through SignPath Foundation is planned`}: see the <a href="/code-signing">code signing policy</a>. The <a href="${github}">source code</a> is public.`,
   } : {
     download: `${github}#start`,

@@ -310,7 +310,6 @@ jobs:
           $latest | ConvertTo-Json -Depth 5 | Set-Content release/latest.json
           $sum = (Get-FileHash release/Glyphs.exe).Hash.ToLower()
           if ($sum -ne (Get-Content release/latest.json -Raw | ConvertFrom-Json).sha256) { throw 'latest.json does not fit the installer.' }
-          if ($sum -ne (Get-FileHash release/Glyphs-Setup.exe).Hash.ToLower()) { throw 'The two installers are not the same.' }
           $signed = (Get-AuthenticodeSignature release/Glyphs.exe).Status -eq 'Valid'
           $trust = if ($signed) { 'It is signed by SignPath Foundation. A new version can still bring up a warning until enough people have used it.' } else { 'Windows may warn you when you open it, because the installer is not code-signed yet.' }
           @"
@@ -321,9 +320,9 @@ jobs:
 
           $trust It was built by GitHub from this code. Its SHA-256 is ``$sum``.
 
-          If Glyphs is installed already, it updates by itself. ``latest.json`` is for that, and so is ``Glyphs-Setup.exe``, the same file under the name that older versions look for.
+          If Glyphs is installed already, it updates by itself. ``latest.json`` is for that.
 
           [Code signing policy]($env:SITE/code-signing) (SignPath Foundation) · [Privacy policy]($env:SITE/privacy)
           "@ | Set-Content notes.md
-          gh release create "v$env:VERSION" release/Glyphs.exe release/Glyphs-Setup.exe (Get-ChildItem release/Glyphs-mac-*, release/Glyphs-linux-*).FullName release/latest.json --title "Glyphs $env:VERSION" --notes-file notes.md --target $env:GITHUB_SHA
+          gh release create "v$env:VERSION" release/Glyphs.exe (Get-ChildItem release/Glyphs-mac-*, release/Glyphs-linux-*).FullName release/latest.json --title "Glyphs $env:VERSION" --notes-file notes.md --target $env:GITHUB_SHA
           if ($LASTEXITCODE) { exit 1 }

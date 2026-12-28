@@ -56,8 +56,6 @@ const steps = {
     const file = join(work, 'Glyphs.exe');
     renameSync(join(installer, 'Glyphs.exe'), file);
     rmSync(making, { recursive: true, force: true });
-    // Versions up to 0.14.1 look for their update under this name, so it stays.
-    cpSync(file, join(work, 'Glyphs-Setup.exe'));
     const data = readFileSync(file);
     writeFileSync(join(work, 'latest.json'), `${JSON.stringify({ version, size: data.length, sha256: createHash('sha256').update(data).digest('hex') }, null, 2)}\n`);
     console.log(`\nGlyphs ${version} is ready in ${work}`);
