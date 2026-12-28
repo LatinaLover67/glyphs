@@ -17,6 +17,25 @@ Version 0.18.0 reads the answers with a natural voice, searches websites with th
 
 ## What was tested
 
+**macOS and Linux, 27 December 2026.** On fresh computers at GitHub the whole end-to-end test ran against a real window with a stand-in for Claude. The packages people download were installed there, opened, and checked themselves.
+
+| System | End-to-end test | Hands back after a key press | Esc twice stops within | Its own voice, written down again |
+|---|---|---|---|---|
+| macOS 15, Apple chip | 22 of 22 | 17 ms | 174 ms | right |
+| macOS 26, Apple chip | 22 of 22 | 32 ms | 476 ms | right |
+| Ubuntu 24.04 with the window manager of Xfce | 22 of 22 | 39 ms | 95 ms | right |
+| Ubuntu 22.04 with Openbox | 22 of 22 | 36 ms | 110 ms | right |
+| Windows Server, for comparison | 21 of 21 | 16 ms | 160 ms | not tried there |
+
+What this found and what was changed:
+
+- Apps that Glyphs opened on Linux kept the names of their buttons to themselves. Chromium switches that off for itself with a variable, and they inherited it. It is taken out now.
+- After the panel was closed and opened again, the window manager of Xfce put a new frame around it that took every click, also where nothing is drawn. Clicks got lost there, those of Glyphs and those of the person. Glyphs opens the frame now, too.
+- A process that reads controls and ends late could take the questions to the next one with it. Each has its own now.
+- Once, on macOS 26, the question before pressing *Delete* did not come up in time. What happened instead was not written down then. The test now refuses 25 times in a row and says what it saw. In 11 more runs on Macs, 275 refusals, it did not happen again, and *Delete* was never pressed. The cause is not known.
+- In one early run on macOS 26 the microphone did not open in time. In all later ones it did, and why is not known.
+- The first words of the natural voice took about half a minute on these small virtual Macs. After that a sentence took about 3 s. How fast it is on a real Mac was not measured.
+
 **Searching with the website's own bar, 25 December 2026.** The real engine searched real websites in hidden windows, without an account; the controls came from Chromium itself instead of Windows. It opened the site, clicked its search bar, typed, and the words then stood in the address or the title: YouTube, Wikipedia, Amazon, eBay, GitHub, Twitch, Etsy, Walmart, Spotify, IMDb, Khan Academy, Nike and Steam, in 2.7 to 7 s with loading the page. Reddit, SoundCloud and Pinterest did not work that way, so there Claude takes over; Reddit shows a hidden window no search bar at all. A second search on the page of the results worked on most of them. What Windows says about 18 such pages was read as well, with the app's own reader, in a window nobody could see. It named the right field on all of them but GitHub, where a button comes first; on Amazon the list of departments was taken for the search bar until then. In a real Edge on the screen, without an account, "Search YouTube for lo-fi beats" took 4.9 s with opening YouTube, and "Search for blue shoes" after that 1.1 s, both without Claude, one run each. Claude's part in these was not tried, and neither was a browser with somebody signed in.
 
 **The natural voice, 25 December 2026.** The real app spoke without sound, and its speech model wrote down what it heard: 14 sentences with prices, dates, file names and units came back right but for "3060 Ti". On a Ryzen 5 3600X an answer begins 0.9 to 1.3 s after its text, the most usual one ("Done.") at once, and there are no gaps in long ones. It is quiet 3 ms after it is told to. How natural the nine voices sound was not judged by anybody here.
@@ -213,5 +232,5 @@ Claude cannot be trained from here. What helps instead:
 1. Try longer tasks and more apps, such as Office and mail. Expect to adjust the instructions in `claude/talk.ts`.
 2. Try voice with a real microphone and speakers.
 3. Try it with two screens at different scaling.
-4. Build and run it on a Mac, one permission at a time.
+4. Use it on a real Mac, one permission at a time, and on Linux Mint.
 5. Sign it, and sign the updates with a key that is not on GitHub.

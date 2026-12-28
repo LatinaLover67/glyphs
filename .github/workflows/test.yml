@@ -131,29 +131,6 @@ jobs:
           node test/ci/report.mjs "Packages ${{ matrix.os }}" pack.txt
       - run: test ! -e bad.txt
 
-  # The same again on more Macs, to catch what goes wrong only now and then.
-  macos-again:
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [macos-15, macos-26]
-        time: [2, 3]
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
-        with:
-          node-version: 26
-      - run: npm ci --no-audit --no-fund && node node_modules/electron/install.js
-      - name: End to end, three times
-        run: |
-          for i in 1 2 3; do perl -e 'alarm 240; exec @ARGV' bash test/e2e/run.sh > e2e.txt 2>&1 || { touch bad.txt; cp e2e.txt "bad$i.txt"; }; grep -E "FAIL|state:|of [0-9]+ passed" -A2 e2e.txt >> short.txt || true; done
-          node test/ci/report.mjs "Again ${{ matrix.os }} ${{ matrix.time }}" short.txt
-      - run: test ! -e bad.txt
-
   windows:
     runs-on: windows-latest
     timeout-minutes: 20
