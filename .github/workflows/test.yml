@@ -1,6 +1,6 @@
-# Runs Glyphs for real on Linux and macOS: it sees, clicks and types in a test window.
+# Runs Glyphs for real on Linux, macOS and Windows: it sees, clicks and types in a test window.
 # What it found is in the notes of the run.
-name: Test on Linux and macOS
+name: Test on Linux, macOS and Windows
 
 on:
   push:
@@ -126,3 +126,28 @@ jobs:
           (node scripts/pack.mjs && bash test/ci/packages.sh) > pack.txt 2>&1 || touch bad.txt
           node test/ci/report.mjs "Packages ${{ matrix.os }}" pack.txt
       - run: test ! -e bad.txt
+
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: 26
+      - run: |
+          npm ci --no-audit --no-fund
+          node node_modules/electron/install.js
+      - name: End to end
+        run: |
+          try { Set-DisplayResolution -Width 1920 -Height 1080 -Force | Out-Null } catch { "resolution: $_" | Out-File e2e.txt -Encoding utf8 }
+          powershell -NoProfile -ExecutionPolicy Bypass -File test/e2e/run.ps1 | Out-File e2e.txt -Append -Encoding utf8
+          $code = $LASTEXITCODE
+          Get-Content test/e2e/output/run.err.log -Tail 30 -ErrorAction Ignore | Out-File e2e.txt -Append -Encoding utf8
+          node test/ci/report.mjs "E2E windows" e2e.txt
+          exit $code

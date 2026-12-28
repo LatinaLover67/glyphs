@@ -207,7 +207,7 @@ $env:Path = "$PWD\.tools\node;$env:Path"
 | `npm start` | Builds and runs |
 | `npm run check` | Type check |
 | `npm test` | Unit tests, no screen needed |
-| `npm run test:e2e` | Drives a real window with the real mouse and keyboard. Covers the main screen for about a minute |
+| `npm run test:e2e` | Drives a real window with the real mouse and keyboard. Covers the main screen for about a minute. On macOS and Linux: `bash test/e2e/run.sh` |
 | `npm run package` | Makes the standalone app in `release\` |
 | `node scripts/pack.mjs` | Makes the files to download, on macOS and Linux |
 | `npm run installer` | Makes `release\Glyphs.exe` out of the packaged app, on Windows |
