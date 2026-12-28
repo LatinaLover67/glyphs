@@ -15,6 +15,9 @@ import { fileKey, homeOf, remove, replacer } from '../services/update/unix.ts';
 /** "updates" in package.json, put in by scripts/build.mjs. */
 declare const __UPDATES__: string;
 
+/** For desktops that only take keys from their own settings: once to begin to talk, once more to end it. */
+const TALK = '--talk';
+
 app.setName(APP_NAME);
 // The check has a profile of its own, so that it never touches the one of a Glyphs that is running.
 if (process.argv.includes('--self-check')) app.setPath('userData', mkdtempSync(join(tmpdir(), 'glyphs-check-')));
@@ -33,6 +36,7 @@ else {
     const installer = installerIn(argv);
     if (argv.includes(QUIT)) app.quit();
     else if (installer) running?.followInstaller(installer);
+    else if (argv.includes(TALK)) running?.talkOnce();
     else if (!argv.includes(HIDDEN)) running?.panel.show(true);
   });
   app.on('activate', () => running?.panel.show(true));

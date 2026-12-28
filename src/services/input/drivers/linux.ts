@@ -1,6 +1,5 @@
-import { readlinkSync } from 'node:fs';
 import koffi from 'koffi';
-import { appOfClass, installedApps, type DesktopFile } from '../../apps/desktop-files.ts';
+import { appNames } from '../../apps/window-names.ts';
 import { openX11, type Ptr, type X11 } from '../../native/x11.ts';
 import type { InputDriver, MouseButton, WindowInfo } from '../driver.ts';
 
@@ -163,30 +162,7 @@ function x11Driver(x: X11): InputDriver {
 
   // ---- Windows -----------------------------------------------------------------------
 
-  let apps: { at: number; list: DesktopFile[] } = { at: 0, list: [] };
-  const names = new Map<string, string>();
-  function nameOf(windowClass: string): string {
-    let name = names.get(windowClass);
-    if (name === undefined) {
-      if (Date.now() - apps.at > 60_000) apps = { at: Date.now(), list: installedApps() };
-      name = appOfClass(windowClass, apps.list)?.name ?? windowClass.split('.').at(-1)!.replace(/[-_]+/g, ' ').replace(/^./, (c) => c.toUpperCase());
-      names.set(windowClass, name);
-    }
-    return name;
-  }
-  const programs = new Map<number, string>();
-  function programOf(pid: number, otherwise: string): string {
-    if (!pid) return otherwise;
-    let exe = programs.get(pid);
-    if (exe === undefined) {
-      try { exe = readlinkSync(`/proc/${pid}/exe`).split('/').at(-1)!.replace(/ \(deleted\)$/, ''); } catch { exe = ''; }
-      if (programs.size > 200) programs.clear();
-      // Many programs are run by one of these, which says nothing about them.
-      if (/^(?:python|perl|ruby|node|java|gjs|bash|sh|bwrap|electron)[\d.]*$/.test(exe)) exe = '';
-      programs.set(pid, exe);
-    }
-    return exe || otherwise;
-  }
+  const { nameOf, programOf } = appNames();
 
   const isDesktopPart = (w: number): boolean => {
     const type = x.property(w, '_NET_WM_WINDOW_TYPE')?.numbers[0];

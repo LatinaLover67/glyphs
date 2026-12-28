@@ -76,13 +76,21 @@ shelf.get_vadjustment().connect('value-changed', lambda a: say('scrolled', int(a
 
 
 def ready():
-    origin = dot.get_window().get_origin()
     scale = win.get_scale_factor()
+    if wayland:
+        # It fills the screen, so its own corner is that of the screen.
+        x, y = dot.translate_coordinates(win, 20, 20)
+        say('ready', {'pid': os.getpid(), 'dotX': x, 'dotY': y})
+        return False
+    origin = dot.get_window().get_origin()
     say('ready', {'pid': os.getpid(), 'dotX': (origin.x + 20) * scale, 'dotY': (origin.y + 20) * scale})
     return False
 
 
 win.connect('destroy', Gtk.main_quit)
+wayland = 'Wayland' in type(Gdk.Display.get_default()).__name__
+if wayland:
+    win.fullscreen()
 win.show_all()
 win.move(0, 0)
 win.present()

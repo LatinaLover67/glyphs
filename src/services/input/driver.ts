@@ -29,11 +29,14 @@ export interface WindowInfo {
    * on Windows). We report it and stop; we never try to work around it.
    */
   protected: boolean;
+  /** The system does not tell where this window is, so its bounds are those of all screens. */
+  loose?: boolean;
 }
 
 /** Input that did NOT come from this application. */
 export interface UserEvent {
-  kind: 'move' | 'button' | 'wheel' | 'key';
+  /** `some` is a key or a button, where the system does not say which. */
+  kind: 'move' | 'button' | 'wheel' | 'key' | 'some';
   x: number;
   y: number;
   /** Set for key-down events of the Escape key, used for the Esc Esc stop. */
@@ -58,4 +61,29 @@ export interface InputDriver {
   /** Must be called often; waits up to `waitMs` for native messages. */
   pump(waitMs: number): void;
   stopMonitor(): void;
+  /** How long to do nothing now, so that the user can be heard. Only where our own actions drown them out. */
+  rest?(): number;
+  /** Asks the system for what it needs, which may bring up the system's own question. `ask` is false when nobody is there to answer. */
+  connect?(token: string, ask: boolean): Promise<Granted>;
+  /** Where the part that looks at the screen finds it. From then on somebody is looking. */
+  screen?(): ScreenSource;
+  /** Nobody is looking anymore. */
+  blind?(): void;
+  /** What this desktop lets an app do. */
+  access?(): Access;
 }
+
+export interface Access {
+  /** `open`: the desktop offers it to every app. `asks`: it asks the user first. `none`: not at all, and `why` says it. */
+  way: 'open' | 'asks' | 'none';
+  /** Allowed right now. */
+  ready: boolean;
+  /** The desktop tells where windows are. */
+  places: boolean;
+  why?: string;
+}
+
+/** What the system allowed. `token` spares the user the question the next time. */
+export interface Granted { ok: boolean; token?: string; why?: string }
+/** `pipe` is a line that hands over the picture. Without one, the desktop gives it to whoever asks. */
+export interface ScreenSource { pipe?: string; streams: { node: number; box: { x: number; y: number; width: number; height: number } }[] }

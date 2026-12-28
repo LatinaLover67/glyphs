@@ -20,11 +20,14 @@ export interface UiSnapshot {
   truncated: boolean;
 }
 
+/** Which window is meant. Wayland gives no app a number for it, so the rest has to do. */
+export interface WindowRef { id: string; pid: number; title?: string; bounds?: UiElement['bounds']; loose?: boolean }
+
 export interface UiTreeReader {
   /** Reads interactive, on-screen controls of one top-level window. */
-  read(window: { id: string; pid: number }, limit: number): UiSnapshot;
+  read(window: WindowRef, limit: number): UiSnapshot;
   /** The control that currently has keyboard focus, if the OS will say. */
-  focused(): UiElement | null;
+  focused(window?: WindowRef): UiElement | null;
   /** The control under a point right now, for checking an action just before it happens. */
-  at(x: number, y: number): UiElement | null;
+  at(x: number, y: number, window?: WindowRef): UiElement | null;
 }

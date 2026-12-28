@@ -1,17 +1,29 @@
 import { nativeImage, utilityProcess, type UtilityProcess } from 'electron';
+import type { ScreenSource } from '../input/driver.ts';
 import type { CaptureCalls, EyesRequest } from './protocol.ts';
 
 type Unnumbered<T> = T extends { id: number } ? Omit<T, 'id'> : never;
 const PATIENCE_MS = 15_000;
 
-/** The main process' side of eyes-host.ts. `own` are the X windows that are not to be seen. */
+export interface LinuxCaptureOptions {
+  path: string;
+  /** The X windows that are not to be seen. */
+  own: () => number[];
+  onGone: () => void;
+  /** Where the picture comes from in a Wayland session. Asks the user, if it has to. */
+  source?: () => Promise<ScreenSource>;
+  /** It is not needed anymore. */
+  closed?: () => void;
+}
+
+/** The main process' side of eyes-host.ts. */
 export class LinuxCapture implements CaptureCalls {
   private host: UtilityProcess | null = null;
   private seq = 0;
   private readonly waiting = new Map<number, { done: (v: unknown) => void; failed: (e: Error) => void }>();
-  private readonly o: { path: string; own: () => number[]; onGone: () => void };
+  private readonly o: LinuxCaptureOptions;
 
-  constructor(o: { path: string; own: () => number[]; onGone: () => void }) {
+  constructor(o: LinuxCaptureOptions) {
     this.o = o;
   }
 
@@ -47,8 +59,8 @@ export class LinuxCapture implements CaptureCalls {
     return this;
   }
 
-  start: CaptureCalls['start'] = ({ area }) => this.ask<void>({ t: 'start', area });
-  stop: CaptureCalls['stop'] = async () => { if (this.host) await this.ask<void>({ t: 'stop' }); };
+  start: CaptureCalls['start'] = async ({ area }) => this.ask<void>({ t: 'start', area, source: await this.o.source?.() });
+  stop: CaptureCalls['stop'] = async () => { if (this.host) await this.ask<void>({ t: 'stop' }).finally(() => this.o.closed?.()); };
   settle: CaptureCalls['settle'] = (o) => this.ask<boolean>({ t: 'settle', ...o });
   drift: CaptureCalls['drift'] = (o) => this.ask<number>({ t: 'drift', ...o });
 

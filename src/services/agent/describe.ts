@@ -1,4 +1,5 @@
 import { isCoarse } from '../capture/view.ts';
+import { OWN } from '../capture/hidden.ts';
 import type { Observation } from './ports.ts';
 
 const MOST_NAMES = 60;
@@ -7,12 +8,14 @@ const MOST_NAMES = 60;
 export function describe(o: Observation, note = ''): string {
   // Small print is easily misread in a picture that had to be shrunk.
   const names = isCoarse(o.view, o.image) ? [...new Set([...o.elements.values()].filter((e) => e.enabled && e.name && e.name.length <= 40).map((e) => e.name))] : [];
+  const hidden = o.hidden.filter((h) => h !== OWN);
   return [
     // Only this one: a list of all windows made it wander.
     o.front?.title ? `The window in front is "${o.front.title.slice(0, 80)}".` : o.front ? '' : 'No window is in front.',
     names.length ? `Names of the controls in the front window: ${names.slice(0, MOST_NAMES).join(', ')}.` : '',
     note,
-    o.hidden.length ? `Blacked out because the user marked it private: ${o.hidden.join(', ')}.` : '',
+    hidden.length ? `Blacked out because the user marked it private: ${hidden.join(', ')}.` : '',
+    o.hidden.includes(OWN) ? 'A black box without anything on it can also be your own panel.' : '',
     o.front?.protected ? 'The front window runs as administrator and does not accept input from you. End the task and tell the user.' : '',
   ].filter(Boolean).join('\n');
 }

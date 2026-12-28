@@ -1,6 +1,6 @@
 import { openGlib, type Bus, type Value } from '../native/gdbus.ts';
-import { openX11, type Box, type X11 } from '../native/x11.ts';
-import type { UiElement, UiSnapshot, UiTreeReader } from './types.ts';
+import { isWayland, openX11, type Box, type X11 } from '../native/x11.ts';
+import type { UiElement, UiSnapshot, UiTreeReader, WindowRef } from './types.ts';
 
 /**
  * Controls on Linux, through AT-SPI, which every toolkit speaks for the sake of
@@ -53,9 +53,22 @@ export function shiftOf(told: Box, window: { whole: Box; seen: Box }): Shift {
   return { scale, dx: fits.w.x - told.x * scale, dy: fits.w.y - told.y * scale };
 }
 
+/**
+ * The same where only the window without its frame is known, or only the one with it.
+ * What an app tells is larger by its shadow, or smaller by the bar with its title.
+ */
+export function looseShiftOf(told: Box, seen: Box): Shift {
+  const exact = shiftOf(told, { whole: seen, seen });
+  if (exact.scale !== 1 || !told.width || !told.height) return exact;
+  const wide = told.width - seen.width, high = told.height - seen.height;
+  if (wide > 0 && wide <= 160 && high > 0 && high <= 160) return { scale: 1, dx: exact.dx - Math.round(wide / 2), dy: exact.dy - Math.round(high / 2) };
+  if (wide <= 0 && wide > -20 && high < 0 && high >= -80) return { scale: 1, dx: exact.dx - Math.round(wide / 2), dy: exact.dy - high + Math.round(wide / 2) };
+  return exact;
+}
+
 /** `own` is the process of Glyphs itself. */
 export function createAtspiReader(own: number): UiTreeReader {
-  const x = openX11();
+  const x = openX11(), wayland = isWayland();
   let bus: Bus | null = null, tried = 0;
   /** What got the keyboard last, as far as an app told. */
   let last: [string, string] | null = null;
@@ -125,13 +138,23 @@ export function createAtspiReader(own: number): UiTreeReader {
   // ---- Which app, and which of its windows ---------------------------------------------
 
   const pids = new Map<string, number>();
-  function frameOf(b: Bus, w: X11, id: number): { frame: Node; shift: Shift } | null {
+  function frameIn(b: Bus, w: X11, id: number): { frame: Node; shift: Shift } | null {
     const at = w.look(id);
     if (!at) return null;
     const [l = 0, r = 0, t = 0, bottom = 0] = w.property(id, '_GTK_FRAME_EXTENTS')?.numbers ?? [];
     const window = { whole: at, seen: { x: at.x + l, y: at.y + t, width: at.width - l - r, height: at.height - t - bottom } };
-    const pid = w.property(id, '_NET_WM_PID')?.numbers[0] ?? 0, title = clean(w.text(id, '_NET_WM_NAME') || w.text(id, 'WM_NAME'));
+    return frameOf(b, w.property(id, '_NET_WM_PID')?.numbers[0] ?? 0, clean(w.text(id, '_NET_WM_NAME') || w.text(id, 'WM_NAME')), window);
+  }
+  /** On Wayland. The numbers of X11 are not known there, and neither is where the frame ends. */
+  function frameFor(b: Bus, r: WindowRef | undefined): { frame: Node; shift: Shift } | null {
+    if (!r?.bounds) return null;
+    const found = frameOf(b, r.pid, clean(r.title ?? ''), { whole: r.bounds, seen: r.bounds });
+    return found && { frame: found.frame, shift: looseShiftOf(found.frame.box, r.bounds) };
+  }
+  const topOf = (b: Bus | null, r: WindowRef | undefined, id: number): { frame: Node; shift: Shift } | null =>
+    (!b ? null : wayland ? frameFor(b, r) : x && id ? frameIn(b, x, id) : null);
 
+  function frameOf(b: Bus, pid: number, title: string, window: { whole: Box; seen: Box }): { frame: Node; shift: Shift } | null {
     const apps = refs(b.ask(`${A11Y}.Registry`, ROOT, `${A11Y}.Accessible`, 'GetChildren', ''));
     for (const [to] of apps) if (!pids.has(to)) b.call(DBUS, '/org/freedesktop/DBus', DBUS, 'GetConnectionUnixProcessID', `('${to}',)`, (v) => { if (v) pids.set(to, (v as [number])[0]); });
     b.finish(Date.now() + 250);
@@ -146,7 +169,7 @@ export function createAtspiReader(own: number): UiTreeReader {
     const score = (n: Node): number => (clean(n.name) === title && title ? 4 : 0) + (has(n.states, STATE.active) ? 2 : 0) + (n.role === FRAME ? 0.5 : 0)
       + (Math.min(Math.abs(n.box.width - window.seen.width), Math.abs(n.box.width - window.whole.width)) < 4 ? 1 : 0);
     const frame = tops.filter((n) => same.length || (title && clean(n.name) === title)).sort((p, q) => score(q) - score(p))[0];
-    trace('window', id, 'process', pid, 'apps', apps.length, [...pids], 'same', same.length, 'tops', tops.length, 'found', Boolean(frame));
+    trace('process', pid, 'apps', apps.length, [...pids], 'same', same.length, 'tops', tops.length, 'found', Boolean(frame));
     return frame ? { frame, shift: shiftOf(frame.box, window) } : null;
   }
 
@@ -200,7 +223,7 @@ export function createAtspiReader(own: number): UiTreeReader {
 
   return {
     read(window, limit): UiSnapshot {
-      const b = open(), top = b && x ? frameOf(b, x, Number(window.id)) : null;
+      const b = open(), top = window.loose ? null : topOf(b, window, Number(window.id));
       if (!b || !top) return { elements: [], truncated: false };
       const truncated = walk(b, top.frame, limit, Date.now() + 700), elements: UiElement[] = [];
       for (const n of all(top.frame)) {
@@ -210,8 +233,8 @@ export function createAtspiReader(own: number): UiTreeReader {
       return { elements, truncated };
     },
 
-    focused(): UiElement | null {
-      const b = open(), top = b && x && front() ? frameOf(b, x, front()) : null;
+    focused(window): UiElement | null {
+      const b = open(), top = topOf(b, window, wayland ? 0 : front());
       if (!b || !top) return null;
       b.poll();
       if (last && last[0] === top.frame.to) {
@@ -225,8 +248,8 @@ export function createAtspiReader(own: number): UiTreeReader {
       return n ? { ...toElement(n, top.shift), state: stateOf(n) } : null;
     },
 
-    at(px, py): UiElement | null {
-      const b = open(), id = x ? windowAt(x, px, py) : 0, top = b && x && id ? frameOf(b, x, id) : null;
+    at(px, py, window): UiElement | null {
+      const b = open(), top = topOf(b, window, x && !wayland ? windowAt(x, px, py) : 0);
       if (!b || !top) return null;
       const s = top.shift, tx = Math.round((px - s.dx) / s.scale), ty = Math.round((py - s.dy) / s.scale), until = Date.now() + 450;
       let n = top.frame, within: Node | null = null;

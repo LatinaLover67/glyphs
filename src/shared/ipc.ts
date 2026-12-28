@@ -2,12 +2,14 @@ import type { Given } from './files.ts';
 import type { AppState, OverlayEvent } from './state.ts';
 import type { Settings } from './settings.ts';
 
-export type PermissionId = 'screen' | 'microphone' | 'control' | 'keyboard';
+export type PermissionId = 'screen' | 'microphone' | 'control' | 'keyboard' | 'windows';
 export interface PermissionInfo {
   id: PermissionId;
   title: string;
   why: string;
   status: 'granted' | 'denied' | 'unknown' | 'not-needed';
+  /** What the button for it says, where it can be asked for right here. */
+  ask?: string;
 }
 
 export interface DisplayInfo {

@@ -8,7 +8,7 @@ import type { InputController } from '../input/controller.ts';
 import type { Rect } from '../input/protocol.ts';
 import type { UiElement, UiSnapshot } from '../ui-tree/types.ts';
 import type { UiTreeService } from '../ui-tree/service.ts';
-import { isHiddenApp } from './hidden.ts';
+import { isHiddenApp, OWN } from './hidden.ts';
 import type { CaptureCalls, GrabResult } from './protocol.ts';
 import { viewOf } from './view.ts';
 
@@ -32,6 +32,8 @@ export interface PerceptionDeps {
   worker: () => Promise<CaptureCalls>;
   /** The worker finds the screen by its place, and nothing has to be chosen among the sources that Electron lists. */
   direct?: boolean;
+  /** The reader of the controls has to be told which window is meant. */
+  tellWindow?: boolean;
   onWatching: (w: AppState['watching']) => void;
   ownPid: number;
 }
@@ -54,6 +56,11 @@ export class PerceptionService implements Perception {
 
   constructor(deps: PerceptionDeps) {
     this.d = deps;
+  }
+
+  /** A task is going on, so the user expects questions. */
+  get working(): boolean {
+    return this.busy;
   }
 
   /** Gets everything ready while the user is still typing or speaking. Nothing is watched yet. */
@@ -127,7 +134,7 @@ export class PerceptionService implements Perception {
     const chosen = this.pinned ?? this.d.settings().capture.display;
     const fixed = displays.find((d) => String(d.id) === chosen);
     if (fixed) return fixed;
-    if (front) {
+    if (front && !front.loose) {
       const r = this.d.desktop.rectFromNative(front.bounds);
       return this.d.desktop.displayAt({ x: r.x + r.width / 2, y: r.y + r.height / 2 });
     }
@@ -191,8 +198,9 @@ export class PerceptionService implements Perception {
 
     const b = display.bounds;
     const { hide, names } = this.masks(all, b);
+    if (windows.some((w) => w.pid === this.d.ownPid && !w.minimized) && this.d.tellWindow) names.push(OWN);
     // When something has the keyboard that is not in the list, such as an open menu of the system, it could be anywhere.
-    const around = front && windows.some((w) => w.focused) ? this.d.desktop.rectFromNative(front.bounds) : null;
+    const around = front && !front.loose && windows.some((w) => w.focused) ? this.d.desktop.rectFromNative(front.bounds) : null;
     const view = viewOf(b, around, o.frame);
     const [full, tree] = await Promise.all([worker.grab({ quality: QUALITY, hide, frame: o.frame, region: fraction(view, b) }), this.tree(front)]);
     signal.throwIfAborted();
@@ -269,11 +277,16 @@ export class PerceptionService implements Perception {
 
   async controlAt(at: Point): Promise<UiElement | null> {
     const p = this.d.desktop.toNative(at);
-    return this.fromNative(await this.d.uiTree.at(p.x, p.y));
+    let window: WindowInfo | undefined;
+    if (this.d.tellWindow) {
+      window = (await this.d.input.windows()).find(({ pid, minimized, loose, bounds: b }) => pid !== this.d.ownPid && !minimized && !loose && p.x >= b.x && p.y >= b.y && p.x < b.x + b.width && p.y < b.y + b.height);
+      if (!window) return null;
+    }
+    return this.fromNative(await this.d.uiTree.at(p.x, p.y, window));
   }
 
   async focusedControl(): Promise<UiElement | null> {
-    return this.fromNative(await this.d.uiTree.focused());
+    return this.fromNative(await this.d.uiTree.focused((this.d.tellWindow && await this.frontWindow()) || undefined));
   }
 
   async frontWindow(): Promise<WindowInfo | null> {

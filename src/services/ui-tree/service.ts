@@ -1,8 +1,9 @@
 import { utilityProcess, type UtilityProcess } from 'electron';
-import type { UiElement, UiSnapshot } from './types.ts';
+import type { UiElement, UiSnapshot, WindowRef } from './types.ts';
 import type { UiRequest } from './host.ts';
 
 type Unnumbered<T> = T extends { id: number } ? Omit<T, 'id'> : never;
+const refOf = ({ id, pid, title, bounds, loose }: WindowRef): WindowRef => ({ id, pid, title, bounds, loose });
 
 /**
  * Reads controls from the front window. Always optional: when an app is slow or
@@ -55,18 +56,19 @@ export class UiTreeService {
     });
   }
 
-  async read(window: { id: string; pid: number }, limit: number): Promise<UiSnapshot> {
-    const read = await this.ask<UiSnapshot>({ t: 'read', window: { id: window.id, pid: window.pid }, limit }, 2500);
+  async read(window: WindowRef, limit: number): Promise<UiSnapshot> {
+    const read = await this.ask<UiSnapshot>({ t: 'read', window: refOf(window), limit }, 2500);
     if (process.env.GLYPHS_TRACE) console.error('controls: read', read?.elements.length ?? 'nothing');
     return read ?? { elements: [], truncated: false };
   }
 
-  focused(): Promise<UiElement | null> {
-    return this.ask<UiElement>({ t: 'focused' }, 900);
+  /** `window` is only needed where the reader cannot find out by itself which one it is. */
+  focused(window?: WindowRef): Promise<UiElement | null> {
+    return this.ask<UiElement>({ t: 'focused', window: window && refOf(window) }, 900);
   }
 
-  at(x: number, y: number): Promise<UiElement | null> {
-    return this.ask<UiElement>({ t: 'at', x, y }, 900);
+  at(x: number, y: number, window?: WindowRef): Promise<UiElement | null> {
+    return this.ask<UiElement>({ t: 'at', x, y, window: window && refOf(window) }, 900);
   }
 
   stop(): void {

@@ -2,7 +2,7 @@ import { utilityProcess, type UtilityProcess } from 'electron';
 import { EventEmitter } from 'node:events';
 import type { DesktopOp, InputPort, OpResult } from '../agent/ports.ts';
 import type { Settings } from '../../shared/settings.ts';
-import type { MouseButton, Point, WindowInfo } from './driver.ts';
+import type { Access, Granted, MouseButton, Point, ScreenSource, WindowInfo } from './driver.ts';
 import type { FailureCode, HostMessage, HostRequest, InputOp, Rect } from './protocol.ts';
 import type { Desktop } from '../../main/desktop.ts';
 
@@ -34,7 +34,14 @@ export interface ControllerDeps {
   stepAside: (points: Point[]) => Promise<() => void>;
   /** Process id of this app, to recognise our own windows. */
   ownPid: number;
+  /** Where the system asks the user first: what it gave us so that it does not ask every time. */
+  token?: { get: () => string; set: (token: string) => void };
 }
+
+/** So long the user may think about a question of the system. */
+const THINKING_MS = 130_000;
+/** Whoever has just said no is not asked again at once. */
+const NO_MS = 4000;
 
 /** Main-process side of the input host: pacing, coordinates and lifecycle. */
 export class InputController extends EventEmitter<Events> implements InputPort {
@@ -51,6 +58,7 @@ export class InputController extends EventEmitter<Events> implements InputPort {
   private zoneFocus = false;
   private talkKey = -1;
   private armFault: string | null = null;
+  private refused: { at: number; answer: Granted } | null = null;
   private readonly d: ControllerDeps;
 
   constructor(deps: ControllerDeps) {
@@ -60,7 +68,7 @@ export class InputController extends EventEmitter<Events> implements InputPort {
 
   private start(): Promise<void> {
     if (this.ready) return this.ready;
-    const host = utilityProcess.fork(this.d.hostPath, [], { serviceName: 'Input control', stdio: 'inherit' });
+    const host = utilityProcess.fork(this.d.hostPath, [String(this.d.ownPid)], { serviceName: 'Input control', stdio: 'inherit' });
     this.host = host;
     this.ready = new Promise<void>((resolve, reject) => {
       host.on('message', (m: HostMessage) => {
@@ -133,8 +141,41 @@ export class InputController extends EventEmitter<Events> implements InputPort {
 
   // ---- InputPort -------------------------------------------------------------
 
+  /** What the desktop lets us do. Only told where that differs. */
+  async access(): Promise<Access | null> {
+    const r = await this.ask<Access | undefined>({ t: 'access' }, 10_000);
+    return r.ok ? r.value ?? null : { way: 'none', ready: false, places: false, why: r.message };
+  }
+
+  /** Gets the consent of the system, which may bring up its question if `ask` says so. */
+  async connect(ask: boolean): Promise<Granted> {
+    if (!this.d.token) return { ok: true };
+    if (this.refused && Date.now() - this.refused.at < NO_MS) return this.refused.answer;
+    this.refused = null;
+    const r = await this.ask<Granted>({ t: 'connect', token: this.d.token.get(), ask }, THINKING_MS);
+    const answer = r.ok ? r.value : { ok: false, why: r.message };
+    if (answer.ok && answer.token) this.d.token.set(answer.token);
+    if (!answer.ok && ask) this.refused = { at: Date.now(), answer };
+    return answer;
+  }
+
+  /** Where the picture of the screen comes from. */
+  async screen(ask: boolean): Promise<ScreenSource> {
+    const got = await this.connect(ask);
+    if (!got.ok) throw new Error(got.why ?? 'Glyphs may not look at the screen yet.');
+    const r = await this.ask<ScreenSource>({ t: 'screen' }, 4000);
+    if (!r.ok) throw new Error(r.message);
+    return r.value;
+  }
+  /** The picture is closed. */
+  blind(): void {
+    this.post({ t: 'blind' });
+  }
+
   async arm(): Promise<void> {
     await this.start();
+    const got = await this.connect(true);
+    if (!got.ok) throw new Error(got.why ?? 'The system did not allow it.');
     this.armFault = null;
     this.post({ t: 'arm' });
     this.post({ t: 'zones', rects: this.zones, focused: this.zoneFocus });

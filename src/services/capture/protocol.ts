@@ -1,3 +1,4 @@
+import type { ScreenSource } from '../input/driver.ts';
 import type { Rect } from '../input/protocol.ts';
 
 /** Region and mask rectangles are fractions of the display, 0 to 1. */
@@ -29,7 +30,7 @@ export interface CaptureCalls {
 
 /** To the process that looks at the screen on Linux. `own` are the windows of Glyphs, which are left out. */
 export type EyesRequest = { id: number } & (
-  | { t: 'start'; area?: Rect }
+  | { t: 'start'; area?: Rect; source?: ScreenSource }
   | { t: 'stop' }
   | { t: 'grab'; region: Rect; hide: Rect[]; own: number[] }
   | { t: 'settle'; since: number; quietMs: number; maxMs: number }

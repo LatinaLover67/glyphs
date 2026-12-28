@@ -5,14 +5,16 @@
 import type { MessageEvent } from 'electron';
 import { createDarwinDriver } from './drivers/darwin.ts';
 import { createLinuxDriver } from './drivers/linux.ts';
+import { createWaylandDriver } from './drivers/wayland.ts';
 import { createWin32Driver } from './drivers/win32.ts';
+import { isWayland } from '../native/x11.ts';
 import { InputExecutor, OpError } from './executor.ts';
 import type { HostMessage, HostRequest } from './protocol.ts';
 
 const port = process.parentPort;
 const send = (m: HostMessage): void => port.postMessage(m);
 
-const driver = process.platform === 'darwin' ? createDarwinDriver() : process.platform === 'linux' ? createLinuxDriver() : createWin32Driver();
+const driver = process.platform === 'darwin' ? createDarwinDriver() : process.platform === 'linux' ? (isWayland() ? createWaylandDriver(Number(process.argv.at(-1))) : createLinuxDriver()) : createWin32Driver();
 const executor = new InputExecutor(driver, send);
 
 let looping = false;
@@ -49,6 +51,14 @@ async function handle(req: HostRequest): Promise<void> {
       return send({ t: 'result', id: req.id, ok: true, value: driver.cursor() });
     case 'focus':
       return send({ t: 'result', id: req.id, ok: true, value: driver.focusWindow(req.window) });
+    case 'access':
+      return send({ t: 'result', id: req.id, ok: true, value: driver.access?.() });
+    case 'connect':
+      return send({ t: 'result', id: req.id, ok: true, value: (await driver.connect?.(req.token, req.ask)) ?? { ok: true } });
+    case 'screen':
+      return send({ t: 'result', id: req.id, ok: true, value: driver.screen?.() });
+    case 'blind':
+      return driver.blind?.();
     case 'op':
       await executor.run(req.op);
       return send({ t: 'result', id: req.id, ok: true });

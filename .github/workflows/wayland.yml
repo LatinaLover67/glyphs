@@ -11,8 +11,8 @@ permissions:
   contents: read
 
 jobs:
-  probe:
-    if: contains(github.event.head_commit.message, '[probe]')
+  hands:
+    if: contains(github.event.head_commit.message, '[wayland]')
     strategy:
       fail-fast: false
       matrix:
@@ -35,15 +35,22 @@ jobs:
     steps:
       - name: Install a desktop
         run: |
-          common="pipewire wireplumber xdg-desktop-portal wayland-utils git sudo mesa-vulkan-drivers"
-          { if command -v apt-get; then export DEBIAN_FRONTEND=noninteractive; apt-get update -q; apt-get install -qy --no-install-recommends $common dbus python3-dbusmock libgl1-mesa-dri libegl1 libglib2.0-bin xwayland x11-utils nodejs ca-certificates ${{ matrix.get }}
-          elif command -v dnf; then dnf install -qy --setopt=install_weak_deps=False $common dbus-daemon dbus-tools util-linux python3-dbusmock mesa-dri-drivers glib2 xorg-x11-server-Xwayland xdpyinfo nodejs ${{ matrix.get }}
-          else pacman -Syu --noconfirm --needed ${common/mesa-vulkan-drivers/vulkan-swrast} dbus glib2 mesa python-dbusmock libcap xorg-xwayland xorg-xdpyinfo nodejs ${{ matrix.get }}; fi; } > /tmp/install.txt 2>&1 || tail -15 /tmp/install.txt | tee bad.txt
+          common="pipewire wireplumber xdg-desktop-portal wayland-utils git sudo mesa-vulkan-drivers at-spi2-core"
+          { if command -v apt-get; then export DEBIAN_FRONTEND=noninteractive; apt-get update -q; apt-get install -qy --no-install-recommends $common dbus python3-dbusmock libgl1-mesa-dri libegl1 libglib2.0-bin xwayland x11-utils libx11-6 libxi6 libxtst6 imagemagick ca-certificates python3-gi gir1.2-gtk-3.0 fonts-dejavu fonts-noto-cjk ${{ matrix.get }}
+          elif command -v dnf; then dnf install -qy --setopt=install_weak_deps=False $common dbus-daemon dbus-tools util-linux python3-dbusmock mesa-dri-drivers glib2 xorg-x11-server-Xwayland xdpyinfo libX11 libXi libXtst ImageMagick python3-gobject gtk3 tar xz dejavu-sans-fonts ${{ matrix.get }}
+          else pacman -Syu --noconfirm --needed ${common/mesa-vulkan-drivers/vulkan-swrast} dbus glib2 mesa python-dbusmock libcap xorg-xwayland xorg-xdpyinfo libxtst libxi imagemagick python-gobject gtk3 ttf-dejavu ${{ matrix.get }}; fi; } > /tmp/install.txt 2>&1 || tail -15 /tmp/install.txt | tee bad.txt
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           persist-credentials: false
-      - name: Ask it
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: 26
+      - run: npm ci --no-audit --no-fund --ignore-scripts > /dev/null
+      - name: Use it
         run: |
           useradd -m tester; echo 'tester ALL=(ALL) NOPASSWD: ALL' > /etc/sudoers.d/tester; dbus-uuidgen --ensure 2> /dev/null; mkdir -p /tmp/.X11-unix; chmod 1777 /tmp/.X11-unix; chown -R tester .
-          { . /etc/os-release; echo "$PRETTY_NAME"; su tester -c "timeout 80 bash test/ci/wayland.sh ${{ matrix.desk }} bash test/ci/probe.sh"; } 2>&1 | grep -avE 'portal-WARNING|^$|Gtk-WARNING' > /tmp/probe.txt || true
-          node test/ci/report.mjs "Probe ${{ matrix.on }} ${{ matrix.desk }}" /tmp/probe.txt
+          { { . /etc/os-release; echo "$PRETTY_NAME"; su tester -c "PATH=$PATH GLYPHS_TRACE=1 timeout 200 bash test/ci/wayland.sh ${{ matrix.desk }} node test/ci/hands.ts"; } 2>&1; tail -25 /tmp/desk-*.txt; } 2>&1 | grep -avE 'portal-WARNING|^$|Gtk-WARNING|xkbcomp|keysym' > /tmp/probe.txt || true
+          node test/ci/report.mjs "Hands ${{ matrix.on }} ${{ matrix.desk }}" /tmp/probe.txt
+      - name: What it sees
+        run: |
+          if [ -f /tmp/seen.ppm ]; then convert /tmp/seen.ppm /tmp/seen.jpg; node test/ci/report.mjs "Sees ${{ matrix.on }} ${{ matrix.desk }}" /tmp/seen.jpg 6; fi

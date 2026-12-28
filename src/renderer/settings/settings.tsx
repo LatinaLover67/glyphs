@@ -358,7 +358,7 @@ const Allowed = ({ list, set }: { list: PermissionInfo[]; set: (list: Permission
     <div><strong>{p.title}</strong><p>{p.why}</p></div>
     <div className="control">
       <span className={`fixed ${p.status === 'granted' ? 'good' : p.status === 'denied' ? 'bad' : ''}`}>{STATUS[p.status]}</span>
-      {(p.status === 'denied' || p.status === 'unknown') && (mac || windows) && <button className="quiet" onClick={() => void bridge.call('permissions:request', p.id).then(set)}>{mac ? 'Allow' : 'Open system settings'}</button>}
+      {(p.ask || ((p.status === 'denied' || p.status === 'unknown') && (mac || windows))) && <button className="quiet" onClick={() => void bridge.call('permissions:request', p.id).then(set)}>{p.ask ?? (mac ? 'Allow' : 'Open system settings')}</button>}
     </div>
   </div>
 ));
@@ -510,12 +510,15 @@ function Welcome({ s, save, claude, local }: Props & { claude: ClaudeState; loca
   const [list, setList] = usePermissions();
   const [at, setAt] = useState(0);
   const missing = list.some((p) => p.status === 'denied' || p.status === 'unknown');
+  // Once it has something to allow, the step stays, so that nothing jumps when it is done.
+  const asks = useRef(mac);
+  asks.current ||= missing;
   const steps = [
     { id: 'colour', title: 'Pick your colour', text: 'For the panel and the cursor. Both can be changed later.', done: true,
       body: <Colour open label="Accent colour" value={s.ink} set={(ink) => void save({ ink })} /> },
     { id: 'key', title: 'Hold a key to talk', text: 'While you hold it, Glyphs listens. Click the key to choose another one.', done: true,
       body: <HeldKey id="held" value={s.voice.key} set={(key) => void save({ voice: { key } })} /> },
-    ...(mac || missing ? [{ id: 'allow', title: mac ? 'Let it see and click' : 'One thing about this session', text: mac ? 'macOS asks for each of these once. After screen recording it may want to open Glyphs again.' : '', done: !missing,
+    ...(asks.current ? [{ id: 'allow', title: 'Let it see and click', text: mac ? 'macOS asks for each of these once. After screen recording it may want to open Glyphs again.' : 'Your desktop shows its own question for each of these.', done: !missing,
       body: <Allowed list={list} set={setList} /> }] : []),
     { id: 'claude', title: 'Connect Claude', text: 'Glyphs works with your own Claude plan.', done: claude.status === 'ready', body: <Model claude={claude} s={s} save={save} /> },
     { id: 'voice', title: 'Give it ears', text: 'Only needed for talking. Typing works without it.', done: local.status === 'ready' || local.status === 'downloading',

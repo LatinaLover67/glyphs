@@ -3,7 +3,7 @@ import { mkdirSync } from 'node:fs';
 import { totalmem } from 'node:os';
 import { join, normalize, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import type { Api, Pushes } from '../shared/ipc.ts';
+import type { Api, PermissionInfo, Pushes } from '../shared/ipc.ts';
 import { canThink, type ChatMessage } from '../shared/state.ts';
 import { talkKey } from '../shared/talk.ts';
 import { APP_ID, APP_NAME } from '../shared/brand.ts';
@@ -12,7 +12,7 @@ import { learn } from '../services/agent/lessons.ts';
 import { openRoutines, sayRoutines } from './routines.ts';
 import { windowsSystem } from './system.ts';
 import { unixSystem } from './unix-system.ts';
-import { xid } from './linux.ts';
+import { ownCommand, xid } from './linux.ts';
 import { LinuxCapture } from '../services/capture/linux.ts';
 import { TimerDesk } from './timers.ts';
 import { AppLauncher, type LauncherDeps } from '../services/apps/launcher.ts';
@@ -20,6 +20,8 @@ import { PerceptionService } from '../services/capture/perception.ts';
 import type { CaptureCalls } from '../services/capture/protocol.ts';
 import { Claude, type ClaudeOptions } from '../services/claude/claude.ts';
 import { InputController } from '../services/input/controller.ts';
+import { isWayland } from '../services/native/x11.ts';
+import { WaylandAccess } from './wayland/access.ts';
 import { LocalModel, type LocalModelOptions } from '../services/local/model.ts';
 import { Speaker } from '../services/local/speaker.ts';
 import { isEnglish } from '../services/voice/aloud.ts';
@@ -215,15 +217,21 @@ export async function startApp(options: AppOptions) {
     ...options.update,
   });
 
-  const input = new InputController({
+  const isLinux = process.platform === 'linux';
+  const input: InputController = new InputController({
     settings: settings.get,
     desktop,
     hostPath: join(dist, 'input-host.cjs'),
     ownPid: process.pid,
+    ...(isLinux && isWayland() && { token: { get: () => wayland!.token.get(), set: (t: string) => wayland!.token.set(t) } }),
     onGlide: (to, ms, label) => overlays.send({ t: 'cursor', ...to, ms, label }),
     onPress: (at, count, button) => overlays.send({ t: 'press', ...at, count, button }),
     stepAside: (points) => panel.stepAside(points),
   });
+  /** What a Wayland desktop lets us do. Null everywhere else. */
+  const wayland: WaylandAccess | null = isLinux && isWayland() ? new WaylandAccess({ dir: dataDir, input, settings: settings.get, command: ownCommand, onOpen: () => toggle() }) : null;
+  const missingHere = (): string | null => wayland?.missing() ?? missingForControl();
+  const permissions = (): PermissionInfo[] | Promise<PermissionInfo[]> => wayland?.list() ?? listPermissions();
   const overlays = new Overlays(paths, roles, settings.get, desktop);
   const panel = new PanelWindow(paths, roles, settings.get(), (rects, focused) => input.setZones(rects, focused));
   store.update({ glass: panel.hasGlass, local: local.state, speaker: speaker.state, claude: claude.state, update: updater.state, installed: Boolean(options.uninstall) });
@@ -260,10 +268,10 @@ export async function startApp(options: AppOptions) {
   }
 
   const uiTree = new UiTreeService(join(dist, 'ui-host.cjs'));
-  const eyes = process.platform === 'linux' ? new LinuxCapture({ path: join(dist, 'eyes-host.cjs'), own: () => (settings.get().privacy.visibleInRecordings ? [] : [panel.win, ...overlays.all].filter((w) => w.isVisible()).map(xid)), onGone: () => perception.gone() }) : null;
+  const eyes = process.platform === 'linux' ? new LinuxCapture({ path: join(dist, 'eyes-host.cjs'), own: () => (settings.get().privacy.visibleInRecordings ? [] : [panel.win, ...overlays.all].filter((w) => w.isVisible()).map(xid)), onGone: () => perception.gone(), ...(wayland && { source: () => input.screen(perception.working), closed: () => input.blind() }) }) : null;
   const perception: PerceptionService = new PerceptionService({
     settings: settings.get, desktop, input, uiTree, ownPid: process.pid,
-    worker: () => (eyes ? Promise.resolve(eyes.prepare()) : worker<CaptureCalls>('capture')), direct: eyes !== null,
+    worker: () => (eyes ? Promise.resolve(eyes.prepare()) : worker<CaptureCalls>('capture')), direct: eyes !== null, tellWindow: wayland !== null,
     onWatching: (watching) => store.update({ watching }),
   });
 
@@ -336,7 +344,7 @@ export async function startApp(options: AppOptions) {
   };
 
   const heldKey = (): string => talkKey(settings.get().voice.key, process.platform === 'darwin');
-  const talk = new TalkKey({ keys: systemKeys(), key: heldKey, onPress: () => voice.press(), onRelease: () => void voice.release(), onCancel: () => voice.cancel() });
+  const talk = new TalkKey({ keys: wayland ? wayland.keys(systemKeys()) : systemKeys(), key: heldKey, onPress: () => voice.press(), onRelease: () => void voice.release(), onCancel: () => voice.cancel() });
 
   const listenForKey = (): void => { if (options.registerShortcut !== false) talk.start(); };
   function followInstaller(path: string): void {
@@ -395,7 +403,7 @@ export async function startApp(options: AppOptions) {
       voice.announce(text, rings);
     },
     run: (task) => {
-      const missing = missingForControl();
+      const missing = missingHere();
       panel.show(false);
       notice(missing ?? `It is time for this: ${task}`, missing ? 'permissions' : undefined);
       if (missing) return;
@@ -440,7 +448,7 @@ export async function startApp(options: AppOptions) {
     'agent:send': (text) => {
       drafted = false;
       voice.typed();
-      const missing = missingForControl();
+      const missing = missingHere();
       if (missing) return notice(missing, 'permissions');
       panel.setFocusable(false);
       engine.send(String(text).slice(0, 8000), files.take());
@@ -505,8 +513,8 @@ export async function startApp(options: AppOptions) {
     },
     'update:check': () => void updater.check(true),
     'update:install': () => void updater.install(),
-    'permissions:list': () => listPermissions(),
-    'permissions:request': (id) => requestPermission(id),
+    'permissions:list': () => permissions(),
+    'permissions:request': (id) => wayland?.request(id) ?? requestPermission(id),
     'displays:list': () => desktop.displays().map((d, i) => ({ id: String(d.id), label: desktop.label(d), primary: i === 0 })),
     'memory:list': () => sayRoutines(routines),
     'memory:forget': (ask) => {
@@ -563,6 +571,7 @@ export async function startApp(options: AppOptions) {
     if (now.theme !== before.theme) applyTheme();
     if (now.claude.model !== before.claude.model || now.claude.effort !== before.claude.effort) claude.changed();
     if (now.shortcut !== before.shortcut) bindShortcut();
+    if (now.shortcut !== before.shortcut || now.voice.key !== before.voice.key) void wayland?.changed().catch(() => {});
     if (now.autoUpdate !== before.autoUpdate) void updater.changed();
     if (now.startup !== before.startup) options.onStartup?.(now.startup, true);
     if (now.voice.wake !== before.voice.wake || now.voice.microphone !== before.voice.microphone || now.voice.noise !== before.voice.noise) voice.attend();
@@ -610,6 +619,7 @@ export async function startApp(options: AppOptions) {
     desk.stop();
     talk.stop();
     engine.stop();
+    wayland?.stop();
     input.dispose();
     uiTree.stop();
     eyes?.dispose();
@@ -621,6 +631,7 @@ export async function startApp(options: AppOptions) {
   app.on('will-quit', () => globalShortcut.unregisterAll());
 
   bindShortcut();
+  void wayland?.start().catch(() => {});
   input.setTalkKey(keyNumber(heldKey()));
   if (options.installer) followInstaller(options.installer);
   else listenForKey();
@@ -643,5 +654,10 @@ export async function startApp(options: AppOptions) {
     if (!panel.win.webContents.isLoading()) panel.show(true);
   }
 
-  return { engine, voice, talk, input, perception, overlays, panel, settings, store, local, claude, updater, desk, known, desktop, openSettings, toggle, worker, followInstaller, getSettingsWindow: () => settingsWindow };
+  /** Begins to listen, or ends it, for desktops that start a command when a key is pressed. */
+  const talkOnce = (): void => {
+    panel.show(false);
+    voice.toggle();
+  };
+  return { engine, voice, talk, talkOnce, wayland, input, perception, overlays, panel, settings, store, local, claude, updater, desk, known, desktop, openSettings, toggle, worker, followInstaller, getSettingsWindow: () => settingsWindow };
 }

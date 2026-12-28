@@ -95,12 +95,12 @@ export class InputExecutor {
     if (!this.armed) return;
 
     const inZone = this.zones.some((z) => e.x >= z.x && e.y >= z.y && e.x < z.x + z.width && e.y < z.y + z.height);
-    const ours = e.kind === 'key' ? this.ownFocus : inZone;
+    const ours = e.kind === 'key' ? this.ownFocus : e.kind === 'some' ? this.ownFocus || inZone : inZone;
 
     // One Esc alone only makes the agent give way; the second one stops it.
-    if ((e.kind === 'button' || (e.kind === 'key' && !e.escape)) && !ours) {
+    if ((e.kind === 'button' || e.kind === 'some' || (e.kind === 'key' && !e.escape)) && !ours) {
       this.disarm(new OpError('user', 'The user took over.'));
-      this.emit({ t: 'takeover', by: e.kind === 'key' ? 'keyboard' : 'mouse' });
+      this.emit({ t: 'takeover', by: e.kind === 'button' ? 'mouse' : 'keyboard' });
       return;
     }
 
@@ -252,7 +252,7 @@ export class InputExecutor {
 
   /** Waits while still servicing hooks and messages, then checks the kill switch. */
   private async pause(ms: number): Promise<void> {
-    const end = this.now() + ms;
+    const end = this.now() + Math.max(ms, this.driver.rest?.() ?? 0);
     do {
       this.driver.pump(Math.min(4, Math.max(0, end - this.now())));
       await new Promise<void>((r) => setImmediate(r));

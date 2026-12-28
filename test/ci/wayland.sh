@@ -5,7 +5,7 @@ desk=$1; shift
 export XDG_RUNTIME_DIR; XDG_RUNTIME_DIR=$(mktemp -d /tmp/run-XXXXXX); chmod 700 "$XDG_RUNTIME_DIR"
 export XDG_SESSION_TYPE=wayland LIBGL_ALWAYS_SOFTWARE=1 NO_AT_BRIDGE=0
 unset DISPLAY WAYLAND_DISPLAY
-case $desk in gnome) XDG_CURRENT_DESKTOP=GNOME ;; kde) XDG_CURRENT_DESKTOP=KDE; export KDE_FULL_SESSION=true KDE_SESSION_VERSION=6 ;; sway) XDG_CURRENT_DESKTOP=sway ;; hyprland) XDG_CURRENT_DESKTOP=Hyprland ;; *) XDG_CURRENT_DESKTOP=wlroots ;; esac
+case $desk in gnome) XDG_CURRENT_DESKTOP=GNOME ;; kde) XDG_CURRENT_DESKTOP=KDE; export KDE_FULL_SESSION=true KDE_SESSION_VERSION=6 KWIN_WAYLAND_NO_PERMISSION_CHECKS=1 ;; sway) XDG_CURRENT_DESKTOP=sway ;; hyprland) XDG_CURRENT_DESKTOP=Hyprland ;; *) XDG_CURRENT_DESKTOP=wlroots ;; esac
 export XDG_CURRENT_DESKTOP DESK=$desk
 # What a real computer has before anybody signs in: a system bus, and somebody on it who knows about sessions.
 if [ ! -S /run/dbus/system_bus_socket ]; then sudo -n mkdir -p /run/dbus; sudo -n dbus-daemon --system --fork > /tmp/system-bus.txt 2>&1; fi

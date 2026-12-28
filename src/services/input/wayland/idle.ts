@@ -1,0 +1,116 @@
+import type { Bus } from '../../native/gdbus.ts';
+import type { Thing, Wayland } from '../../native/wayland.ts';
+import type { Ears } from './ears.ts';
+
+/** Tells when somebody last used the mouse or the keyboard. */
+export interface Watch {
+  start(): void;
+  stop(): void;
+  pump(): void;
+  /** Until when the user would have been heard. */
+  readonly heard: number;
+}
+
+/** After this much quiet the desktop says that nobody is there. */
+const QUIET_MS = 50;
+/** It has said so by then, unless somebody is. */
+const LATE_MS = 90;
+
+/** Most Wayland desktops say when it has become quiet, and when somebody is back. */
+export class IdleNotice implements Watch {
+  private readonly wl: Wayland;
+  private readonly ears: Ears;
+  private thing: Thing | null = null;
+  private quiet = false;
+  private calm = 0;
+  private late = 0;
+  heard = 0;
+
+  static able = (wl: Wayland): boolean => wl.offers.has('ext_idle_notifier_v1');
+
+  constructor(wl: Wayland, ears: Ears) {
+    this.wl = wl;
+    this.ears = ears;
+  }
+
+  start(): void {
+    if (this.thing) return;
+    const notifier = this.wl.bind('ext_idle_notifier_v1', 2);
+    if (!notifier) throw new Error('This desktop does not tell when you use the mouse or the keyboard, so you could not interrupt the agent.');
+    this.quiet = false;
+    this.calm = this.heard = Date.now();
+    this.thing = this.wl.make('ext_idle_notification_v1', {
+      idled: () => { this.quiet = true; },
+      resumed: () => {
+        if (this.quiet) this.ears.used();
+        this.quiet = false;
+        this.calm = Date.now();
+      },
+    });
+    // The second kind also works while a film keeps the screen on.
+    this.wl.ask(notifier, this.wl.version('ext_idle_notifier_v1') > 1 ? 'get_input_idle_notification' : 'get_idle_notification', this.thing, QUIET_MS, this.wl.seat());
+  }
+  stop(): void {
+    if (this.thing) this.wl.ask(this.thing, 'destroy');
+    this.thing = null;
+  }
+
+  /** We do something ourselves, which counts as well. */
+  noise(): void {
+    this.quiet = false;
+  }
+
+  pump(): void {
+    if (!this.thing) return;
+    const now = Date.now();
+    if (this.quiet) this.heard = now;
+    // It should have been quiet by now. Somebody is moving or typing, again and again.
+    else if (now - Math.max(this.ears.lastActed, this.calm) > QUIET_MS + LATE_MS && now - this.late > 100) {
+      this.late = now;
+      this.ears.used(now);
+    }
+  }
+}
+
+const IDLE = ['org.gnome.Mutter.IdleMonitor', '/org/gnome/Mutter/IdleMonitor/Core', 'org.gnome.Mutter.IdleMonitor', 'GetIdletime'] as const;
+
+/** GNOME says for how long nobody has touched anything. */
+export class IdleTime implements Watch {
+  private readonly bus: Bus;
+  private readonly ears: Ears;
+  private on = false;
+  private asked = 0;
+  private told = 0;
+  heard = 0;
+
+  static able = (bus: Bus): boolean => bus.ask(...IDLE, '', 3000) !== null;
+
+  constructor(bus: Bus, ears: Ears) {
+    this.bus = bus;
+    this.ears = ears;
+  }
+
+  start(): void {
+    this.on = true;
+    this.asked = 0;
+    this.told = this.heard = Date.now();
+  }
+  stop(): void {
+    this.on = false;
+  }
+
+  pump(): void {
+    const now = Date.now();
+    if (!this.on || now - this.asked < 25) return;
+    this.asked = now;
+    this.bus.call(...IDLE, '', (v) => {
+      if (!v || !this.on) return;
+      const last = Date.now() - Number((v as [number])[0]);
+      // What we did does not count here, or it is a while ago. Either way the user would have been heard.
+      if (last < this.ears.lastActed - 10 || Date.now() - last > 50) this.heard = Date.now();
+      if (last - this.told < 15) return;
+      this.told = last;
+      this.ears.used(last);
+    });
+  }
+}
