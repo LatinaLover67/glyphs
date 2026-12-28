@@ -123,6 +123,8 @@ export class AgentEngine {
   private wake: (() => void) | null = null;
   private observation: Observation | null = null;
   private screenWanted: number | undefined;
+  /** Claude itself wants to look, and not because something was done. */
+  private behind = false;
   private actedSinceLook = false;
   /** When the last action began. */
   private actedAt = 0;
@@ -860,9 +862,10 @@ export class AgentEngine {
   // ---- Seeing ----------------------------------------------------------------
 
   private async look(note: string): Promise<void> {
-    const screen = this.screenWanted;
+    const screen = this.screenWanted, behind = this.behind;
     this.screenWanted = undefined;
-    this.observation = await this.d.perception.observe({ frame: FRAME, screen }, this.turn.signal);
+    this.behind = false;
+    this.observation = await this.d.perception.observe({ frame: FRAME, screen, behind }, this.turn.signal);
     this.check();
     this.actedSinceLook = false;
     this.conversation.add({ role: 'observation', text: describe(this.observation, note), images: this.observation.images });
@@ -1064,6 +1067,7 @@ export class AgentEngine {
         }
         case 'look':
           this.screenWanted = call.args.screen;
+          this.behind = true;
           return { text: 'A new image follows.', look: true };
         case 'wait':
           this.phase('acting', call.args.why || 'Waiting');

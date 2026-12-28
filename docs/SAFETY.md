@@ -100,9 +100,11 @@ Between tasks nobody sees your screen. While you hold the key to talk, have just
 
 **On Linux** there is no such protection from other programs: screen recorders see Glyphs. The agent does not, because its picture is put together without the windows of Glyphs. X11 itself lets every program of yours see the screen and the keys; Glyphs does not change that.
 
+**With Wayland** the desktop decides. GNOME and KDE ask you before Glyphs sees the screen or moves the mouse, and show a sign while it does. It keeps a note (`desktop-access.json`) so that you are not asked each time; Settings, Privacy deletes it. The permission is handed back 8 seconds after the last use. Sway, Hyprland and others give this to every program in your session, without asking. The desktop tells Glyphs that you did something, but not which key it was, so any key and any movement takes control away from it. Where a desktop would not even tell that, Glyphs does not act at all. The optional extension for GNOME answers only to a program that has the key Glyphs made for it on this computer, and only tells about windows and brings them to the front.
+
 ## What it will not do
 
 - Work around permission prompts, administrator dialogs, sign-in screens or CAPTCHAs.
 - Control windows that run as administrator. Windows blocks it, and Glyphs does not ask to be elevated.
-- Get around Wayland, which does not let apps see the screen or move the mouse. It says so instead.
+- Get around Wayland. It uses what the desktop offers to every program, or asks through the desktop's own question. Where there is neither, it says so and only opens things.
 - Accept a spoken "yes" for an approval. A misheard word must not send an email.

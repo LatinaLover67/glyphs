@@ -28,10 +28,10 @@ export interface CaptureCalls {
   drift(o: { fx: number; fy: number }): Promise<number>;
 }
 
-/** To the process that looks at the screen on Linux. `own` are the windows of Glyphs, which are left out. */
+/** To the process that looks at the screen on Linux. `own` are the windows of Glyphs, which are left out. Wayland cannot do that, so `covers` says what of them is to be painted over, in native coordinates. */
 export type EyesRequest = { id: number } & (
   | { t: 'start'; area?: Rect; source?: ScreenSource }
   | { t: 'stop' }
-  | { t: 'grab'; region: Rect; hide: Rect[]; own: number[] }
-  | { t: 'settle'; since: number; quietMs: number; maxMs: number }
-  | { t: 'drift'; fx: number; fy: number });
+  | { t: 'grab'; region: Rect; hide: Rect[]; own: number[]; covers?: Rect[] }
+  | { t: 'settle'; since: number; quietMs: number; maxMs: number; covers?: Rect[] }
+  | { t: 'drift'; fx: number; fy: number; covers?: Rect[] });

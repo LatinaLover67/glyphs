@@ -264,6 +264,15 @@ export class PanelWindow {
     };
   }
 
+  /** Not to be seen for the length of one picture, where a picture cannot be taken without it. Gives back what brings it back. */
+  async lift(): Promise<() => void> {
+    const page = this.win.webContents, seen = (on: boolean): Promise<unknown> => page.executeJavaScript(`document.documentElement.style.opacity = '${on ? '' : '0'}'; new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => r(0))))`).catch(() => {});
+    await Promise.race([seen(false), new Promise((r) => setTimeout(r, 300))]);
+    // The desktop shows it a moment later.
+    await new Promise((r) => setTimeout(r, 40));
+    return () => { if (!this.win.isDestroyed()) void seen(true); };
+  }
+
   /** While a task runs, clicking a panel button must not take focus from the app being used. */
   setFocusable(on: boolean): void {
     if (this.win.isFocusable() !== on) this.win.setFocusable(on);

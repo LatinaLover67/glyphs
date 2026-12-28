@@ -15,7 +15,7 @@ export function describe(o: Observation, note = ''): string {
     names.length ? `Names of the controls in the front window: ${names.slice(0, MOST_NAMES).join(', ')}.` : '',
     note,
     hidden.length ? `Blacked out because the user marked it private: ${hidden.join(', ')}.` : '',
-    o.hidden.includes(OWN) ? 'A black box without anything on it can also be your own panel.' : '',
+    o.hidden.includes(OWN) ? 'The black box without anything in it is your own panel. If what you need may be behind it, call look: that image comes without it.' : '',
     o.front?.protected ? 'The front window runs as administrator and does not accept input from you. End the task and tell the user.' : '',
   ].filter(Boolean).join('\n');
 }

@@ -59,7 +59,7 @@ Writing down speech needs no service. There is no server of our own, no analytic
 
 | File | Version | Licence | Why |
 |---|---|---|---|
-| AppImage runtime (`runtime-x86_64`) | 20251108 | MIT, with parts under others | The beginning of the `.AppImage` that opens the rest of it. Pinned by its SHA-256 in `scripts/pack.mjs`, from github.com/AppImage/type2-runtime |
+| AppImage runtime (`runtime-x86_64`, `runtime-aarch64`) | 20251108 | MIT, with parts under others | The beginning of the `.AppImage` that opens the rest of it. Pinned by its SHA-256 in `scripts/pack.mjs`, from github.com/AppImage/type2-runtime |
 
 ## System functions
 
@@ -67,4 +67,4 @@ Writing down speech needs no service. There is no server of our own, no analytic
 
 **macOS:** CGEvent, event taps, AXUIElement, CGWindowList. Needs the Screen Recording, Accessibility, Input Monitoring and Microphone permissions, which only you can grant.
 
-**Linux:** XTEST, XInput2, EWMH, and GIO for AT-SPI over D-Bus. All of them come with the desktop. `pactl` for the volume and `pkexec` for updating the package.
+**Linux:** XTEST, XInput2, EWMH, and GIO for AT-SPI over D-Bus. With Wayland instead: the desktop's own protocols (virtual pointer and keyboard, screencopy, idle notification, list of windows), or the portals RemoteDesktop, ScreenCast and GlobalShortcuts with PipeWire. All of them come with the desktop. The panel itself is shown through XWayland. `pactl` for the volume and `pkexec` for updating a package.

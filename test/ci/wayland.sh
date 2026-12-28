@@ -5,6 +5,8 @@ desk=$1; shift
 export XDG_RUNTIME_DIR; XDG_RUNTIME_DIR=$(mktemp -d /tmp/run-XXXXXX); chmod 700 "$XDG_RUNTIME_DIR"
 export XDG_SESSION_TYPE=wayland LIBGL_ALWAYS_SOFTWARE=1 NO_AT_BRIDGE=0
 unset DISPLAY WAYLAND_DISPLAY
+# What an earlier one has left behind would be taken for this one.
+rm -f /tmp/.X11-unix/X* /tmp/.X*-lock 2> /dev/null
 case $desk in gnome) XDG_CURRENT_DESKTOP=GNOME ;; kde) XDG_CURRENT_DESKTOP=KDE; export KDE_FULL_SESSION=true KDE_SESSION_VERSION=6 KWIN_WAYLAND_NO_PERMISSION_CHECKS=1 ;; sway) XDG_CURRENT_DESKTOP=sway ;; hyprland) XDG_CURRENT_DESKTOP=Hyprland ;; *) XDG_CURRENT_DESKTOP=wlroots ;; esac
 export XDG_CURRENT_DESKTOP DESK=$desk
 # What a real computer has before anybody signs in: a system bus, and somebody on it who knows about sessions.
@@ -21,7 +23,7 @@ exec dbus-run-session -- bash -c '
       gnome-shell --headless --unsafe-mode $w --virtual-monitor 1920x1080 > $log 2>&1 & ;;
     kde) kwin_wayland --virtual --width 1920 --height 1080 --xwayland --socket wayland-0 > $log 2>&1 & ;;
     sway) printf "output HEADLESS-1 resolution 1920x1080\nxwayland force\ndefault_border none\n" > /tmp/sway.conf; sway -c /tmp/sway.conf > $log 2>&1 & ;;
-    hyprland) printf "monitor=,1920x1080@60,0x0,1\nanimations {\n enabled=false\n}\n" > /tmp/hypr.conf; HYPRLAND_HEADLESS_ONLY=1 AQ_BACKENDS=headless Hyprland -c /tmp/hypr.conf > $log 2>&1 & ;;
+    hyprland) printf "hl.config({ debug = { disable_logs = false, enable_stdout_logs = true }, animations = { enabled = false } })\nhl.monitor({ output = \"\", mode = \"1920x1080@60\", position = \"0x0\", scale = 1 })\n" > /tmp/hypr.lua; AQ_TRACE=1 HYPRLAND_TRACE=1 HYPRLAND_HEADLESS_ONLY=1 Hyprland -c /tmp/hypr.lua > $log 2>&1 & ;;
     labwc) labwc > $log 2>&1 & ;;
   esac
   desktop=$!
@@ -29,19 +31,22 @@ exec dbus-run-session -- bash -c '
     s=$(ls "$XDG_RUNTIME_DIR" | grep -E "^wayland-[0-9]+$" | head -1); [ -n "$s" ] && break
     kill -0 $desktop 2> /dev/null || break; sleep 0.1
   done
-  [ -n "${s:-}" ] || { echo "The desktop did not start:"; tail -12 $log; tail -n 25 "$XDG_RUNTIME_DIR"/hypr/*/hyprland.log 2> /dev/null; ls /dev/dri 2>&1; exit 1; }
+  [ -n "${s:-}" ] || { echo "The desktop did not start:"; grep -avE "Creating the|rlimit" $log | tail -40; ls /dev/dri 2>&1; exit 1; }
   export WAYLAND_DISPLAY=$s
-  for _ in $(seq 60); do
-    x=$(ls /tmp/.X11-unix 2> /dev/null | sed s/^X// | sort -n | tail -1); [ -n "$x" ] && break; sleep 0.1
-  done
+  for _ in $(seq 60); do [ -n "$(ls /tmp/.X11-unix 2> /dev/null)" ] && break; sleep 0.1; done
   # Those that make X safe need the key to it.
-  export DISPLAY=:${x:-0}
   a=$(ls -t "$XDG_RUNTIME_DIR"/.mutter-Xwaylandauth.* "$XDG_RUNTIME_DIR"/xauth_* 2> /dev/null | head -1); [ -n "$a" ] && export XAUTHORITY=$a
+  # Some open a second one for themselves, which answers nobody else.
+  for x in $(ls /tmp/.X11-unix | sed s/^X// | sort -n); do export DISPLAY=:$x; timeout 5 xdpyinfo > /dev/null 2>&1 && break; echo "X :$x does not answer"; done
   h=$(ls "$XDG_RUNTIME_DIR/hypr" 2> /dev/null | head -1); [ -n "$h" ] && export HYPRLAND_INSTANCE_SIGNATURE=$h
   w=$(ls "$XDG_RUNTIME_DIR"/sway-ipc.* 2> /dev/null | head -1); [ -n "$w" ] && export SWAYSOCK=$w
   echo "The desktop is there after $SECONDS s: $s, X $DISPLAY"
   timeout 10 dbus-update-activation-environment --all > /dev/null 2>&1 || echo "no activation environment"
   sleep 3
+  # After signing in, GNOME shows its overview, which takes all keys.
+  [ $DESK = gnome ] && gdbus call --session --dest org.gnome.Shell --object-path /org/gnome/Shell --method org.gnome.Shell.Eval "Main.overview.hide()"
+  [ $DESK = labwc ] && wlr-randr --output HEADLESS-1 --custom-mode 1920x1080
+  sleep 1
   "$@"; code=$?; echo "It ended with $code after $SECONDS s"
   kill $desktop 2> /dev/null; exit $code
 ' _ "$@"

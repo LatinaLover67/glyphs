@@ -36,6 +36,8 @@ export interface PerceptionDeps {
   tellWindow?: boolean;
   onWatching: (w: AppState['watching']) => void;
   ownPid: number;
+  /** Where the picture cannot be taken without our own panel: whether it is in the way there, and how to make it vanish for a moment. Gives back what brings it back. */
+  cover?: { on: (b: Rect) => boolean; lift: () => Promise<() => void> };
 }
 
 /** Combines the picture, the window list and the control tree into one observation. */
@@ -181,7 +183,7 @@ export class PerceptionService implements Perception {
     return worker;
   }
 
-  async observe(o: { frame: { width: number; height: number }; screen?: number }, signal: AbortSignal): Promise<Observation> {
+  async observe(o: { frame: { width: number; height: number }; screen?: number; behind?: boolean }, signal: AbortSignal): Promise<Observation> {
     const settings = this.d.settings();
     const displays = this.d.desktop.displays();
     if (o.screen && settings.capture.display === 'auto') {
@@ -198,11 +200,12 @@ export class PerceptionService implements Perception {
 
     const b = display.bounds;
     const { hide, names } = this.masks(all, b);
-    if (windows.some((w) => w.pid === this.d.ownPid && !w.minimized) && this.d.tellWindow) names.push(OWN);
+    const lower = o.behind && this.d.cover?.on(b) ? await this.d.cover.lift() : null;
+    if (!lower && this.d.cover?.on(b)) names.push(OWN);
     // When something has the keyboard that is not in the list, such as an open menu of the system, it could be anywhere.
     const around = front && !front.loose && windows.some((w) => w.focused) ? this.d.desktop.rectFromNative(front.bounds) : null;
     const view = viewOf(b, around, o.frame);
-    const [full, tree] = await Promise.all([worker.grab({ quality: QUALITY, hide, frame: o.frame, region: fraction(view, b) }), this.tree(front)]);
+    const [full, tree] = await Promise.all([worker.grab({ quality: QUALITY, hide, frame: o.frame, region: fraction(view, b) }).finally(() => lower?.()), this.tree(front)]);
     signal.throwIfAborted();
     return { ...this.scene(tree, all, front, display, MAX_ELEMENTS), view, image: { width: full.width, height: full.height }, images: [dataUrl(full)], hidden: names };
   }

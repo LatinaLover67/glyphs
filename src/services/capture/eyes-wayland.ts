@@ -113,17 +113,15 @@ async function stream(source: ScreenSource, node: number): Promise<Look> {
 /** Does what eyes-host.ts does with X11. Places come in the numbers of X11, the pictures have their own. */
 export function createWaylandEyes(x: X11 | null) {
   const wl = Wayland.open();
-  let look: Look | null = null, area: Box = { x: 0, y: 0, width: 0, height: 0 }, own: number[] = [], recent: Frame | null = null;
+  let look: Look | null = null, area: Box = { x: 0, y: 0, width: 0, height: 0 }, covers: Box[] = [], recent: Frame | null = null;
   let memo: { frame: Frame; left: number; top: number; width: number; height: number } | null = null;
   const last: { squares: Float32Array | null } = { squares: null };
 
-  /** Our own windows, in the numbers of the picture. The one for the cursor and the drawings covers everything, and is almost empty. */
-  const ours = (f: Frame): Box[] => own.flatMap((id) => {
-    const at = x?.look(id);
-    if (!at || at.state !== 2 || at.width >= area.width) return [];
+  /** What we have drawn on the screen ourselves, in the numbers of the picture. */
+  const ours = (f: Frame): Box[] => {
     const kx = f.width / area.width, ky = f.height / area.height;
-    return [{ x: (at.x - area.x) * kx, y: (at.y - area.y) * ky, width: at.width * kx, height: at.height * ky }];
-  });
+    return covers.map((b) => ({ x: (b.x - area.x) * kx, y: (b.y - area.y) * ky, width: b.width * kx, height: b.height * ky }));
+  };
 
   const squares = (): Float32Array => {
     const f = recent!, out = squaresOf(f.data, f.stride, f.width, f.height), w = f.width / COLS, h = f.height / ROWS;
@@ -159,9 +157,8 @@ export function createWaylandEyes(x: X11 | null) {
     }
   }
 
-  async function grab({ region: r, hide, own: windows }: Extract<EyesRequest, { t: 'grab' }>): Promise<{ data: Buffer; width: number; height: number }> {
+  async function grab({ region: r, hide }: Extract<EyesRequest, { t: 'grab' }>): Promise<{ data: Buffer; width: number; height: number }> {
     if (!look) throw new Error('The screen is not being looked at.');
-    own = windows;
     const f = recent = await look.now();
     const left = Math.round(r.x * f.width), top = Math.round(r.y * f.height), width = Math.max(8, Math.round(r.width * f.width)), height = Math.max(8, Math.round(r.height * f.height));
     const data = Buffer.alloc(width * height * 4);
@@ -183,6 +180,7 @@ export function createWaylandEyes(x: X11 | null) {
   }
 
   return async (req: EyesRequest): Promise<unknown> => {
+    if ('covers' in req) covers = req.covers ?? [];
     switch (req.t) {
       case 'start': await start(req.area, req.source); return null;
       case 'stop': stop(); return null;

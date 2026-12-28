@@ -11,8 +11,11 @@ It thinks with Claude, through your own Claude plan: no key and no extra cost. Y
 | Windows 11 | **[Glyphs.exe](https://github.com/LatinaLover67/glyphs/releases/latest/download/Glyphs.exe)** |
 | macOS 13 or newer, Apple chip | **[Glyphs-mac-arm64.dmg](https://github.com/LatinaLover67/glyphs/releases/latest/download/Glyphs-mac-arm64.dmg)** |
 | macOS 13 or newer, Intel chip, without voice | [Glyphs-mac-x64.dmg](https://github.com/LatinaLover67/glyphs/releases/latest/download/Glyphs-mac-x64.dmg) |
-| Ubuntu, Debian, Linux Mint, with [X11](#on-linux) | **[Glyphs-linux-x64.deb](https://github.com/LatinaLover67/glyphs/releases/latest/download/Glyphs-linux-x64.deb)** |
-| Other Linux with X11 | [Glyphs-linux-x64.AppImage](https://github.com/LatinaLover67/glyphs/releases/latest/download/Glyphs-linux-x64.AppImage) |
+| Ubuntu, Debian, Linux Mint, Pop!_OS | **[x64](https://github.com/LatinaLover67/glyphs/releases/latest/download/Glyphs-linux-x64.deb)** · [ARM](https://github.com/LatinaLover67/glyphs/releases/latest/download/Glyphs-linux-arm64.deb) |
+| Fedora, openSUSE | **[x64](https://github.com/LatinaLover67/glyphs/releases/latest/download/Glyphs-linux-x64.rpm)** · [ARM](https://github.com/LatinaLover67/glyphs/releases/latest/download/Glyphs-linux-arm64.rpm) |
+| Arch, Manjaro, EndeavourOS | **[x64](https://github.com/LatinaLover67/glyphs/releases/latest/download/Glyphs-linux-x64.pkg.tar.zst)** |
+| Other [Linux](#on-linux), one file | [x64](https://github.com/LatinaLover67/glyphs/releases/latest/download/Glyphs-linux-x64.AppImage) · [ARM](https://github.com/LatinaLover67/glyphs/releases/latest/download/Glyphs-linux-arm64.AppImage) |
+| Other Linux, as a folder | [x64](https://github.com/LatinaLover67/glyphs/releases/latest/download/Glyphs-linux-x64.tar.gz) · [ARM](https://github.com/LatinaLover67/glyphs/releases/latest/download/Glyphs-linux-arm64.tar.gz) |
 
 Or see the [website](https://getglyphs.vercel.app). You need your own Claude plan. Windows and macOS may warn you when you open it, because it is not code-signed yet: see the [code signing policy](#code-signing-policy).
 
@@ -45,10 +48,22 @@ If Glyphs is installed already, `Glyphs.exe` offers two things:
 
 ### On Linux
 
-**Glyphs needs an X11 session.** Under Wayland no app may look at the screen or move the mouse of its own accord, and Glyphs does not work around that. It says so, and still opens websites and apps. Linux Mint, Xfce, MATE, Cinnamon and KDE Plasma can use X11; some offer it at the login screen, as "X11" or "on Xorg". The newest Ubuntu and Fedora with GNOME only have Wayland.
+It works with X11 and with Wayland.
 
-- **Package:** open the `.deb`, or run `sudo apt install ./Glyphs-linux-x64.deb`. Updates come with the button beside the gear and ask for your password.
+| Desktop | What to expect |
+|---|---|
+| Any desktop with X11 | Nothing is asked |
+| GNOME and KDE Plasma with Wayland | The desktop asks once whether Glyphs may see the screen and use the mouse and the keyboard. In GNOME switch on *Allow Remote Interaction*, too. Settings, Privacy takes it back |
+| Sway, Hyprland, labwc, river, Wayfire and their relatives with Wayland | Nothing is asked |
+| A desktop that offers none of this | Glyphs says so, and still opens websites and apps |
+
+On Wayland, any key you press takes control at once, because the desktop does not say which key it was. For GNOME there is a small extension that tells Glyphs which windows are open; Glyphs offers it in Settings, and works without it, a little less exactly.
+
+- **Package:** open the file, or run `sudo apt install ./Glyphs-linux-x64.deb`, `sudo dnf install ./Glyphs-linux-x64.rpm`, `sudo zypper install --allow-unsigned-rpm ./Glyphs-linux-x64.rpm` or `sudo pacman -U Glyphs-linux-x64.pkg.tar.zst`. Updates come with the button beside the gear and ask for your password.
 - **AppImage:** allow it to run (`chmod +x`), then open it. It updates itself. Ubuntu 23.10 and newer do not let it protect itself the way it needs, so take the package there.
+- **Folder:** unpack the `.tar.gz` where you like and start `glyphs` in it. It updates itself, too.
+
+The oldest Linux it was tried on is Ubuntu 22.04. Alpine and others built on musl are left out, because Electron does not run there. So are 32-bit computers.
 
 The panel is solid instead of glass. *Uninstall* is in Settings, App.
 

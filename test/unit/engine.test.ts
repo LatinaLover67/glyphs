@@ -34,6 +34,7 @@ function rig(script: Reply[], over: Over = {}) {
   const opened: string[] = [];
   const lessons: Lesson[] = [];
   const frames: unknown[] = [];
+  const behinds: boolean[] = [];
   /** How much was done by the time each answer was complete. */
   const early: number[] = [];
   let armed = false;
@@ -79,8 +80,9 @@ function rig(script: Reply[], over: Over = {}) {
         const bounds = { x: 0, y: 0, width: 1000, height: 500 };
         return { screen: { id: '1', index: 1, count: 1, label: '', bounds }, view: bounds, image: { width: 0, height: 0 }, images: [], elements, truncated: false, windows: new Map([['w1', front]]), front, hidden: [] };
       },
-      observe: async ({ frame }): Promise<Observation> => {
+      observe: async ({ frame, behind }): Promise<Observation> => {
         frames.push(frame);
+        behinds.push(Boolean(behind));
         const bounds = over.screen ?? { x: 0, y: 0, width: 1000, height: 500 };
         return { screen: { id: '1', index: 1, count: 1, label: '', bounds }, view: over.view ?? bounds, image: { width: 1000, height: 500 }, images: ['data:,x'], elements, truncated: false, windows: new Map([['w1', front]]), front, hidden: [] };
       },
@@ -110,7 +112,7 @@ function rig(script: Reply[], over: Over = {}) {
     assert.fail(`never happened: ${what} (phase ${state.phase}, messages ${JSON.stringify(state.messages.map((m) => m.text))})`);
   };
   return {
-    engine, ops, early, requests, overlay, locks, until, elements, troubles, opened, lessons, frames, statuses,
+    engine, behinds, ops, early, requests, overlay, locks, until, elements, troubles, opened, lessons, frames, statuses,
     get state() { return state; }, get observations() { return frames.length; }, get armed() { return armed; }, get watching() { return watching; }, get rested() { return rested; },
     focus: (e: UiElement | null) => { focused = e; }, title: (t: string) => { front.title = t; }, onPerform: (f: typeof perform) => { perform = f; },
     idle: () => until(() => state.phase === 'idle' && !engine.isRunning, 'idle'),
@@ -119,6 +121,13 @@ function rig(script: Reply[], over: Over = {}) {
     texts: () => state.messages.map((m) => m.text),
   };
 }
+
+test('only a look that Claude asks for takes the panel out of the way', async () => {
+  const r = rig([{ text: '', calls: [['click', { element: 'e1' }]] }, { text: '', calls: [['look', {}]] }, { text: '', calls: [['click', { element: 'e1' }]] }, { text: 'Done.' }]);
+  r.engine.send('press what is behind the panel');
+  await r.idle();
+  assert.deepEqual(r.behinds, [false, false, true, false]);
+});
 
 test('a plain task: look, click, look again, answer, then lock up', async () => {
   const r = rig([{ text: 'Open the File menu.', calls: [['click', { element: 'e1', why: 'Open the File menu' }]] }, { text: 'The menu is open.' }]);

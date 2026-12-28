@@ -138,7 +138,7 @@ export class WaylandAccess {
       why: why ?? (way === 'open' ? 'To see your screen and use the mouse and the keyboard while a task is running. This desktop offers it to every app.'
         : 'To see your screen and use the mouse and the keyboard while a task is running. Your desktop asks you. Choose all screens there and allow remote interaction.'),
       status: way === 'none' ? 'denied' : way === 'open' ? 'not-needed' : ready || this.kept.screen ? 'granted' : 'unknown',
-      ...(way === 'asks' && !ready && !this.kept.screen && { ask: 'Allow' }),
+      ...(way === 'asks' && (this.kept.screen ? { ask: 'Take back' } : !ready && { ask: 'Allow' })),
     }];
     if (this.gnome && way !== 'none' && !places) {
       const there = hasExtension();
@@ -165,7 +165,10 @@ export class WaylandAccess {
   async request(id: PermissionId): Promise<PermissionInfo[]> {
     let problem = '';
     try {
-      if (id === 'control') problem = (await this.d.input.connect(true)).why ?? '';
+      if (id === 'control' && this.kept.screen) {
+        this.token.set('');
+        problem = `Taken back. Your desktop asks again before ${APP_NAME} sees the screen.`;
+      } else if (id === 'control') problem = (await this.d.input.connect(true)).why ?? '';
       else if (id === 'windows') await addExtension();
       else if (id === 'keyboard') {
         if (this.open()) {

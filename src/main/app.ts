@@ -20,6 +20,7 @@ import { PerceptionService } from '../services/capture/perception.ts';
 import type { CaptureCalls } from '../services/capture/protocol.ts';
 import { Claude, type ClaudeOptions } from '../services/claude/claude.ts';
 import { InputController } from '../services/input/controller.ts';
+import type { Rect } from '../services/input/protocol.ts';
 import { isWayland } from '../services/native/x11.ts';
 import { WaylandAccess } from './wayland/access.ts';
 import { LocalModel, type LocalModelOptions } from '../services/local/model.ts';
@@ -268,10 +269,17 @@ export async function startApp(options: AppOptions) {
   }
 
   const uiTree = new UiTreeService(join(dist, 'ui-host.cjs'));
-  const eyes = process.platform === 'linux' ? new LinuxCapture({ path: join(dist, 'eyes-host.cjs'), own: () => (settings.get().privacy.visibleInRecordings ? [] : [panel.win, ...overlays.all].filter((w) => w.isVisible()).map(xid)), onGone: () => perception.gone(), ...(wayland && { source: () => input.screen(perception.working), closed: () => input.blind() }) }) : null;
+  let lifted = false;
+  const covers = (): Rect[] => (lifted || settings.get().privacy.visibleInRecordings ? [] : panel.rects.map((r) => desktop.rectToNative(r)));
+  const eyes = process.platform === 'linux' ? new LinuxCapture({ path: join(dist, 'eyes-host.cjs'), own: () => (settings.get().privacy.visibleInRecordings ? [] : [panel.win, ...overlays.all].filter((w) => w.isVisible()).map(xid)), covers, onGone: () => perception.gone(), ...(wayland && { source: () => input.screen(perception.working), closed: () => input.blind() }) }) : null;
   const perception: PerceptionService = new PerceptionService({
     settings: settings.get, desktop, input, uiTree, ownPid: process.pid,
     worker: () => (eyes ? Promise.resolve(eyes.prepare()) : worker<CaptureCalls>('capture')), direct: eyes !== null, tellWindow: wayland !== null,
+    ...(wayland && { cover: {
+      on: (b: Rect) => !settings.get().privacy.visibleInRecordings && panel.rects.some((r) => r.x < b.x + b.width && r.y < b.y + b.height && r.x + r.width > b.x && r.y + r.height > b.y),
+      // Nothing is painted over then, because there is nothing.
+      lift: async () => { const lower = await panel.lift(); lifted = true; return () => { lifted = false; lower(); }; },
+    } }),
     onWatching: (watching) => store.update({ watching }),
   });
 

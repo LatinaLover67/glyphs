@@ -132,9 +132,14 @@ export class Line {
   /** What has come in. Null when there is nothing, and an empty one when the other side has hung up. */
   receive(): { bytes: Buffer; files: number[] } | null {
     const c = libc();
-    this.message(ROOM, 256);
-    const n = Number(c.recvmsg(this.fd, this.head, DONTWAIT | CMSG_CLOEXEC));
-    if (n < 0) return this.wait(0) ? { bytes: Buffer.alloc(0), files: [] } : null;
+    const take = (): number => { this.message(ROOM, 256); return Number(c.recvmsg(this.fd, this.head, DONTWAIT | CMSG_CLOEXEC)); };
+    let n = take();
+    if (n < 0) {
+      if (!this.wait(0)) return null;
+      // Something came just now, or the line is broken. A second try tells which.
+      n = take();
+      if (n < 0) return { bytes: Buffer.alloc(0), files: [] };
+    }
     const files: number[] = [], length = Number(bytesAt(this.head, 56).readBigUInt64LE(40)), control = bytesAt(this.control, Math.min(256, length));
     for (let at = 0; at + 16 <= control.length;) {
       const size = Number(control.readBigUInt64LE(at));

@@ -457,7 +457,8 @@ async function main(): Promise<void> {
     const now = f.panel.rects[0]!;
     assert.ok(dotDip.x > now.x && dotDip.x < now.x + now.width && dotDip.y > now.y && dotDip.y < now.y + now.height, 'the panel is not covering the square');
     const before = bench.count('dot');
-    await task('Click the square under you', clickDot, () => ({ text: 'Done.' }));
+    // Wayland cannot take a picture without the panel, so there it looks behind it first.
+    await task('Click the square under you', ...(wayland ? [() => ({ text: '', calls: [['look', {}]] as [string, object][] })] : []), clickDot, () => ({ text: 'Done.' }));
     await idle();
     f.panel.win.setPosition(home[0]!, home[1]!);
     assert.equal(bench.count('dot'), before + 1);
