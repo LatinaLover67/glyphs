@@ -22,8 +22,8 @@ function gnome(bus: Bus): WaylandPerson {
   const M = 'org.gnome.Mutter.RemoteDesktop', S = `${M}.Session`;
   const at = (bus.ask(M, '/org/gnome/Mutter/RemoteDesktop', M, 'CreateSession', '', 4000) as [string] | null)?.[0];
   if (!at) throw new Error('GNOME gives no person.');
-  bus.ask(M, at, S, 'Start', '', 4000);
-  const say = (method: string, args: string): void => { bus.ask(M, at, S, method, args, 2000); };
+  if (bus.ask(M, at, S, 'Start', '', 4000) === null) console.log('GNOME does not start the person');
+  const say = (method: string, args: string): void => { if (bus.ask(M, at, S, method, args, 2000) === null) console.log(`GNOME refuses ${method}${args}`); };
   return {
     move: (dx, dy) => say('NotifyPointerMotionRelative', `(${dx.toFixed(1)}, ${dy.toFixed(1)})`),
     tap: (...keys) => { for (const down of [true, false]) for (const k of keys) { say('NotifyKeyboardKeycode', `(uint32 ${CODES[k]}, ${down})`); sleep(15); } },

@@ -130,7 +130,7 @@ export class Wayland {
     this.display = this.add('wl_display', {
       error: (_o: number, code: number, text: string) => { this.gone = `${text} (${code})`; },
       delete_id: (id: number) => { this.things.delete(id); this.free.push(id); },
-    });
+    }, this.next++);
     this.registry = this.make('wl_registry', {
       global: (name: number, kind: string, version: number) => {
         if (kind === 'wl_output') this.addOutput(name, version);
@@ -149,20 +149,28 @@ export class Wayland {
 
   // ---- Talking ----------------------------------------------------------------------
 
-  private add(kind: string, on: Hears, id = this.free.pop() ?? this.next++): Thing {
+  private add(kind: string, on: Hears, id: number): Thing {
     const thing = { id, kind, on };
     this.things.set(id, thing);
     return thing;
   }
 
-  /** A new thing. Its number becomes known to the desktop with the message that carries it. */
+  /**
+   * A new thing. It gets its number with the message that tells the desktop about it, because the
+   * desktop hangs up when it hears of a number before it has heard of the one below.
+   */
   make(kind: string, on: Hears = {}): Thing {
-    return this.add(kind, on);
+    return { id: 0, kind, on };
   }
 
   ask(thing: Thing, what: string, ...args: (Arg | Thing)[]): void {
     if (this.gone) throw new Error(`The desktop has hung up: ${this.gone}`);
     const { asks } = SPEECH[thing.kind]!, code = asks.findIndex(([name]) => name === what);
+    args.forEach((a, i) => {
+      if (asks[code]![1][i] !== 'n' || !a || typeof a !== 'object' || !('kind' in a) || a.id) return;
+      a.id = this.free.pop() ?? this.next++;
+      this.things.set(a.id, a);
+    });
     const plain = args.map((a) => (a && typeof a === 'object' && 'id' in a ? a.id : a as Arg));
     const { bytes, files } = pack(thing.id, code, asks[code]![1], plain);
     this.line.send(bytes, files);

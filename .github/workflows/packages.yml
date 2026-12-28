@@ -70,6 +70,8 @@ jobs:
           path: release/publish
       - name: Install it
         run: |
+          # Only Ubuntu forbids this to apps that are not installed, and the computer below is one whatever runs on top.
+          sudo sysctl -qw kernel.apparmor_restrict_unprivileged_userns=0 || true
           docker run --rm --privileged --shm-size=1g -v "$PWD:/work" -w /work ${{ matrix.on }} sh -c '
             { if command -v apt-get; then export DEBIAN_FRONTEND=noninteractive; apt-get update -q; apt-get install -qy --no-install-recommends bash xvfb openbox x11-utils dbus at-spi2-core procps fuse3
               [ $1 = deb ] || apt-get install -qy --no-install-recommends libgtk-3-0t64 libnss3 libasound2t64 libgbm1 libxtst6 libxi6 libnotify4 xdg-utils

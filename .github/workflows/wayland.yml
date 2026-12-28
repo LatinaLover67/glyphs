@@ -27,7 +27,7 @@ jobs:
     runs-on: ubuntu-24.04
     container:
       image: ${{ matrix.on }}
-      options: --privileged
+      options: --privileged -v /:/host
     timeout-minutes: 20
     defaults:
       run:
@@ -45,17 +45,22 @@ jobs:
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
           node-version: 26
+      - name: A graphics card that is none
+        if: matrix.desk == 'hyprland'
+        run: |
+          { chroot /host bash -c 'apt-get update -q; apt-get install -qy linux-modules-extra-$(uname -r); modprobe vgem; modprobe vkms'; rm -rf /dev/dri; cp -a /host/dev/dri /dev/dri; chmod -R a+rwX /dev/dri; ls -l /dev/dri; } > /tmp/card.txt 2>&1 || true
+          tail -12 /tmp/card.txt > /tmp/card-end.txt; node test/ci/report.mjs "Card" /tmp/card-end.txt
       - run: npm ci --no-audit --no-fund --ignore-scripts > /dev/null
       - name: Use it
         run: |
           useradd -m tester; echo 'tester ALL=(ALL) NOPASSWD: ALL' > /etc/sudoers.d/tester; dbus-uuidgen --ensure 2> /dev/null; mkdir -p /tmp/.X11-unix; chmod 1777 /tmp/.X11-unix; chown -R tester .
-          { { . /etc/os-release; echo "$PRETTY_NAME"; su tester -c "PATH=$PATH GLYPHS_TRACE=1 timeout 200 bash test/ci/wayland.sh ${{ matrix.desk }} node test/ci/hands.ts"; } 2>&1; tail -25 /tmp/desk-*.txt; } 2>&1 | grep -avE 'portal-WARNING|^$|Gtk-WARNING|xkbcomp|keysym' > /tmp/probe.txt || true
+          { { . /etc/os-release; echo "$PRETTY_NAME"; su tester -c "PATH=$PATH GLYPHS_TRACE=1 timeout 130 bash test/ci/wayland.sh ${{ matrix.desk }} node test/ci/hands.ts"; } 2>&1; tail -25 /tmp/desk-*.txt; } 2>&1 | grep -avE 'portal-WARNING|^$|Gtk-WARNING|xkbcomp|keysym' > /tmp/probe.txt || true
           node test/ci/report.mjs "Hands ${{ matrix.on }} ${{ matrix.desk }}" /tmp/probe.txt
       - name: What it sees
         run: |
           im=$(command -v magick || command -v convert)
           if [ -f /tmp/seen.ppm ]; then $im /tmp/seen.ppm -resize 960x -quality 70 /tmp/seen.jpg; node test/ci/report.mjs "Sees ${{ matrix.on }} ${{ matrix.desk }}" /tmp/seen.jpg 6; fi
-          if [ -s /tmp/asked.png ]; then $im /tmp/asked.png -resize 1200x -quality 75 /tmp/asked.jpg; node test/ci/report.mjs "Asked ${{ matrix.on }} ${{ matrix.desk }}" /tmp/asked.jpg 8; fi
+          if [ -s /tmp/asked0.png ]; then montage /tmp/asked[0-9].png -crop 1000x700+460+190 +repage -tile 3x -geometry 500x350+2+2 -quality 75 /tmp/asked.jpg || $im /tmp/asked1.png -resize 1200x -quality 75 /tmp/asked.jpg; node test/ci/report.mjs "Asked ${{ matrix.on }} ${{ matrix.desk }}" /tmp/asked.jpg 8; fi
       - name: The whole app
         run: |
           node node_modules/electron/install.js; chown root node_modules/electron/dist/chrome-sandbox; chmod 4755 node_modules/electron/dist/chrome-sandbox

@@ -93,7 +93,7 @@ export function createWaylandDriver(own: number, env: NodeJS.ProcessEnv = proces
   function pace(): void {
     clearInterval(drain);
     drain = setInterval(() => {
-      if (wl!.gone) process.exit(1); // The desktop has ended or hung up. The next question starts a new process.
+      if (wl!.gone) { trace('the desktop hung up:', wl!.gone); process.exit(1); } // The desktop has ended or hung up. The next question starts a new process.
       if (tell) return; // Then it is pumped all the time.
       if (hands) hands.pump(0);
       wl!.pump(0);

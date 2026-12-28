@@ -7,7 +7,7 @@ import { Ears } from '../../src/services/input/wayland/ears.ts';
 import { CODES, Keymap } from '../../src/services/input/wayland/keyboard.ts';
 import { wishes } from '../../src/services/native/pipewire.ts';
 import { entries, options } from '../../src/services/native/portal.ts';
-import { around, pack, unpack } from '../../src/services/native/wayland.ts';
+import { around, pack, unpack, Wayland } from '../../src/services/native/wayland.ts';
 
 test('messages to a Wayland desktop arrive as they were sent', () => {
   const args = [7, -5, 1.5, 'wl_seat', Buffer.from([1, 2, 3, 4, 5]), 42];
@@ -20,6 +20,30 @@ test('messages to a Wayland desktop arrive as they were sent', () => {
   assert.deepEqual(unpack('uifsah', bytes.subarray(8), files), args);
   // The one that every program begins with: get_registry with the new number 2.
   assert.equal(pack(1, 1, 'n', [2]).bytes.toString('hex'), '0100000001000c0002000000');
+});
+
+test('new things are numbered in the order in which the desktop hears of them', () => {
+  // A desktop that offers a seat and answers when it is asked whether it is done.
+  const kinds = new Map([[1, 'display']]), news: number[] = [], waiting: Buffer[] = [];
+  const line = {
+    send(bytes: Buffer) {
+      const id = bytes.readUInt32LE(0), code = bytes.readUInt32LE(4) & 0xffff;
+      const fresh = (at: number, kind: string): void => { const n = bytes.readUInt32LE(at); news.push(n); kinds.set(n, kind); };
+      if (kinds.get(id) === 'display' && code === 1) { fresh(8, 'registry'); for (const [n, k] of ['wl_seat', 'zwlr_virtual_pointer_manager_v1'].entries()) waiting.push(pack(news.at(-1)!, 0, 'usu', [n + 1, k, 1]).bytes); }
+      else if (kinds.get(id) === 'display') { fresh(8, 'back'); waiting.push(pack(news.at(-1)!, 0, 'u', [0]).bytes, pack(1, 1, 'u', [news.at(-1)!]).bytes); }
+      else fresh(bytes.length - 4, 'other');
+    },
+    wait: () => true, close() {},
+    receive: () => (waiting.length ? { bytes: waiting.shift()!, files: [] } : null),
+  };
+  const wl = new (Wayland as unknown as new (l: unknown) => Wayland)(line);
+  // It is made first, but the others are told first.
+  const mouse = wl.make('zwlr_virtual_pointer_v1');
+  wl.ask(wl.bind('zwlr_virtual_pointer_manager_v1')!, 'create_virtual_pointer', wl.seat(), mouse);
+  assert.ok(wl.roundtrip(200));
+  let highest = 1;
+  for (const n of news) { assert.ok(n <= highest + 1, `${n} came after ${highest}`); highest = Math.max(highest, n); }
+  assert.ok(mouse.id > wl.seat().id);
 });
 
 test('the box around all screens', () => {

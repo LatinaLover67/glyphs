@@ -39,8 +39,9 @@ exec dbus-run-session -- bash -c '
   a=$(ls -t "$XDG_RUNTIME_DIR"/.mutter-Xwaylandauth.* "$XDG_RUNTIME_DIR"/xauth_* 2> /dev/null | head -1); [ -n "$a" ] && export XAUTHORITY=$a
   h=$(ls "$XDG_RUNTIME_DIR/hypr" 2> /dev/null | head -1); [ -n "$h" ] && export HYPRLAND_INSTANCE_SIGNATURE=$h
   w=$(ls "$XDG_RUNTIME_DIR"/sway-ipc.* 2> /dev/null | head -1); [ -n "$w" ] && export SWAYSOCK=$w
-  dbus-update-activation-environment --all > /dev/null 2>&1
+  echo "The desktop is there after $SECONDS s: $s, X $DISPLAY"
+  timeout 10 dbus-update-activation-environment --all > /dev/null 2>&1 || echo "no activation environment"
   sleep 3
-  "$@"; code=$?
+  "$@"; code=$?; echo "It ended with $code after $SECONDS s"
   kill $desktop 2> /dev/null; exit $code
 ' _ "$@"

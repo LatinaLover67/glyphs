@@ -23,7 +23,9 @@ async function step(name: string, run: () => Promise<unknown> | unknown): Promis
 }
 const need = (ok: unknown, what: string): void => { if (!ok) throw new Error(what); };
 
+console.log('starting');
 const user = waylandPerson();
+console.log('somebody is there');
 const driver = createWaylandDriver(process.pid);
 console.log('access', JSON.stringify(driver.access!()));
 const events: UserEvent[] = [];
@@ -54,8 +56,8 @@ await step('permission', async () => {
   for (let i = 0; i < 12 && !done; i++) {
     await sleep(1500);
     if (done) break;
-    for (const k of ALLOW[process.env.DESK!] ?? []) { user.tap(k); await sleep(250); }
-    if (i === 0) shoot('asked');
+    if (i === 0) shoot('asked0');
+    for (const [n, k] of (ALLOW[process.env.DESK!] ?? []).entries()) { user.tap(k); await sleep(250); if (i === 0) shoot(`asked${n + 1}`); }
   }
   const got = await Promise.race([asked, sleep(5000).then(() => ({ ok: false, why: 'nobody answered' }))]);
   token = (got as { token?: string }).token ?? '';
