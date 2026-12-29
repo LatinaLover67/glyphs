@@ -583,6 +583,7 @@ async function main(): Promise<void> {
   const failed = results.filter((r) => !r.ok);
   const latency = `reactions ${reactions.join(', ')} ms`;
   console.log(`\n${results.length - failed.length} of ${results.length} passed; ${latency}`);
+  for (const r of failed) console.log(`failed: ${r.name}: ${r.error?.split('\n').slice(0, 4).join(' ').slice(0, 300)}`);
   writeFileSync(join(shots, 'results.json'), JSON.stringify({ at: new Date().toISOString(), results }, null, 2));
   app.exit(failed.length ? 1 : 0);
 }
