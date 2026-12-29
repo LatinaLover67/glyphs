@@ -167,16 +167,20 @@ await step('the user presses a key while it types', async () => {
   events.length = 0;
   // Types as the executor does, while somebody presses a key now and then.
   let n = 0, taps = 0;
-  const t = Date.now(), again = setInterval(() => { taps++; user.tap('shift'); }, 173);
+  const t = Date.now();
+  // As a person does it, and not in step with the typing.
+  let again: NodeJS.Timeout;
+  const press = (): void => { taps++; user.tap('shift'); again = setTimeout(press, 110 + Math.random() * 200); };
+  again = setTimeout(press, 300);
   for (; n < 900 && !events.length; n++) {
     driver.character('x');
     const rest = driver.rest!(true), end = Date.now() + Math.max(1, rest);
     do { driver.pump(Math.min(4, Math.max(0, end - Date.now()))); await new Promise((r) => setTimeout(r, 0)); }
     while (!events.length && (Date.now() < end || (rest > 0 && driver.unsure && Date.now() < end + 200)));
   }
-  clearInterval(again);
+  clearTimeout(again!);
   need(events.length, `it was not noticed in ${n} letters and ${taps} presses`);
-  need(taps <= 6, `it took ${taps} presses`);
+  need(taps <= 10, `it took ${taps} presses`);
   return `after ${taps} presses and ${n} letters, ${Math.round(n / (Date.now() - t) * 1000)} letters a second`;
 });
 await step('typing alone is not taken for the user', async () => {

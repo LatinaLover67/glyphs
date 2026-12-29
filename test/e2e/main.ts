@@ -254,7 +254,7 @@ async function main(): Promise<void> {
     void asked.finally(() => { done = true; });
     for (let i = 0; i < 8 && !done; i++) {
       await sleep(1500);
-      if (!done) user.allow?.();
+      if (!done) await user.allow?.();
     }
     const after = await Promise.race([asked, sleep(4000).then(() => before)]), control = after.find((p) => p.id === 'control');
     assert.match(control?.status ?? '', /granted|not-needed/, JSON.stringify(after));

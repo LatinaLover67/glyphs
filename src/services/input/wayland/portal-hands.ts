@@ -8,9 +8,10 @@ import { libc, listenAt, type Line } from '../../native/socket.ts';
 import type { Ears } from './ears.ts';
 import type { Hands } from './hands.ts';
 import type { Watch } from './idle.ts';
-import { BUTTONS, Keymap } from './keyboard.ts';
+import { BUTTONS, CODES, Keymap } from './keyboard.ts';
 import { Layout } from './layout.ts';
 
+const KDE = /KDE/i.test(process.env.XDG_CURRENT_DESKTOP ?? ''), NOTCH = 15;
 const KEYBOARD = 1, POINTER = 2, MONITOR = 1;
 /** So long the user may think about the question of the system. */
 const THINKING_MS = 120_000;
@@ -90,6 +91,9 @@ export class PortalHands implements Hands {
       return { node, box: { x: position?.[0] ?? 0, y: position?.[1] ?? 0, width: size?.[0] ?? 0, height: size?.[1] ?? 0 } };
     });
     this.session = session;
+    // GNOME plugs in a mouse and a keyboard for us with the first use of each. Apps that knew none before miss that one, so it is spent on nothing.
+    this.portal.tell('RemoteDesktop', 'NotifyPointerMotion', `(${path(session)}, @a{sv} {}, 0.0, 0.0)`);
+    if (this.layout.unknown) this.portal.tell('RemoteDesktop', 'NotifyKeyboardKeycode', `(${path(session)}, @a{sv} {}, ${CODES.shift}, uint32 0)`);
     return { ok: true, token: typeof started.restore_token === 'string' ? started.restore_token : undefined };
   }
 
@@ -166,6 +170,8 @@ export class PortalHands implements Hands {
     this.act('NotifyPointerButton', `${BUTTONS[button]}, uint32 ${down ? 1 : 0}`);
   }
   wheel(dx: number, dy: number): void {
+    // KDE takes whole notches and does nothing with them. The way of touchpads works, where a notch is this long.
+    if (KDE) return this.act('NotifyPointerAxis', `${(dx * NOTCH).toFixed(1)}, ${(dy * NOTCH).toFixed(1)}`);
     if (dy) this.act('NotifyPointerAxisDiscrete', `uint32 0, ${dy}`);
     if (dx) this.act('NotifyPointerAxisDiscrete', `uint32 1, ${dx}`);
   }

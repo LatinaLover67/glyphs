@@ -17,7 +17,7 @@ export function openTarget(root: string): ChildProcess {
   return spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-STA', '-Command', readFileSync(file('target.ps1'), 'utf8')], { windowsHide: true });
 }
 
-export interface Person { nudge(): void; harmlessKey(): void; escape(): void; /** Says yes to the question of the desktop. */ allow?(): void }
+export interface Person { nudge(): void; harmlessKey(): void; escape(): void; /** Says yes to the question of the desktop. */ allow?(): Promise<void> }
 
 /** Input that does not carry the agent's marker. */
 export function person(): Person {
@@ -27,7 +27,7 @@ export function person(): Person {
       nudge: () => { for (let i = 0; i < 4; i++) user.move(14, 6); },
       harmlessKey: () => user.tap('shift'),
       escape: () => user.tap('escape'),
-      allow: () => { for (const k of ALLOW[process.env.DESK!] ?? []) user.tap(k); },
+      allow: async () => { for (const k of ALLOW[process.env.DESK!] ?? []) { user.tap(k); await new Promise((r) => setTimeout(r, 250)); } },
     };
   }
   if (linux) {

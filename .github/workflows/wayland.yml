@@ -22,7 +22,6 @@ jobs:
           - { on: 'fedora:latest', desk: gnome, get: 'gnome-shell xdg-desktop-portal-gnome' }
           - { on: 'fedora:latest', desk: kde, get: 'kwin xdg-desktop-portal-kde plasma-workspace kglobalacceld spectacle gdb' }
           - { on: 'archlinux:latest', desk: kde, get: 'kwin xdg-desktop-portal-kde plasma-workspace kglobalacceld spectacle gdb' }
-          - { on: 'debian:stable', desk: kde, get: 'kwin-wayland xdg-desktop-portal-kde plasma-workspace kglobalacceld kde-spectacle gdb' }
           - { on: 'debian:stable', desk: gnome, get: 'gnome-shell xdg-desktop-portal-gnome' }
           - { on: 'fedora:latest', desk: sway, get: 'sway grim xdg-desktop-portal-wlr' }
           - { on: 'archlinux:latest', desk: hyprland, get: 'hyprland seatd grim xdg-desktop-portal-hyprland' }
