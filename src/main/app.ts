@@ -23,6 +23,7 @@ import { InputController } from '../services/input/controller.ts';
 import type { Rect } from '../services/input/protocol.ts';
 import { isWayland } from '../services/native/x11.ts';
 import { createPaste } from './wayland/paste.ts';
+import { createReveal } from './wayland/reveal.ts';
 import { WaylandAccess } from './wayland/access.ts';
 import { LocalModel, type LocalModelOptions } from '../services/local/model.ts';
 import { Speaker } from '../services/local/speaker.ts';
@@ -271,13 +272,13 @@ export async function startApp(options: AppOptions) {
 
   const uiTree = new UiTreeService(join(dist, 'ui-host.cjs'));
   let lifted = false;
-  const covers = (): Rect[] => (lifted || settings.get().privacy.visibleInRecordings ? [] : panel.rects.map((r) => desktop.rectToNative(r)));
+  const covers = (): Rect[] => (lifted || input.covered || settings.get().privacy.visibleInRecordings ? [] : panel.rects.map((r) => desktop.rectToNative(r)));
   const eyes = process.platform === 'linux' ? new LinuxCapture({ path: join(dist, 'eyes-host.cjs'), own: () => (settings.get().privacy.visibleInRecordings ? [] : [panel.win, ...overlays.all].filter((w) => w.isVisible()).map(xid)), covers, onGone: () => perception.gone(), ...(wayland && { source: () => input.screen(perception.working), closed: () => input.blind() }) }) : null;
   const perception: PerceptionService = new PerceptionService({
     settings: settings.get, desktop, input, uiTree, ownPid: process.pid,
     worker: () => (eyes ? Promise.resolve(eyes.prepare()) : worker<CaptureCalls>('capture')), direct: eyes !== null, tellWindow: wayland !== null,
     ...(wayland && { cover: {
-      on: (b: Rect) => !settings.get().privacy.visibleInRecordings && panel.rects.some((r) => r.x < b.x + b.width && r.y < b.y + b.height && r.x + r.width > b.x && r.y + r.height > b.y),
+      on: (b: Rect) => !input.covered && !settings.get().privacy.visibleInRecordings && panel.rects.some((r) => r.x < b.x + b.width && r.y < b.y + b.height && r.x + r.width > b.x && r.y + r.height > b.y),
       // Nothing is painted over then, because there is nothing.
       lift: async () => { const lower = await panel.lift(); lifted = true; return () => { lifted = false; lower(); }; },
     } }),
@@ -384,6 +385,8 @@ export async function startApp(options: AppOptions) {
     },
     ...options.launch,
   });
+  const reveal = wayland ? createReveal({ win: panel.win, ownPid: process.pid, title: APP_NAME, windows: () => input.windows(), focus: (id) => input.focusWindow(id) }) : undefined;
+  if (reveal) panel.onFront = () => void reveal();
   const engine: AgentEngine = new AgentEngine({
     settings: settings.get, state: store.get, update: store.update,
     claude: {
@@ -394,7 +397,7 @@ export async function startApp(options: AppOptions) {
         suggest();
       },
     },
-    perception, input, apps, overlay: overlays, speech: voice, journal,
+    perception, input, apps, overlay: overlays, speech: voice, journal, ...(reveal && { reveal }),
     routines, timers: { hear: (text) => desk.timers.hear(text), drop: (id) => desk.timers.drop(id) },
     system: (process.platform === 'win32' ? windowsSystem : unixSystem)((which) => app.getPath(which)),
     trouble: (err) => journal.trouble(err),

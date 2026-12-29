@@ -150,6 +150,9 @@ export class PanelWindow {
     });
   }
 
+  /** The user wants to see it now. */
+  onFront: (() => void) | null = null;
+
   get focused(): boolean {
     return !this.win.isDestroyed() && this.win.isFocused();
   }
@@ -304,6 +307,7 @@ export class PanelWindow {
       this.win.show();
       this.win.focus();
       this.win.webContents.send('focus', null);
+      this.onFront?.();
     }
     this.win.moveTop();
     // It is put into the middle when it appears, a moment after it was asked to.

@@ -87,6 +87,14 @@ export class Portal {
     this.bus.call(PORTAL, AT, `${IFACE}.${portal}`, method, args, (v) => done(v !== null), 2000);
   }
 
+  /**
+   * The same, and waits until it has arrived. The portal works on several calls at once, so a
+   * second one that is sent before that may overtake the first: a key would go up before it goes down.
+   */
+  tell(portal: string, method: string, args: string): boolean {
+    return this.bus.ask(PORTAL, AT, `${IFACE}.${portal}`, method, args, 2000) !== null;
+  }
+
   file(portal: string, method: string, args: string): number | null {
     return this.bus.file(PORTAL, AT, `${IFACE}.${portal}`, method, args);
   }

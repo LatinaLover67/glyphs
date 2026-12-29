@@ -41,6 +41,8 @@ export interface EngineDeps {
   timers?: TimersPort | null;
   overlay: OverlayPort;
   speech: SpeechPort;
+  /** Makes sure that the user sees a question, also when an app fills the screen. Gives back what makes the screen as it was. */
+  reveal?: () => Promise<() => Promise<void>>;
   journal: JournalPort;
   platform?: NodeJS.Platform;
   sleep?: (ms: number, signal?: AbortSignal) => Promise<void>;
@@ -174,7 +176,7 @@ export class AgentEngine {
   private clickedOn: UiElement | null = null;
 
   constructor(deps: EngineDeps) {
-    this.d = { platform: process.platform, sleep: defaultSleep, teach: () => {}, routines: UNKNOWN, system: null, timers: null, trouble: () => {}, ...deps };
+    this.d = { reveal: async () => async () => {}, platform: process.platform, sleep: defaultSleep, teach: () => {}, routines: UNKNOWN, system: null, timers: null, trouble: () => {}, ...deps };
   }
 
   get isRunning(): boolean {
@@ -1356,6 +1358,7 @@ export class AgentEngine {
     if (rect) this.d.overlay.send({ t: 'target', rect });
     this.d.update({ approval: { id, category: ask.category, action, detail, reason: ask.reason } });
     this.phase('approval', 'Waiting for your OK');
+    const back = this.d.reveal();
     this.d.speech.say(`${action}? ${ask.reason}`, 'prompt');
 
     const yes = await new Promise<boolean>((resolve) => {
@@ -1364,6 +1367,7 @@ export class AgentEngine {
     this.pendingApproval = null;
     this.d.speech.hush();
     this.d.update({ approval: null });
+    await (await back)();
     this.d.overlay.send({ t: 'target', rect: null });
     this.log('approval', action, yes ? 'approved' : 'declined');
     this.check();
@@ -1379,6 +1383,7 @@ export class AgentEngine {
     this.say('agent', text);
     this.d.update({ question: { id, text, options } });
     this.phase('question', 'Waiting for your answer');
+    const back = this.d.reveal();
     this.d.speech.say(text, 'prompt');
     const answer = await new Promise<string>((resolve) => {
       this.pendingQuestion = { id, resolve };
@@ -1386,6 +1391,7 @@ export class AgentEngine {
     this.pendingQuestion = null;
     this.d.speech.hush();
     this.d.update({ question: null });
+    await (await back)();
     this.check();
     await this.d.input.arm();
     return answer;

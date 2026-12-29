@@ -65,6 +65,8 @@ export class InputController extends EventEmitter<Events> implements InputPort {
   private zones: Rect[] = [];
   private zoneFocus = false;
   private talkKey = -1;
+  /** The app in front fills the screen and lies over our own panel. */
+  covered = false;
   private armFault: string | null = null;
   private refused: { at: number; answer: Granted } | null = null;
   private readonly d: ControllerDeps;
@@ -313,6 +315,7 @@ export class InputController extends EventEmitter<Events> implements InputPort {
     const r = await this.ask<WindowInfo[]>({ t: 'windows' }, 4000);
     if (!r.ok) return [];
     const front = r.value.find((w) => w.focused);
+    this.covered = Boolean(front?.full && front.pid !== this.d.ownPid);
     if (front && front.pid !== this.d.ownPid) this.lastExternal = front.id;
     return r.value;
   }

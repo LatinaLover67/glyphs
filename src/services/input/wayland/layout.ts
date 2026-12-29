@@ -36,21 +36,25 @@ export class Layout {
 
   constructor(wl: Wayland) {
     if (!wl.offers.has('wl_seat')) return;
-    wl.ask(wl.seat(), 'get_keyboard', wl.make('wl_keyboard', {
-      keymap: (kind: number, fd: number, size: number) => {
-        try {
-          const text = Buffer.alloc(size);
-          readSync(fd, text, 0, size, 0);
-          this.places = kind === 1 ? this.read(text.toString('utf8').replace(/\0.*$/s, '')) : null;
-        } catch (err) {
-          this.places = null;
-          if (process.env.GLYPHS_TRACE) console.error('wayland: keyboard', (err as Error).message);
-        } finally {
-          closeSync(fd);
-        }
-      },
-    }));
+    let asked = false;
+    wl.followKeyboard((there) => {
+      if (there && !asked) wl.ask(wl.seat(), 'get_keyboard', wl.make('wl_keyboard', { keymap: (kind: number, fd: number, size: number) => this.take(kind, fd, size) }));
+      asked = there;
+    });
     wl.roundtrip(500);
+  }
+
+  private take(kind: number, fd: number, size: number): void {
+    try {
+      const text = Buffer.alloc(size);
+      readSync(fd, text, 0, size, 0);
+      this.places = kind === 1 ? this.read(text.toString('utf8').replace(/\0.*$/s, '')) : null;
+    } catch (err) {
+      this.places = null;
+      if (process.env.GLYPHS_TRACE) console.error('wayland: keyboard', (err as Error).message);
+    } finally {
+      closeSync(fd);
+    }
   }
 
   private read(text: string): Map<string, Place> {

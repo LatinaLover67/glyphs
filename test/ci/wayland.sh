@@ -3,7 +3,7 @@
 set -u
 desk=$1; shift
 export XDG_RUNTIME_DIR; XDG_RUNTIME_DIR=$(mktemp -d /tmp/run-XXXXXX); chmod 700 "$XDG_RUNTIME_DIR"
-export XDG_SESSION_TYPE=wayland LIBGL_ALWAYS_SOFTWARE=1 NO_AT_BRIDGE=0
+export LANG=C.UTF-8 XDG_SESSION_TYPE=wayland LIBGL_ALWAYS_SOFTWARE=1 NO_AT_BRIDGE=0
 unset DISPLAY WAYLAND_DISPLAY
 # What an earlier one has left behind would be taken for this one.
 rm -f /tmp/.X11-unix/X* /tmp/.X*-lock 2> /dev/null

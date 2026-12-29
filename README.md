@@ -57,7 +57,7 @@ It works with X11 and with Wayland.
 | Sway, Hyprland, labwc, river, Wayfire and their relatives with Wayland | Nothing is asked |
 | A desktop that offers none of this | Glyphs says so, and still opens websites and apps |
 
-On Wayland, any key you press takes control at once, because the desktop does not say which key it was. For GNOME there is a small extension that tells Glyphs which windows are open; Glyphs offers it in Settings, and works without it, a little less exactly.
+On Wayland, any key you press takes control at once, because the desktop does not say which key it was. While it types, a very short press can be missed; press again or move the mouse. For GNOME there is a small extension that tells Glyphs which windows are open; Glyphs offers it in Settings, and works without it, a little less exactly.
 
 - **Package:** open the file, or run `sudo apt install ./Glyphs-linux-x64.deb`, `sudo dnf install ./Glyphs-linux-x64.rpm`, `sudo zypper install --allow-unsigned-rpm ./Glyphs-linux-x64.rpm` or `sudo pacman -U Glyphs-linux-x64.pkg.tar.zst`. Updates come with the button beside the gear and ask for your password.
 - **AppImage:** allow it to run (`chmod +x`), then open it. It updates itself. Ubuntu 23.10 and newer do not let it protect itself the way it needs, so take the package there.

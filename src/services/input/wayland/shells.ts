@@ -29,11 +29,11 @@ type Names = ReturnType<typeof appNames>;
 const clean = (s: unknown): string => String(s ?? '').replace(/\s+/g, ' ').trim();
 
 /** What all of them have in common. */
-function info(names: Names, w: { id: string; title: unknown; kind: unknown; pid: number; box: Box; focused: boolean; minimized: boolean; loose?: boolean }): WindowInfo {
+function info(names: Names, w: { id: string; title: unknown; kind: unknown; pid: number; box: Box; focused: boolean; minimized: boolean; loose?: boolean; full?: boolean }): WindowInfo {
   const kind = clean(w.kind), title = clean(w.title);
   return {
     id: w.id, title, app: names.programOf(w.pid, kind || title), name: names.nameOf(kind) || title, pid: w.pid, focused: w.focused, minimized: w.minimized, protected: false,
-    bounds: { x: Math.round(w.box.x), y: Math.round(w.box.y), width: Math.round(w.box.width), height: Math.round(w.box.height) }, ...(w.loose && { loose: true }),
+    bounds: { x: Math.round(w.box.x), y: Math.round(w.box.y), width: Math.round(w.box.width), height: Math.round(w.box.height) }, ...(w.loose && { loose: true }), ...(w.full && { full: true }),
   };
 }
 
@@ -53,7 +53,7 @@ function askOnce(line: Line, question: Buffer, complete: (all: Buffer) => boolea
 
 // ---- Sway ---------------------------------------------------------------------------------
 
-interface SwayNode { id: number; type: string; name: string | null; pid?: number; app_id?: string | null; window_properties?: { class?: string }; rect: Box; window_rect?: Box; focused: boolean; visible?: boolean; nodes?: SwayNode[]; floating_nodes?: SwayNode[]; focus?: number[] }
+interface SwayNode { id: number; type: string; name: string | null; pid?: number; app_id?: string | null; window_properties?: { class?: string }; rect: Box; window_rect?: Box; focused: boolean; visible?: boolean; fullscreen_mode?: number; nodes?: SwayNode[]; floating_nodes?: SwayNode[]; focus?: number[] }
 
 /** Asks Sway something in the words of i3. Null when it does not answer. */
 export function swayAsk(path: string): ((kind: number, text?: string) => unknown) | null {
@@ -82,7 +82,7 @@ export function swayShell(path: string): Shell | null {
       const walk = (n: SwayNode): void => {
         const kids = [...(n.nodes ?? []), ...(n.floating_nodes ?? [])], order = n.focus ?? [];
         if (!kids.length && n.pid) {
-          out.push(info(names, { id: String(n.id), title: n.name, kind: n.app_id ?? n.window_properties?.class, pid: n.pid, box: n.window_rect?.width ? { ...n.window_rect, x: n.rect.x + n.window_rect.x, y: n.rect.y + n.window_rect.y } : n.rect, focused: n.focused, minimized: n.visible === false }));
+          out.push(info(names, { id: String(n.id), title: n.name, kind: n.app_id ?? n.window_properties?.class, pid: n.pid, box: n.window_rect?.width ? { ...n.window_rect, x: n.rect.x + n.window_rect.x, y: n.rect.y + n.window_rect.y } : n.rect, focused: n.focused, minimized: n.visible === false, full: Boolean(n.fullscreen_mode) }));
         }
         for (const k of kids.sort((a, b) => order.indexOf(a.id) - order.indexOf(b.id))) walk(k);
       };
@@ -194,7 +194,7 @@ function tell() {
   for (const w of all()) {
     if (w.desktopWindow || w.dock || w.specialWindow && !w.dialog || w.deleted) continue;
     const g = w.frameGeometry;
-    list.push({ id: String(w.internalId), title: w.caption, kind: String(w.desktopFileName || w.resourceClass), pid: w.pid, box: { x: g.x, y: g.y, width: g.width, height: g.height }, focused: front === w, minimized: w.minimized || !here(w) });
+    list.push({ id: String(w.internalId), title: w.caption, kind: String(w.desktopFileName || w.resourceClass), pid: w.pid, box: { x: g.x, y: g.y, width: g.width, height: g.height }, focused: front === w, minimized: w.minimized || !here(w), full: Boolean(w.fullScreen) });
   }
   callDBus('${to}', '/app/glyphs/Windows', 'app.glyphs.Windows', 'Windows', JSON.stringify(list));
 }
@@ -203,7 +203,7 @@ let calm = null;
 try { calm = new QTimer(); calm.interval = 40; calm.singleShot = true; calm.timeout.connect(tell); } catch (e) { calm = null; }
 const soon = () => { if (calm) { if (!calm.active) calm.start(); } else tell(); };
 function follow(w) {
-  for (const s of ['frameGeometryChanged', 'captionChanged', 'minimizedChanged', 'desktopsChanged']) if (w[s] && w[s].connect) w[s].connect(soon);
+  for (const s of ['frameGeometryChanged', 'captionChanged', 'minimizedChanged', 'desktopsChanged', 'fullScreenChanged']) if (w[s] && w[s].connect) w[s].connect(soon);
 }
 for (const s of ['windowAdded', 'clientAdded']) if (workspace[s]) workspace[s].connect((w) => { follow(w); tell(); });
 for (const s of ['windowRemoved', 'clientRemoved', 'windowActivated', 'clientActivated', 'currentDesktopChanged']) if (workspace[s]) workspace[s].connect(tell);

@@ -465,8 +465,7 @@ async function main(): Promise<void> {
   });
 
   await check('clicks through its own panel when it is in the way', async () => {
-    const home = f.panel.win.getPosition();
-    const r = f.panel.rects[0]!;
+    const r = f.panel.rects[0]!, home = { x: r.x, y: r.y };
     f.panel.move(dotDip.x - (r.x + r.width / 2), dotDip.y - (r.y + r.height / 2));
     await sleep(150);
     const now = f.panel.rects[0]!;
@@ -475,7 +474,8 @@ async function main(): Promise<void> {
     // Wayland cannot take a picture without the panel, so there it looks behind it first.
     await task('Click the square under you', ...(wayland ? [() => ({ text: '', calls: [['look', {}]] as [string, object][] })] : []), clickDot, () => ({ text: 'Done.' }));
     await idle();
-    f.panel.win.setPosition(home[0]!, home[1]!);
+    // Back the way it came. Not every desktop moves a window because its app says so.
+    f.panel.move(home.x - f.panel.rects[0]!.x, home.y - f.panel.rects[0]!.y);
     assert.equal(bench.count('dot'), before + 1);
   });
 

@@ -29,6 +29,8 @@ export interface WindowInfo {
    * on Windows). We report it and stop; we never try to work around it.
    */
   protected: boolean;
+  /** It fills the screen, and covers what else is on top there. Only said where that matters. */
+  full?: boolean;
   /** The system does not tell where this window is, so its bounds are those of all screens. */
   loose?: boolean;
 }

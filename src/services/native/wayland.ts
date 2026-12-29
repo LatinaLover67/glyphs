@@ -111,6 +111,8 @@ export class Wayland {
   private readonly bound = new Map<string, Thing>();
   private readonly outputs = new Map<number, Screen>();
   private seat_: Thing | null = null;
+  private onSeat: ((has: number) => void) | null = null;
+  private has = 0;
   /** Why it hung up. */
   gone = '';
 
@@ -234,9 +236,17 @@ export class Wayland {
 
   /** The mouse and the keyboard of whoever sits there. */
   seat(): Thing {
-    this.seat_ ??= this.bind('wl_seat', 1);
+    this.seat_ ??= this.bind('wl_seat', 1, { capabilities: (has: number) => { this.has = has; this.onSeat?.(has); } });
     if (!this.seat_) throw new Error('This desktop has no mouse and no keyboard.');
     return this.seat_;
+  }
+
+  /** Says now and later whether there is a keyboard. Asking for one that is not there is an error, and GNOME breaks down over it. */
+  followKeyboard(on: (there: boolean) => void): void {
+    this.seat();
+    this.onSeat = (has) => on((has & 2) !== 0);
+    this.roundtrip(500);
+    if (this.has) this.onSeat(this.has);
   }
 
   private addOutput(name: number, version: number): void {

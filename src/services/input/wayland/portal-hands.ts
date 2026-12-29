@@ -151,7 +151,9 @@ export class PortalHands implements Hands {
   private act(method: string, args: string, to?: Point): void {
     if (!this.ready) throw new Error('The system has taken the mouse and the keyboard back.');
     this.ears.acting(to);
-    this.portal.send('RemoteDesktop', method, `(${path(this.session)}, @a{sv} {}, ${args})`, () => this.ears.done());
+    const arrived = this.portal.tell('RemoteDesktop', method, `(${path(this.session)}, @a{sv} {}, ${args})`);
+    this.ears.done();
+    if (!arrived) throw new Error('The desktop did not take that.');
   }
 
   moveTo(p: Point): void {
