@@ -90,7 +90,7 @@ export class IdleNotice implements Watch {
 const IDLE = ['org.gnome.Mutter.IdleMonitor', '/org/gnome/Mutter/IdleMonitor/Core', 'org.gnome.Mutter.IdleMonitor', 'GetIdletime'] as const;
 
 /** An answer that took longer says that GNOME is busy, and it counts as that for a while after. More than so much is not allowed for: then rather once too often the user. */
-const SLOW_MS = 40, LAG_MS = 600, MOST_MS = 400;
+const SLOW_MS = 40, LAG_MS = 600, MOST_MS = 1500, LOST_MS = 800;
 
 /** GNOME says for how long nobody has touched anything. */
 export class IdleTime implements Watch {
@@ -100,6 +100,9 @@ export class IdleTime implements Watch {
   private asked = 0;
   private told = 0;
   private slow: { at: number; ms: number }[] = [];
+  private waiting = false;
+  /** When the oldest question was asked that GNOME has not answered. */
+  private since = 0;
   heard = 0;
 
   static able = (bus: Bus): boolean => bus.ask(...IDLE, '', 3000) !== null;
@@ -122,7 +125,7 @@ export class IdleTime implements Watch {
 
   start(): void {
     this.on = true;
-    this.asked = 0;
+    this.asked = this.since = 0;
     this.told = this.heard = Date.now();
   }
   stop(): void {
@@ -131,12 +134,17 @@ export class IdleTime implements Watch {
 
   pump(): void {
     const now = Date.now();
-    if (!this.on || now - this.asked < 25) return;
+    // One at a time: a busy GNOME should not get more to do. An answer that got lost is not waited for.
+    if (!this.on || now - this.asked < (this.waiting ? LOST_MS : 25)) return;
     this.asked = now;
+    this.since ||= now;
+    this.waiting = true;
     this.bus.call(...IDLE, '', (v) => {
-      const t = Date.now();
-      if (t - now > SLOW_MS) this.slow.push({ at: t, ms: t - now });
+      const t = Date.now(), ms = t - (this.since || now);
+      this.waiting = false;
+      if (ms > SLOW_MS) this.slow.push({ at: t, ms });
       if (!v || !this.on) return;
+      this.since = 0;
       // GNOME looked at some time between the question and the answer.
       const idle = Number((v as [number])[0]), last = now - idle, latest = t - idle, behind = this.behind;
       if (!this.ears.ours(now, now, behind)) this.heard = Math.max(this.heard, now);

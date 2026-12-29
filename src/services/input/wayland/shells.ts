@@ -288,7 +288,7 @@ export function gnomeShell(bus: Bus): Shell | null {
   // When GNOME is busy for a moment, there are still windows.
   let known = list();
   if (!known) return null;
-  let at: Point | null = null, asked = 0;
+  let at: Point | null = null, asked = 0, waiting = false;
   return {
     windows: () => (known = list() ?? known!).map((w) => info(names, w)),
     focus(id) {
@@ -298,10 +298,11 @@ export function gnomeShell(bus: Bus): Shell | null {
     },
     pointer: () => at,
     pump() {
-      if (Date.now() - asked < 30) return;
+      if (Date.now() - asked < (waiting ? 800 : 30)) return;
       const t = asked = Date.now();
+      waiting = true;
       // An answer that took long tells where it was, perhaps before Glyphs moved it.
-      bus.call('org.gnome.Shell', '/app/glyphs/Windows', 'app.glyphs.Windows', 'Pointer', `(${quote(key)},)`, (v) => { if (v && Date.now() - t < 50) at = { x: (v as [number, number])[0], y: (v as [number, number])[1] }; });
+      bus.call('org.gnome.Shell', '/app/glyphs/Windows', 'app.glyphs.Windows', 'Pointer', `(${quote(key)},)`, (v) => { waiting = false; if (v && Date.now() - t < 50) at = { x: (v as [number, number])[0], y: (v as [number, number])[1] }; });
     },
   };
 }

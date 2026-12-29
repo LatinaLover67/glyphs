@@ -302,8 +302,8 @@ export class PanelWindow {
   async lift(): Promise<() => void> {
     const page = this.win.webContents, seen = (on: boolean): Promise<unknown> => page.executeJavaScript(`document.documentElement.style.opacity = '${on ? '' : '0'}'; new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => r(0))))`).catch(() => {});
     await Promise.race([seen(false), new Promise((r) => setTimeout(r, 300))]);
-    // The desktop shows it a moment later.
-    await new Promise((r) => setTimeout(r, 40));
+    // The desktop shows it a moment later, and on Wayland it goes through XWayland first.
+    await new Promise((r) => setTimeout(r, isWayland() ? 120 : 40));
     return () => { if (!this.win.isDestroyed()) void seen(true); };
   }
 

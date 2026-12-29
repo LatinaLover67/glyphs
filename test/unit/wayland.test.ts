@@ -251,3 +251,42 @@ test('while Glyphs types and GNOME lags, a key of the user is still heard', (t) 
   for (let n = 0; n < 2; n++) { burst(); listen(170 + watch.behind); }
   assert.equal(heard.length, 1);
 });
+
+test('GNOME stands still for a second while Glyphs acts, and an answer gets lost', (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: 100_000 });
+  const ears = new Ears(), heard: unknown[] = [];
+  ears.start((e) => heard.push(e));
+  let still = false, lose = false, touched = Date.now();
+  const open: { at: number; answer: (v: unknown) => void }[] = [];
+  const watch = new IdleTime({ call: (...a: unknown[]) => { if (!lose) open.push({ at: Date.now(), answer: a[5] as (v: unknown) => void }); } } as never, ears);
+  watch.start();
+  const wait = (ms: number): void => {
+    for (let i = 0; i < ms; i += 5) {
+      t.mock.timers.tick(5);
+      watch.pump();
+      // After 400 ms nobody waits for an answer any more.
+      while (open[0] && (!still || open[0].at <= Date.now() - 400)) open.shift()!.answer(still ? null : [Date.now() - touched]);
+      ears.tick();
+    }
+  };
+  wait(300);
+  still = true;
+  wait(50);
+  ears.acting(); ears.done();
+  wait(1000);
+  assert.ok(watch.unsure, 'was sure while GNOME said nothing');
+  // Now it gets to what Glyphs did.
+  still = false;
+  touched = Date.now();
+  wait(300);
+  assert.deepEqual(heard, [], 'took itself for the user');
+  wait(1500);
+  assert.ok(!watch.unsure && watch.behind === 0);
+  lose = true;
+  wait(30);
+  lose = false;
+  wait(900);
+  touched = Date.now();
+  wait(200);
+  assert.equal(heard.length, 1, 'has gone deaf');
+});

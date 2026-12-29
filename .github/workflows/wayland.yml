@@ -68,13 +68,13 @@ jobs:
       - name: The whole app
         run: |
           node node_modules/electron/install.js; chown root node_modules/electron/dist/chrome-sandbox; chmod 4755 node_modules/electron/dist/chrome-sandbox
-          # GNOME is the one that is not the same each time.
-          for n in 1 ${{ matrix.desk == 'gnome' && '2 3' || '' }}; do
+          # What goes well once may have been luck.
+          for n in 1 2 3; do
           { su tester -c "PATH=$PATH GLYPHS_TRACE=1 EXTENSION=1 timeout 400 bash test/ci/wayland.sh ${{ matrix.desk }} bash test/e2e/run.sh"; } 2>&1 | grep -avE "^ *\[ ':1|^\] same|convert command is deprecated|libedbus" | grep -avE 'portal-WARNING|^$|Gtk-WARNING|xkbcomp|keysym|^controls: |Symbol map|Multiple symbols|last definition|ignoring|input 1' | tail -400 > /tmp/e2e.txt || true
           grep -aE '^[0-9]+ of [0-9]+ passed|^failed: |too long' /tmp/e2e.txt | sed "s/^/run $n: /" >> /tmp/runs.txt
-          if grep -aq '^failed: ' /tmp/e2e.txt; then break; fi
+          if [ ! -e /tmp/bad.txt ] && ! grep -aqE '^([0-9]+) of \1 passed' /tmp/e2e.txt; then cp /tmp/e2e.txt /tmp/bad.txt; fi
           done
-          cat /tmp/runs.txt >> /tmp/e2e.txt
+          if [ -e /tmp/bad.txt ]; then cp /tmp/bad.txt /tmp/e2e.txt; fi; cat /tmp/runs.txt >> /tmp/e2e.txt
           node test/ci/report.mjs "App ${{ matrix.on }} ${{ matrix.desk }}" /tmp/e2e.txt
           node test/ci/report.mjs "Desk ${{ matrix.on }} ${{ matrix.desk }}" test/e2e/output/desktop-teaching.jpg 7
           set -- $(ls test/e2e/output/failed-*.jpg 2> /dev/null | head -9)
