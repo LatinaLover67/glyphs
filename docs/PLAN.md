@@ -46,6 +46,8 @@ In the one run that did not pass, on a slow GNOME, Glyphs gave the control back 
 
 The packages were installed, opened, updated and removed on Debian, Ubuntu 22.04 and 26.04, Fedora, openSUSE Tumbleweed and Arch, the AppImage was opened on Fedora and Ubuntu, and the folder on Arch, Void and Debian. Four of these 13 were on ARM.
 
+With the same code Linux with X11 (22 of 22, twice) and Windows (21 of 21) passed as well. macOS 15 and 26 passed 22 of 22 earlier that day; after the last changes, which are for Wayland, GitHub had no Mac free to try them again.
+
 **macOS and Linux, 27 December 2026.** On fresh computers at GitHub the whole end-to-end test ran against a real window with a stand-in for Claude. The packages people download were installed there, opened, and checked themselves.
 
 | System | End-to-end test | Hands back after a key press | Esc twice stops within | Its own voice, written down again |
