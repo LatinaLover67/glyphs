@@ -285,10 +285,12 @@ export function gnomeShell(bus: Bus): Shell | null {
     const v = ask('Windows', `(${quote(key)},)`) as [string] | null;
     return v?.[0] ? JSON.parse(v[0]) as Parameters<typeof info>[1][] : null;
   };
-  if (!list()) return null;
+  // When GNOME is busy for a moment, there are still windows.
+  let known = list();
+  if (!known) return null;
   let at: Point | null = null, asked = 0;
   return {
-    windows: () => (list() ?? []).map((w) => info(names, w)),
+    windows: () => (known = list() ?? known!).map((w) => info(names, w)),
     focus(id) {
       if (!/^\d+$/.test(id) || ask('Focus', `(${quote(key)}, ${quote(id)})`) === null) return false;
       for (const end = Date.now() + 600; Date.now() < end;) if (list()?.some((w) => w.id === id && w.focused)) return true;

@@ -11,7 +11,12 @@ import type { Watch } from './idle.ts';
 import { BUTTONS, CODES, Keymap } from './keyboard.ts';
 import { Layout } from './layout.ts';
 
-const KDE = /KDE/i.test(process.env.XDG_CURRENT_DESKTOP ?? ''), NOTCH = 15;
+const KDE = /KDE/i.test(process.env.XDG_CURRENT_DESKTOP ?? '');
+/** KDE up to 6.8 takes a notch of the wheel for one pixel. This many are one. Its smooth way is no help, there up is down. */
+export const notchInKde = (about: string): number => {
+  const [, major, minor, patch] = /KWin version: (\d+)\.(\d+)\.(\d+)/.exec(about)?.map(Number) ?? [];
+  return major! > 6 || (major === 6 && (minor! > 8 || (minor === 8 && patch! >= 80))) ? 1 : 15;
+};
 const KEYBOARD = 1, POINTER = 2, MONITOR = 1;
 /** So long the user may think about the question of the system. */
 const THINKING_MS = 120_000;
@@ -29,6 +34,7 @@ export class PortalHands implements Hands {
   private readonly layout: Layout;
   private readonly usual = new Keymap();
   private session = '';
+  private notch: number | null = null;
   private streams: ScreenSource['streams'] = [];
   private door: { path: string; folder: string; accept(): Line | null; close(): void } | null = null;
   private eyes: Line | null = null;
@@ -170,10 +176,9 @@ export class PortalHands implements Hands {
     this.act('NotifyPointerButton', `${BUTTONS[button]}, uint32 ${down ? 1 : 0}`);
   }
   wheel(dx: number, dy: number): void {
-    // KDE takes whole notches and does nothing with them. The way of touchpads works, where a notch is this long.
-    if (KDE) return this.act('NotifyPointerAxis', `${(dx * NOTCH).toFixed(1)}, ${(dy * NOTCH).toFixed(1)}`);
-    if (dy) this.act('NotifyPointerAxisDiscrete', `uint32 0, ${dy}`);
-    if (dx) this.act('NotifyPointerAxisDiscrete', `uint32 1, ${dx}`);
+    this.notch ??= KDE ? notchInKde(String((this.portal.bus.ask('org.kde.KWin', '/KWin', 'org.kde.KWin', 'supportInformation', '', 1500) as [string] | null)?.[0])) : 1;
+    if (dy) this.act('NotifyPointerAxisDiscrete', `uint32 0, ${dy * this.notch}`);
+    if (dx) this.act('NotifyPointerAxisDiscrete', `uint32 1, ${dx * this.notch}`);
   }
   key(code: number, down: boolean): void {
     this.act('NotifyKeyboardKeycode', `${code}, uint32 ${down ? 1 : 0}`);

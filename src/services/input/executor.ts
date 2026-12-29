@@ -172,6 +172,8 @@ export class InputExecutor {
       }
 
       case 'scroll': {
+        // Such a desktop needs a moment to see what is under the mouse now.
+        if (d.rest) { d.moveTo(op.at); await this.pause(25); }
         const ticks = Math.max(1, Math.ceil(Math.max(Math.abs(op.dx), Math.abs(op.dy))));
         for (let i = 0; i < ticks; i++) {
           d.wheel(op.dx / ticks, op.dy / ticks, op.at);

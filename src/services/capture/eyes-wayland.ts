@@ -9,11 +9,13 @@ import { COLS, grey, ROWS, settle, squaresOf } from './watch.ts';
 
 /** One screen of a Wayland session, from whichever way the desktop hands it out. */
 interface Look {
-  /** The picture as it is now. */
-  now(): Promise<Frame> | Frame;
+  /** The picture as it is now. If it should not be older than something, it is waited for, but not for long: when nothing changes, none comes. */
+  now(since?: number): Promise<Frame> | Frame;
   stop(): void;
 }
-const PATIENCE_MS = 4000;
+const PATIENCE_MS = 4000, FRESH_MS = 250;
+/** So long ago Glyphs has made itself invisible when a picture is asked for (see `lift` in main/windows.ts). */
+const LIFTED_MS = 40;
 const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 
 /** From the desktop itself, a picture at a time. Sway and its relatives do that. */
@@ -95,11 +97,12 @@ async function stream(source: ScreenSource, node: number): Promise<Look> {
   };
   const timer = setInterval(pump, 12);
   return {
-    async now() {
+    async now(since = 0) {
       pump();
       for (const end = Date.now() + PATIENCE_MS; !s.frame && !broken && Date.now() < end; pump()) await sleep(8);
       if (broken) throw broken;
       if (!s.frame) throw new Error('No picture of the screen has come.');
+      for (const end = Date.now() + FRESH_MS; (s.frame.at ?? 0) < since && !broken && Date.now() < end; pump()) await sleep(6);
       return s.frame;
     },
     stop() {
@@ -113,7 +116,7 @@ async function stream(source: ScreenSource, node: number): Promise<Look> {
 /** Does what eyes-host.ts does with X11. Places come in the numbers of X11, the pictures have their own. */
 export function createWaylandEyes(x: X11 | null) {
   const wl = Wayland.open();
-  let look: Look | null = null, area: Box = { x: 0, y: 0, width: 0, height: 0 }, covers: Box[] = [], recent: Frame | null = null;
+  let look: Look | null = null, area: Box = { x: 0, y: 0, width: 0, height: 0 }, covers: Box[] = [], bared = false, recent: Frame | null = null;
   let memo: { frame: Frame; left: number; top: number; width: number; height: number } | null = null;
   const last: { squares: Float32Array | null } = { squares: null };
 
@@ -159,7 +162,7 @@ export function createWaylandEyes(x: X11 | null) {
 
   async function grab({ region: r, hide }: Extract<EyesRequest, { t: 'grab' }>): Promise<{ data: Buffer; width: number; height: number }> {
     if (!look) throw new Error('The screen is not being looked at.');
-    const f = recent = await look.now();
+    const f = recent = await look.now(bared ? Date.now() - LIFTED_MS : 0);
     const left = Math.round(r.x * f.width), top = Math.round(r.y * f.height), width = Math.max(8, Math.round(r.width * f.width)), height = Math.max(8, Math.round(r.height * f.height));
     const data = Buffer.alloc(width * height * 4);
     for (let y = Math.max(0, -top); y < Math.min(height, f.height - top); y++) {
@@ -180,7 +183,11 @@ export function createWaylandEyes(x: X11 | null) {
   }
 
   return async (req: EyesRequest): Promise<unknown> => {
-    if ('covers' in req) covers = req.covers ?? [];
+    if ('covers' in req) {
+      // Where Glyphs was a moment ago, an older picture would still show it.
+      bared = covers.length > 0 && !req.covers?.length;
+      covers = req.covers ?? [];
+    }
     switch (req.t) {
       case 'start': await start(req.area, req.source); return null;
       case 'stop': stop(); return null;

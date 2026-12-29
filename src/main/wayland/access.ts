@@ -68,6 +68,10 @@ export class WaylandAccess {
     this.access = await this.d.input.access();
     if (this.kept.keys) await this.bind(8000);
   }
+  /** Whether the desktop would come up with its question now. */
+  get asks(): boolean {
+    return this.access?.way === 'asks' && !this.access.ready && !this.kept.screen;
+  }
   stop(): void {
     this.shortcuts?.close();
   }

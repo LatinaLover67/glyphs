@@ -10,7 +10,6 @@ export interface WaylandPerson {
   move(dx: number, dy: number): void;
   tap(...keys: string[]): void;
   click(): void;
-  scroll?(): void;
 }
 
 /** The keys that say yes to the question of each desktop. Here only computers without anybody at them are asked. */
@@ -35,13 +34,12 @@ function gnome(bus: Bus): WaylandPerson {
 /** The one KDE has for tests. */
 function kde(wl: Wayland): WaylandPerson {
   const none = (n: number): [string, string][] => Array.from({ length: n }, (_, i) => [`unused_${i}`, '']);
-  SPEECH.org_kde_kwin_fake_input = { asks: [['authenticate', 'ss'], ['pointer_motion', 'ff'], ['button', 'uu'], ['axis', 'uf'], ...none(6), ['keyboard_key', 'uu']], tells: [] };
+  SPEECH.org_kde_kwin_fake_input = { asks: [['authenticate', 'ss'], ['pointer_motion', 'ff'], ['button', 'uu'], ...none(7), ['keyboard_key', 'uu']], tells: [] };
   const fake = wl.bind('org_kde_kwin_fake_input', 4)!;
   const say = (name: string, ...args: (string | number)[]): void => { wl.ask(fake, name, ...args); wl.roundtrip(500); };
   say('authenticate', 'Test', 'Test');
   return {
     move: (dx, dy) => say('pointer_motion', dx, dy),
-    scroll: () => { for (let i = 0; i < 5; i++) say('axis', 0, 15); },
     tap: (...keys) => { for (const down of [1, 0]) for (const k of keys) { say('keyboard_key', CODES[k]!, down); sleep(15); } },
     click: () => { for (const down of [1, 0]) { say('button', 272, down); sleep(15); } },
   };

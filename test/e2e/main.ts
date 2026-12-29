@@ -367,7 +367,7 @@ async function main(): Promise<void> {
       () => ({ calls: [['click', { element: find('textbox', 'To') }], ['press_keys', { keys: [mac ? 'cmd+a' : 'ctrl+a', 'delete'] }]] }),
       () => ({ text: 'Done.' }));
     await idle();
-    assert.ok((bench.last('scrolled')?.data ?? 0) > 5, 'the list did not scroll');
+    assert.ok((bench.last('scrolled')?.data ?? 0) > 5, `the list only scrolled by ${bench.last('scrolled')?.data ?? 0}`);
     assert.equal(bench.last('to')?.data, '');
   });
 
@@ -381,7 +381,7 @@ async function main(): Promise<void> {
     user.nudge();
     await until('it to give way', () => ['yielding', 'user'].includes(phase()) || mock.steps.length <= 1);
     // Some Wayland desktops do not say where the pointer is. Then it cannot be told from a key, and the user has control.
-    if (wayland && phase() === 'user') assert.ok(await clickInPanel('Hand back'));
+    if (wayland) await until('it to go on', async () => { if (phase() === 'user') await clickInPanel('Hand back'); return !f.engine.isRunning; }, 20_000);
     await idle();
     assert.equal(lastText(), 'Got it.');
     assert.equal(bench.count('dot'), before + 1);

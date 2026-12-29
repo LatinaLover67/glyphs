@@ -236,8 +236,8 @@ export async function startApp(options: AppOptions) {
   /** The desktop puts its question in front of this window. */
   const asking = (): string => {
     if (settingsWindow && !settingsWindow.isDestroyed() && settingsWindow.isVisible()) return `x11:${xid(settingsWindow).toString(16)}`;
-    // With a token it only asks if something is wrong with that, and then nobody should lose the window they are in.
-    if (!wayland!.token.get()) panel.show(true);
+    // Where nothing is asked, nobody should lose the window they are in.
+    if (wayland!.asks) panel.show(true);
     return `x11:${xid(panel.win).toString(16)}`;
   };
   const missingHere = (): string | null => wayland?.missing() ?? missingForControl();

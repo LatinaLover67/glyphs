@@ -262,7 +262,8 @@ export class PanelWindow {
     this.aside++;
     this.aim();
     this.win.setOpacity(0.25);
-    await new Promise((r) => setTimeout(r, 40));
+    // On Wayland it takes a detour through XWayland.
+    await new Promise((r) => setTimeout(r, isWayland() ? 90 : 40));
     return () => {
       setTimeout(() => {
         if (--this.aside || this.win.isDestroyed()) return;

@@ -73,8 +73,8 @@ await step('permission', async () => {
   return { ...got, token: token.length };
 });
 
-const bench = spawn('python3', ['test/e2e/target.py'], { env: { ...process.env, ...(process.env.DESK === 'kde' && { WAYLAND_DEBUG: 'client' }) } });
-bench.stderr.on('data', (d: Buffer) => { for (const l of d.toString().split('\n')) if (l && (process.env.DESK !== 'kde' || /axis|wl_seat.*(?:name|capabilities)|get_pointer/.test(l))) console.log('bench:', l.slice(0, 200)); });
+const bench = spawn('python3', ['test/e2e/target.py']);
+bench.stderr.on('data', (d: Buffer) => console.log('bench:', d.toString().trim().slice(0, 300)));
 let rest = '';
 bench.stdout.on('data', (d: Buffer) => { const lines = (rest + d.toString()).split('\n'); rest = lines.pop()!; for (const l of lines) if (l.startsWith('{')) said.push(JSON.parse(l)); });
 const last = (event: string): any => said.findLast((e) => e.event === event)?.data;
@@ -128,8 +128,7 @@ await step('shortcut', async () => {
 await step('scrolling', async () => {
   for (let i = 0; i < 5; i++) { driver.wheel(0, 1, { x: 960, y: 860 }); await pump(20); }
   await pump(400);
-  if (!last('scrolled') && user.scroll) { user.scroll(); await pump(400); console.log('somebody else scrolls:', last('scrolled')); }
-  need(last('scrolled') > 0, 'nothing scrolled');
+  need(last('scrolled') > 4, `it only scrolled by ${last('scrolled')}`);
   return last('scrolled');
 });
 const reader = createAtspiReader(process.pid);

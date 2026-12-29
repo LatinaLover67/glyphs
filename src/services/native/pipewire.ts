@@ -8,7 +8,7 @@ import { bytesAt, libc } from './socket.ts';
  */
 type Ptr = bigint;
 
-export interface Frame { data: Buffer; width: number; height: number; stride: number }
+export interface Frame { data: Buffer; width: number; height: number; stride: number; /** When it came. */ at?: number }
 export interface Stream {
   /** Takes over what has come in. True when the picture is a new one. */
   pump(): boolean;
@@ -112,7 +112,7 @@ export function openStream(fd: number, node: number): Stream {
           const offset = chunk.readUInt32LE(0), size = chunk.readUInt32LE(4), stride = chunk.readInt32LE(8), flags = chunk.readInt32LE(12);
           // Only the pointer moved, when there is nothing in it.
           if (from && size && stride > 0 && !(flags & 1)) {
-            out.frame = { data: bytesAt(from + BigInt(offset), size), width: stride >> 2, height: Math.floor(size / stride), stride };
+            out.frame = { data: bytesAt(from + BigInt(offset), size), width: stride >> 2, height: Math.floor(size / stride), stride, at: Date.now() };
             fresh = true;
           }
         }

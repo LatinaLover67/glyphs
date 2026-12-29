@@ -6,6 +6,7 @@ import type { UserEvent } from '../../src/services/input/driver.ts';
 import { Ears } from '../../src/services/input/wayland/ears.ts';
 import { CODES, Keymap } from '../../src/services/input/wayland/keyboard.ts';
 import { Layout, placesOf } from '../../src/services/input/wayland/layout.ts';
+import { notchInKde } from '../../src/services/input/wayland/portal-hands.ts';
 import { portions } from '../../src/services/input/portions.ts';
 import { wishes } from '../../src/services/native/pipewire.ts';
 import { entries, options } from '../../src/services/native/portal.ts';
@@ -173,4 +174,11 @@ test('only words with letters the keyboard does not have are pasted, and in one 
   assert.deepEqual(portions('a 日本 語 b', ['日', '本', '語']), [{ text: 'a ', paste: false }, { text: '日本 語', paste: true }, { text: ' b', paste: false }]);
   const text = '  one\n\ntwo ß ß\tthree ß ';
   assert.equal(portions(text, ['ß']).map((p) => p.text).join(''), text);
+});
+
+test('a notch of the wheel in KDE', () => {
+  const about = (v: string): string => `==========================\n\nKWin version: ${v}\nQt Version: 6.9.0\n`;
+  for (const v of ['5.27.11', '6.3.6', '6.6.4', '6.8.0', '6.8.5']) assert.equal(notchInKde(about(v)), 15, v);
+  for (const v of ['6.8.80', '6.9.0', '7.0.0']) assert.equal(notchInKde(about(v)), 1, v);
+  assert.equal(notchInKde('null'), 15);
 });
