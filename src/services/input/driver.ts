@@ -74,7 +74,7 @@ export interface InputDriver {
   /** Types in bursts with pauses, so the letters of one do not need any between them. */
   readonly bursts?: boolean;
   /** Asks the system for what it needs, which may bring up the system's own question. `ask` is false when nobody is there to answer. */
-  connect?(token: string, ask: boolean): Promise<Granted>;
+  connect?(token: string, ask: boolean, over: string): Promise<Granted>;
   /** Where the part that looks at the screen finds it. From then on somebody is looking. */
   screen?(): ScreenSource;
   /** Nobody is looking anymore. */

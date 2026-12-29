@@ -32,6 +32,8 @@ export interface ControllerDeps {
   onGlide: (to: Point, ms: number, label: string) => void;
   onPress: (at: Point, count: number, button: MouseButton) => void;
   /** Makes our own panel ignore the mouse if it covers a target. Returns an undo. */
+  /** Which of our windows the question of the desktop belongs to. Without one it may end up behind them. */
+  over?: () => string;
   stepAside: (points: Point[]) => Promise<() => void>;
   /** Process id of this app, to recognise our own windows. */
   ownPid: number;
@@ -162,7 +164,7 @@ export class InputController extends EventEmitter<Events> implements InputPort {
     if (!this.d.token) return { ok: true };
     if (this.refused && Date.now() - this.refused.at < NO_MS) return this.refused.answer;
     this.refused = null;
-    const r = await this.ask<Granted>({ t: 'connect', token: this.d.token.get(), ask }, THINKING_MS);
+    const r = await this.ask<Granted>({ t: 'connect', token: this.d.token.get(), ask, over: ask ? this.d.over?.() ?? '' : '' }, THINKING_MS);
     const answer = r.ok ? r.value : { ok: false, why: r.message };
     if (answer.ok && answer.token) this.d.token.set(answer.token);
     if (!answer.ok && ask) this.refused = { at: Date.now(), answer };

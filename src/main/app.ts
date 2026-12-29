@@ -226,13 +226,20 @@ export async function startApp(options: AppOptions) {
     desktop,
     hostPath: join(dist, 'input-host.cjs'),
     ownPid: process.pid,
-    ...(isLinux && isWayland() && { token: { get: () => wayland!.token.get(), set: (t: string) => wayland!.token.set(t) }, clipboard: createPaste() }),
+    ...(isLinux && isWayland() && { token: { get: () => wayland!.token.get(), set: (t: string) => wayland!.token.set(t) }, clipboard: createPaste(), over: () => asking() }),
     onGlide: (to, ms, label) => overlays.send({ t: 'cursor', ...to, ms, label }),
     onPress: (at, count, button) => overlays.send({ t: 'press', ...at, count, button }),
     stepAside: (points) => panel.stepAside(points),
   });
   /** What a Wayland desktop lets us do. Null everywhere else. */
-  const wayland: WaylandAccess | null = isLinux && isWayland() ? new WaylandAccess({ dir: dataDir, input, settings: settings.get, command: ownCommand, onOpen: () => toggle() }) : null;
+  const wayland: WaylandAccess | null = isLinux && isWayland() ? new WaylandAccess({ dir: dataDir, input, settings: settings.get, command: ownCommand, onOpen: () => toggle(), over: () => asking() }) : null;
+  /** The desktop puts its question in front of this window. */
+  const asking = (): string => {
+    if (settingsWindow && !settingsWindow.isDestroyed() && settingsWindow.isVisible()) return `x11:${xid(settingsWindow).toString(16)}`;
+    // With a token it only asks if something is wrong with that, and then nobody should lose the window they are in.
+    if (!wayland!.token.get()) panel.show(true);
+    return `x11:${xid(panel.win).toString(16)}`;
+  };
   const missingHere = (): string | null => wayland?.missing() ?? missingForControl();
   const permissions = (): PermissionInfo[] | Promise<PermissionInfo[]> => wayland?.list() ?? listPermissions();
   const overlays = new Overlays(paths, roles, settings.get, desktop);

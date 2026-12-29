@@ -56,7 +56,7 @@ async function handle(req: HostRequest): Promise<void> {
     case 'access':
       return send({ t: 'result', id: req.id, ok: true, value: driver.access?.() });
     case 'connect':
-      return send({ t: 'result', id: req.id, ok: true, value: (await driver.connect?.(req.token, req.ask)) ?? { ok: true } });
+      return send({ t: 'result', id: req.id, ok: true, value: (await driver.connect?.(req.token, req.ask, req.over)) ?? { ok: true } });
     case 'screen':
       return send({ t: 'result', id: req.id, ok: true, value: driver.screen?.() });
     case 'blind':

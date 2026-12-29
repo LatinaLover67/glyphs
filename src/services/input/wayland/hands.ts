@@ -2,7 +2,7 @@ import type { Granted, MouseButton, Point, ScreenSource } from '../driver.ts';
 
 /** What moves the pointer and presses keys in a Wayland session. Places count as windows do there. */
 export interface Hands {
-  connect(token: string, ask: boolean): Promise<Granted>;
+  connect(token: string, ask: boolean, over: string): Promise<Granted>;
   readonly ready: boolean;
   screen(): ScreenSource;
   moveTo(p: Point): void;

@@ -26,7 +26,7 @@ export type HostRequest =
   | { t: 'focus'; id: number; window: string }
   /** These four only matter where the system decides about it, as Wayland does. */
   | { t: 'access'; id: number }
-  | { t: 'connect'; id: number; token: string; ask: boolean }
+  | { t: 'connect'; id: number; token: string; ask: boolean; /** The window that the question of the desktop belongs to. */ over: string }
   | { t: 'screen'; id: number }
   | { t: 'blind' }
   /** Start watching for user input and allow operations. */

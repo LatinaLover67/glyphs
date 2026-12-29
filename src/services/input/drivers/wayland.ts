@@ -119,9 +119,9 @@ export function createWaylandDriver(own: number, env: NodeJS.ProcessEnv = proces
   const loose = (): boolean => { shell(); return /^(?:list|reader|)$/.test(kind); };
 
   const driver: InputDriver = {
-    async connect(token, ask) {
+    async connect(token, ask, over) {
       const { way, why } = driver.access!();
-      return way === 'none' ? { ok: false, why } : hands!.connect(token, ask);
+      return way === 'none' ? { ok: false, why } : hands!.connect(token, ask, over);
     },
     access() {
       const why = !hands ? NOTHING : !idle ? DEAF : undefined;

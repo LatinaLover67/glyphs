@@ -58,15 +58,15 @@ export class PortalHands implements Hands {
 
   // ---- Asking ------------------------------------------------------------------------
 
-  connect(token: string, ask: boolean): Promise<Granted> {
+  connect(token: string, ask: boolean, over: string): Promise<Granted> {
     this.portal.bus.poll();
     if (this.ready) return Promise.resolve({ ok: true });
     // Without a token there would be a question, and nobody has done anything to expect one.
     if (!token && !ask) return Promise.resolve({ ok: false });
-    return (this.opening ??= this.open(token).finally(() => { this.opening = null; }));
+    return (this.opening ??= this.open(token, over).finally(() => { this.opening = null; }));
   }
 
-  private async open(token: string): Promise<Granted> {
+  private async open(token: string, over: string): Promise<Granted> {
     const refused = { ok: false, why: 'You did not allow Glyphs to use the screen, the mouse and the keyboard, so it cannot do this.' };
     const made = await this.portal.request('RemoteDesktop', 'CreateSession', '', { session_handle_token: quote(this.portal.token()) });
     const session = String(made?.session_handle ?? '');
@@ -77,7 +77,7 @@ export class PortalHands implements Hands {
     const cursors = this.portal.get('ScreenCast', 'AvailableCursorModes');
     const chosen = await give('RemoteDesktop', 'SelectDevices', { types: `uint32 ${KEYBOARD | POINTER}`, ...lasting })
       && await give('ScreenCast', 'SelectSources', { types: `uint32 ${MONITOR}`, multiple: 'true', ...(cursors & 4 ? { cursor_mode: 'uint32 4' } : {}) });
-    const started = chosen ? await this.portal.request('RemoteDesktop', 'Start', `${path(session)}, ''`, {}, THINKING_MS) : null;
+    const started = chosen ? await this.portal.request('RemoteDesktop', 'Start', `${path(session)}, ${quote(over)}`, {}, THINKING_MS) : null;
     if (!started) {
       this.portal.close(session);
       return refused;

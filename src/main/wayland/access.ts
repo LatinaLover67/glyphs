@@ -26,6 +26,8 @@ export interface WaylandDeps {
   /** The line that starts this app, for the settings of a desktop. */
   command: (arg: string) => string;
   onOpen: () => void;
+  /** The window that a question belongs to, brought to the front. */
+  over: () => string;
   env?: NodeJS.ProcessEnv;
 }
 
@@ -93,12 +95,12 @@ export class WaylandAccess {
     return talkKey(this.d.settings().voice.key, false);
   }
 
-  private async bind(patience: number): Promise<boolean> {
+  private async bind(patience: number, over = ''): Promise<boolean> {
     const { shortcut } = this.d.settings();
     return (await this.open()?.bind([
       { id: 'talk', about: `Hold to talk to ${APP_NAME}`, keys: this.key },
       ...(shortcut ? [{ id: 'open', about: `Show ${APP_NAME}`, keys: shortcut }] : []),
-    ], patience)) ?? false;
+    ], patience, over)) ?? false;
   }
   /** Another key was chosen. */
   async changed(): Promise<void> {
@@ -172,7 +174,7 @@ export class WaylandAccess {
       else if (id === 'windows') await addExtension();
       else if (id === 'keyboard') {
         if (this.open()) {
-          if (await this.bind(THINKING_MS)) this.keep({ keys: true });
+          if (await this.bind(THINKING_MS, this.d.over())) this.keep({ keys: true });
         } else {
           await this.gnomeKey();
           this.byHand = true;

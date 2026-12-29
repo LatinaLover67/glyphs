@@ -56,7 +56,7 @@ jobs:
       - name: Use it
         run: |
           useradd -m tester; echo 'tester ALL=(ALL) NOPASSWD: ALL' > /etc/sudoers.d/tester; dbus-uuidgen --ensure 2> /dev/null; mkdir -p /tmp/.X11-unix; chmod 1777 /tmp/.X11-unix; chown -R tester .
-          { { . /etc/os-release; echo "$PRETTY_NAME"; su tester -c "PATH=$PATH GLYPHS_TRACE=1 timeout 130 bash test/ci/wayland.sh ${{ matrix.desk }} node test/ci/hands.ts"; } 2>&1; grep -aE '^#[0-9]' /tmp/desk-*.txt | cut -c1-200; tail -25 /tmp/desk-*.txt; } 2>&1 | grep -avE '^$|Gtk-WARNING|xkbcomp|keysym|Symbol map|Multiple symbols|last definition|ignoring' > /tmp/probe.txt || true
+          { { . /etc/os-release; echo "$PRETTY_NAME"; su tester -c "PATH=$PATH GLYPHS_TRACE=1 timeout 130 bash test/ci/wayland.sh ${{ matrix.desk }} node test/ci/hands.ts"; } 2>&1; grep -aE '^#[0-9]|" scroll' /tmp/desk-*.txt | head -40 | cut -c1-200; grep -av kwin_libeis /tmp/desk-*.txt | tail -25; } 2>&1 | grep -avE '^$|Gtk-WARNING|xkbcomp|keysym|Symbol map|Multiple symbols|last definition|ignoring' > /tmp/probe.txt || true
           node test/ci/report.mjs "Hands ${{ matrix.on }} ${{ matrix.desk }}" /tmp/probe.txt
       - name: What it sees
         run: |
@@ -66,7 +66,7 @@ jobs:
       - name: The whole app
         run: |
           node node_modules/electron/install.js; chown root node_modules/electron/dist/chrome-sandbox; chmod 4755 node_modules/electron/dist/chrome-sandbox
-          { su tester -c "PATH=$PATH GLYPHS_TRACE=1 timeout 400 bash test/ci/wayland.sh ${{ matrix.desk }} bash test/e2e/run.sh"; } 2>&1 | grep -avE 'portal-WARNING|^$|Gtk-WARNING|xkbcomp|keysym|^controls: |Symbol map|Multiple symbols|last definition|ignoring|input 1' | tail -220 > /tmp/e2e.txt || true
+          { su tester -c "PATH=$PATH GLYPHS_TRACE=1 EXTENSION=1 timeout 400 bash test/ci/wayland.sh ${{ matrix.desk }} bash test/e2e/run.sh"; } 2>&1 | grep -avE 'portal-WARNING|^$|Gtk-WARNING|xkbcomp|keysym|^controls: |Symbol map|Multiple symbols|last definition|ignoring|input 1' | tail -220 > /tmp/e2e.txt || true
           node test/ci/report.mjs "App ${{ matrix.on }} ${{ matrix.desk }}" /tmp/e2e.txt
           node test/ci/report.mjs "Desk ${{ matrix.on }} ${{ matrix.desk }}" test/e2e/output/desktop-teaching.jpg 7
           set -- $(ls test/e2e/output/failed-*.jpg 2> /dev/null | head -9)

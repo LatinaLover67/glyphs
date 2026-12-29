@@ -43,7 +43,7 @@ export class Shortcuts {
   }
 
   /** The user is only asked about those that the desktop does not know yet. */
-  async bind(wanted: Shortcut[], patience: number): Promise<boolean> {
+  async bind(wanted: Shortcut[], patience: number, over = ''): Promise<boolean> {
     if (this.session) this.portal.close(this.session);
     this.session = '';
     this.timer ??= setInterval(() => this.portal.bus.poll(), 16);
@@ -54,7 +54,7 @@ export class Shortcuts {
       const trigger = triggerOf(keys);
       return `(${quote(id)}, {'description': <${quote(about)}>${trigger ? `, 'preferred_trigger': <${quote(trigger)}>` : ''}})`;
     });
-    const bound = await this.portal.request('GlobalShortcuts', 'BindShortcuts', `${path(this.session)}, [${list.join(', ')}], ''`, {}, patience);
+    const bound = await this.portal.request('GlobalShortcuts', 'BindShortcuts', `${path(this.session)}, [${list.join(', ')}], ${quote(over)}`, {}, patience);
     this.keys.clear();
     for (const [id, more] of (bound?.shortcuts ?? []) as [string, [string, Value][]][]) this.keys.set(id, String(more.find(([k]) => k === 'trigger_description')?.[1] ?? ''));
     return this.keys.size > 0;

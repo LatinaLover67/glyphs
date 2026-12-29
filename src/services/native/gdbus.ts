@@ -111,14 +111,16 @@ function load() {
   };
 
   function wrap(c: Ptr): Bus {
-    const waiting = new Map<number, (v: Value) => void>();
+    const waiting = new Map<number, (v: Value) => void>(), names = new Map<number, string>();
     let seq = 0;
     const onDone = koffi.register((_source: Ptr, result: Ptr, data: Ptr | null) => {
       const id = Number(data ?? 0n), done = waiting.get(id);
       waiting.delete(id);
+      const name = names.get(id);
+      names.delete(id);
       const wrong: [Ptr | null] = [null], v = g_finish(c, result, wrong) as Ptr | null;
       if (wrong[0]) {
-        if (process.env.GLYPHS_TRACE) console.error('bus:', koffi.decode(wrong[0], 8, 'char *'));
+        if (process.env.GLYPHS_TRACE) console.error('bus:', name, koffi.decode(wrong[0], 8, 'char *'));
         g_error_free(wrong[0]);
       }
       let value: Value = null;
@@ -136,6 +138,7 @@ function load() {
         if (args && !v) return done(null);
         const id = ++seq;
         waiting.set(id, done);
+        if (process.env.GLYPHS_TRACE) names.set(id, `${to} ${method}`);
         within(() => g_call(c, to, path, iface, method, v, null, 0, timeoutMs, null, onDone, BigInt(id)));
         if (v) g_unref(v);
       },
