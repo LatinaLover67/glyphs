@@ -118,9 +118,10 @@ export class IdleTime implements Watch {
     this.asked = now;
     this.bus.call(...IDLE, '', (v) => {
       if (!v || !this.on) return;
-      const last = Date.now() - Number((v as [number])[0]);
+      // A busy GNOME answers late. Counted from the question on, it cannot be mistaken for something newer than what Glyphs did.
+      const idle = Number((v as [number])[0]), last = now - idle, latest = Date.now() - idle;
       // What we did does not count here, or it is a while ago. Either way the user would have been heard.
-      if (last < this.ears.lastActed - 10 || Date.now() - last > 60 + ENOUGH_MS) this.heard = Date.now();
+      if (latest < this.ears.lastActed - 10 || idle > 60 + ENOUGH_MS) this.heard = Math.max(this.heard, now);
       if (last - this.told < 15) return;
       this.told = last;
       this.ears.used(last);

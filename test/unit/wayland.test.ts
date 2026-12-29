@@ -6,6 +6,7 @@ import type { UserEvent } from '../../src/services/input/driver.ts';
 import { Ears } from '../../src/services/input/wayland/ears.ts';
 import { CODES, Keymap } from '../../src/services/input/wayland/keyboard.ts';
 import { Layout, placesOf } from '../../src/services/input/wayland/layout.ts';
+import { IdleTime } from '../../src/services/input/wayland/idle.ts';
 import { notchInKde } from '../../src/services/input/wayland/portal-hands.ts';
 import { portions } from '../../src/services/input/portions.ts';
 import { wishes } from '../../src/services/native/pipewire.ts';
@@ -181,4 +182,28 @@ test('a notch of the wheel in KDE', () => {
   for (const v of ['5.27.11', '6.3.6', '6.6.4', '6.8.0', '6.8.5']) assert.equal(notchInKde(about(v)), 15, v);
   for (const v of ['6.8.80', '6.9.0', '7.0.0']) assert.equal(notchInKde(about(v)), 1, v);
   assert.equal(notchInKde('null'), 15);
+});
+
+test('a busy GNOME that answers late does not turn what Glyphs did into the user', (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: 100_000 });
+  const ears = new Ears(), heard: unknown[] = [];
+  ears.start((e) => heard.push(e));
+  let answer: ((v: unknown) => void) | null = null;
+  const watch = new IdleTime({ call: (...a: unknown[]) => { answer = a[5] as typeof answer; } } as never, ears);
+  watch.start();
+  const wait = (ms: number): void => { for (let i = 0; i < ms; i += 5) { t.mock.timers.tick(5); ears.tick(); } };
+  wait(300);
+  ears.acting(); ears.done();
+  wait(10);
+  watch.pump();
+  // It looked at once, 10 ms after our key, but says so 300 ms later.
+  wait(300);
+  answer!([10]);
+  wait(200);
+  assert.deepEqual(heard, []);
+  // The next answer is quick again, and now somebody has pressed a key.
+  watch.pump();
+  answer!([0]);
+  wait(200);
+  assert.equal(heard.length, 1);
 });

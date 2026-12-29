@@ -299,8 +299,9 @@ export function gnomeShell(bus: Bus): Shell | null {
     pointer: () => at,
     pump() {
       if (Date.now() - asked < 30) return;
-      asked = Date.now();
-      bus.call('org.gnome.Shell', '/app/glyphs/Windows', 'app.glyphs.Windows', 'Pointer', `(${quote(key)},)`, (v) => { if (v) at = { x: (v as [number, number])[0], y: (v as [number, number])[1] }; });
+      const t = asked = Date.now();
+      // An answer that took long tells where it was, perhaps before Glyphs moved it.
+      bus.call('org.gnome.Shell', '/app/glyphs/Windows', 'app.glyphs.Windows', 'Pointer', `(${quote(key)},)`, (v) => { if (v && Date.now() - t < 50) at = { x: (v as [number, number])[0], y: (v as [number, number])[1] }; });
     },
   };
 }

@@ -1,6 +1,6 @@
 import koffi from 'koffi';
 import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { ALLOW, waylandPerson } from '../ci/person.ts';
 
@@ -66,6 +66,10 @@ export function person(): Person {
 export function photograph(to: string): boolean {
   if (wayland) {
     execFileSync('bash', [join(process.cwd(), 'test', 'ci', 'shoot.sh'), '/tmp/desk.png'], { timeout: 9000 });
+    if (!existsSync('/tmp/desk.png') || !readFileSync('/tmp/desk.png').subarray(-12).includes('IEND')) {
+      console.log('no picture of the desktop:', readFileSync('/tmp/shoot.txt', 'utf8').slice(0, 400), existsSync('/tmp/desk.png') ? readFileSync('/tmp/desk.png', 'latin1').slice(-300).replace(/[^ -~]/g, '') : 'no file');
+      return true;
+    }
     execFileSync('convert', ['/tmp/desk.png', '-quality', '88', to]);
     return true;
   }

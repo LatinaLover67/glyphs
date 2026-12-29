@@ -14,8 +14,8 @@ interface Look {
   stop(): void;
 }
 const PATIENCE_MS = 4000, FRESH_MS = 250;
-/** So long ago Glyphs has made itself invisible when a picture is asked for (see `lift` in main/windows.ts). */
-const LIFTED_MS = 40;
+/** So long it takes at least until the desktop shows that Glyphs has made itself invisible (see `lift` in main/windows.ts). */
+const LIFTED_MS = 60;
 const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 
 /** From the desktop itself, a picture at a time. Sway and its relatives do that. */
@@ -162,7 +162,7 @@ export function createWaylandEyes(x: X11 | null) {
 
   async function grab({ region: r, hide }: Extract<EyesRequest, { t: 'grab' }>): Promise<{ data: Buffer; width: number; height: number }> {
     if (!look) throw new Error('The screen is not being looked at.');
-    const f = recent = await look.now(bared ? Date.now() - LIFTED_MS : 0);
+    const f = recent = await look.now(bared ? Date.now() + LIFTED_MS : 0);
     const left = Math.round(r.x * f.width), top = Math.round(r.y * f.height), width = Math.max(8, Math.round(r.width * f.width)), height = Math.max(8, Math.round(r.height * f.height));
     const data = Buffer.alloc(width * height * 4);
     for (let y = Math.max(0, -top); y < Math.min(height, f.height - top); y++) {
