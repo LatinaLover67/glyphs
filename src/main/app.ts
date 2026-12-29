@@ -22,6 +22,7 @@ import { Claude, type ClaudeOptions } from '../services/claude/claude.ts';
 import { InputController } from '../services/input/controller.ts';
 import type { Rect } from '../services/input/protocol.ts';
 import { isWayland } from '../services/native/x11.ts';
+import { createPaste } from './wayland/paste.ts';
 import { WaylandAccess } from './wayland/access.ts';
 import { LocalModel, type LocalModelOptions } from '../services/local/model.ts';
 import { Speaker } from '../services/local/speaker.ts';
@@ -224,7 +225,7 @@ export async function startApp(options: AppOptions) {
     desktop,
     hostPath: join(dist, 'input-host.cjs'),
     ownPid: process.pid,
-    ...(isLinux && isWayland() && { token: { get: () => wayland!.token.get(), set: (t: string) => wayland!.token.set(t) } }),
+    ...(isLinux && isWayland() && { token: { get: () => wayland!.token.get(), set: (t: string) => wayland!.token.set(t) }, clipboard: createPaste() }),
     onGlide: (to, ms, label) => overlays.send({ t: 'cursor', ...to, ms, label }),
     onPress: (at, count, button) => overlays.send({ t: 'press', ...at, count, button }),
     stepAside: (points) => panel.stepAside(points),

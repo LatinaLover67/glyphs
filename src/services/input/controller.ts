@@ -1,4 +1,5 @@
 import { utilityProcess, type UtilityProcess } from 'electron';
+import { portions } from './portions.ts';
 import { EventEmitter } from 'node:events';
 import type { DesktopOp, InputPort, OpResult } from '../agent/ports.ts';
 import type { Settings } from '../../shared/settings.ts';
@@ -36,7 +37,14 @@ export interface ControllerDeps {
   ownPid: number;
   /** Where the system asks the user first: what it gave us so that it does not ask every time. */
   token?: { get: () => string; set: (token: string) => void };
+  /** Where the system only presses the keys of the user's keyboard, letters that are not on it go through the clipboard. `put` gives back what restores it. */
+  clipboard?: { put: (text: string) => Promise<() => Promise<void>> };
 }
+
+/** These want Shift for pasting, because Ctrl and V mean something else there. */
+const TERMINALS = /term|konsole|ptyxis|kgx|console|kitty|alacritty|foot|wezterm|ghostty|tilix|xterm|terminator|guake|yakuake/i;
+/** So long an app gets to fetch what is pasted. */
+const PASTE_MS = 300;
 
 /** So long the user may think about a question of the system. */
 const THINKING_MS = 130_000;
@@ -225,11 +233,36 @@ export class InputController extends EventEmitter<Events> implements InputPort {
         return await this.run(this.toNative(op, ms), ms + 5000);
       }
       if (op.kind === 'click') this.d.onPress(op.at, op.count, op.button);
+      if (op.kind === 'type' && this.d.clipboard) return await this.write(op, signal);
       const budget = op.kind === 'type' ? 5000 + op.text.length * (this.d.settings().control.typingDelayMs + 25) : 8000;
       return await this.run(this.toNative(op, 0), budget);
     } finally {
       undo();
     }
+  }
+
+  /** Types, and pastes what the user's keyboard does not have. */
+  private async write(op: Extract<DesktopOp, { kind: 'type' }>, signal: AbortSignal): Promise<OpResult> {
+    const asked = await this.ask<string[]>({ t: 'missing', text: op.text }, 4000), missing = asked.ok ? asked.value : [];
+    let done = 0;
+    for (const p of portions(op.text, missing)) {
+      if (signal.aborted) return { ok: false, code: 'user', message: 'Interrupted.', typed: done };
+      let r: OpResult;
+      if (!p.paste) r = await this.run(this.toNative({ ...op, text: p.text }, 0), 5000 + p.text.length * (this.d.settings().control.typingDelayMs + 25));
+      else {
+        const front = (await this.windows()).find((w) => w.focused), back = await this.d.clipboard!.put(p.text);
+        try {
+          await new Promise((ok) => setTimeout(ok, 60));
+          r = await this.run({ kind: 'keys', combos: [{ modifiers: TERMINALS.test(`${front?.app} ${front?.name}`) ? ['ctrl', 'shift'] : ['ctrl'], key: 'v' }], delayMs: 45 }, 8000);
+          if (r.ok) await new Promise((ok) => setTimeout(ok, PASTE_MS));
+        } finally {
+          await back().catch(() => {});
+        }
+      }
+      if (!r.ok) return { ...r, typed: done + (r.typed ?? 0) };
+      done += [...p.text].length;
+    }
+    return { ok: true };
   }
 
   private async run(op: InputOp, timeoutMs: number): Promise<OpResult> {

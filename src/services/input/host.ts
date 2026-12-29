@@ -49,6 +49,8 @@ async function handle(req: HostRequest): Promise<void> {
       return send({ t: 'result', id: req.id, ok: true, value: driver.windows() });
     case 'cursor':
       return send({ t: 'result', id: req.id, ok: true, value: driver.cursor() });
+    case 'missing':
+      return send({ t: 'result', id: req.id, ok: true, value: driver.can ? [...new Set(req.text)].filter((ch) => ch >= ' ' && !driver.can!(ch)) : [] });
     case 'focus':
       return send({ t: 'result', id: req.id, ok: true, value: driver.focusWindow(req.window) });
     case 'access':

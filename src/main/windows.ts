@@ -7,7 +7,9 @@ import type { Rect } from '../services/input/protocol.ts';
 import type { OverlayPort } from '../services/agent/ports.ts';
 import type { Desktop } from './desktop.ts';
 import { createGlass, type Glass } from './glass.ts';
-import { bare, clicksOnly, frameToo, letThrough, seeThrough } from './linux.ts';
+import { isWayland } from '../services/native/x11.ts';
+import { bare, clicksOnly, frameToo, letThrough, seeThrough, swallows } from './linux.ts';
+import { plainInHypr } from './wayland/hypr.ts';
 import { placeInSway } from './wayland/sway.ts';
 
 export const ORIGIN = 'app://glyphs';
@@ -68,6 +70,8 @@ const WATCH_MS = 25;
 /** Desktops that put windows side by side leave this kind alone, and so do all others. */
 const TILING = process.platform === 'linux' && (Boolean(process.env.SWAYSOCK || process.env.HYPRLAND_INSTANCE_SIGNATURE || process.env.I3SOCK || process.env.NIRI_SOCKET) || /river|bspwm|awesome|qtile|xmonad|dwm/i.test(process.env.XDG_CURRENT_DESKTOP ?? ''));
 const kind = process.platform === 'darwin' ? { type: 'panel' as const } : TILING ? { type: 'toolbar' as const } : {};
+/** The window for the drawings. On Wayland anything but a message would be given the keyboard as soon as it appears. */
+const drawn = process.platform === 'linux' && isWayland() ? { type: 'notification' as const } : kind;
 /** How often the page has to show that it is alive, and how many times in a row it may fail to. */
 const PULSE_MS = 3000, MISSES = 4;
 
@@ -249,6 +253,7 @@ export class PanelWindow {
    * which also guarantees that the agent can never press its own buttons.
    */
   async stepAside(points: Point[]): Promise<() => void> {
+    if (swallows()) return this.makeWay(points);
     const hit = points.some((p) => this.rects.some((r) => p.x >= r.x - 4 && p.y >= r.y - 4 && p.x <= r.x + r.width + 4 && p.y <= r.y + r.height + 4));
     if (!hit) return () => {};
     this.aside++;
@@ -262,6 +267,16 @@ export class PanelWindow {
         this.aim();
       }, 220);
     };
+  }
+
+  /** Where it would take the click even while it lets all through, it goes to the side for a moment. */
+  private async makeWay(points: Point[]): Promise<() => void> {
+    const b = this.bounds, away = { x: b.x, y: b.y + 20_000 };
+    if (!this.visible || !points.some((p) => p.x >= b.x - 4 && p.y >= b.y - 4 && p.x <= b.x + b.width + 4 && p.y <= b.y + b.height + 4)) return () => {};
+    const go = (to: Point): void => { if (placeInSway(this.win, to)) this.at = to; else this.win.setBounds({ ...to, width: b.width, height: b.height }); };
+    go(away);
+    await new Promise((r) => setTimeout(r, 60));
+    return () => { if (!this.win.isDestroyed()) go(b); };
   }
 
   /** Not to be seen for the length of one picture, where a picture cannot be taken without it. Gives back what brings it back. */
@@ -296,6 +311,7 @@ export class PanelWindow {
       if (this.win.isDestroyed() || !this.visible) return;
       const to = this.at ?? this.home;
       if (placeInSway(this.win, to)) { this.at = to; this.report(); }
+      plainInHypr();
     }, ms);
     if (arriving) this.win.webContents.send('panel', 'arrive');
     this.watch ??= setInterval(this.aim, WATCH_MS);
@@ -383,14 +399,14 @@ export class Overlays implements OverlayPort {
       ...display.bounds,
       frame: false, transparent: true, hasShadow: false, resizable: false, movable: false, focusable: false, skipTaskbar: true,
       fullscreenable: false, alwaysOnTop: true, enableLargerThanScreen: true,
-      ...kind,
+      ...drawn,
     });
     win.setAlwaysOnTop(true, 'screen-saver', 1);
     win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
     win.setIgnoreMouseEvents(true);
     win.setContentProtection(!this.settings().privacy.visibleInRecordings);
     win.setBounds(display.bounds);
-    if (process.platform === 'linux') win.on('show', () => { for (const ms of AGAIN_MS) setTimeout(() => { if (!win.isDestroyed()) { frameToo(win, true); placeInSway(win, display.bounds); } }, ms); });
+    if (process.platform === 'linux') win.on('show', () => { for (const ms of AGAIN_MS) setTimeout(() => { if (!win.isDestroyed()) { frameToo(win, true); placeInSway(win, display.bounds); plainInHypr(); } }, ms); });
     this.windows.set(display.id, win);
     this.ready.set(display.id, new Promise((r) => win.webContents.once('did-finish-load', () => setTimeout(r, 30))));
     return win;
@@ -400,14 +416,17 @@ export class Overlays implements OverlayPort {
     for (const w of this.windows.values()) w.setContentProtection(on);
   }
 
+  /** Whether anything can be drawn on top of the screen here. */
+  readonly able = seeThrough() && !swallows();
+
   /** Every window there is. */
   get all(): BrowserWindow[] {
     return [...this.windows.values()].filter((w) => !w.isDestroyed());
   }
 
   private post(display: Electron.Display, event: OverlayEvent): void {
-    // It would cover the whole screen in black.
-    if (!seeThrough()) return;
+    // It would cover the whole screen in black, or keep the user from clicking anything.
+    if (!this.able) return;
     const win = this.get(display);
     void this.ready.get(display.id)!.then(() => {
       if (win.isDestroyed()) return;

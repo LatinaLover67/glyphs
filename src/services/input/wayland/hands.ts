@@ -13,6 +13,8 @@ export interface Hands {
   /** The key with this letter on it, for the shortcuts of apps. */
   sign(ch: string, down: boolean): void;
   character(ch: string): void;
+  /** Whether it has a key for that. */
+  can(ch: string): boolean;
   /** Handles what has come in, after waiting for it at most that long. */
   pump(ms: number): void;
   /** Starts and stops telling what the user does. */

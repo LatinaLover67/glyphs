@@ -8,7 +8,8 @@ import { libc, listenAt, type Line } from '../../native/socket.ts';
 import type { Ears } from './ears.ts';
 import type { Hands } from './hands.ts';
 import type { Watch } from './idle.ts';
-import { BUTTONS } from './keyboard.ts';
+import { BUTTONS, Keymap } from './keyboard.ts';
+import { Layout } from './layout.ts';
 
 const KEYBOARD = 1, POINTER = 2, MONITOR = 1;
 /** So long the user may think about the question of the system. */
@@ -24,6 +25,8 @@ export class PortalHands implements Hands {
   private readonly portal: Portal;
   private readonly ears: Ears;
   private readonly watch: Watch | null;
+  private readonly layout: Layout;
+  private readonly usual = new Keymap();
   private session = '';
   private streams: ScreenSource['streams'] = [];
   private door: { path: string; folder: string; accept(): Line | null; close(): void } | null = null;
@@ -33,7 +36,8 @@ export class PortalHands implements Hands {
 
   static able = (portal: Portal): boolean => portal.get('RemoteDesktop') > 0 && (portal.get('RemoteDesktop', 'AvailableDeviceTypes') & 3) === 3 && portal.get('ScreenCast') > 0;
 
-  constructor(portal: Portal, ears: Ears, watch: Watch | null) {
+  constructor(portal: Portal, ears: Ears, watch: Watch | null, layout: Layout) {
+    this.layout = layout;
     this.portal = portal;
     this.ears = ears;
     this.watch = watch;
@@ -168,11 +172,24 @@ export class PortalHands implements Hands {
   }
   /** By its letter and not by its place, which is another one on many keyboards. */
   sign(ch: string, down: boolean): void {
+    // On a keyboard with other letters, shortcuts belong to the places of these.
+    if (!this.layout.unknown && /^[a-z0-9]$/.test(ch)) return this.key(this.layout.find(ch)?.code ?? this.usual.find(ch).code, down);
     this.act('NotifyKeyboardKeysym', `${keysym(ch)}, uint32 ${down ? 1 : 0}`);
   }
   character(ch: string): void {
-    this.sign(ch, true);
-    this.sign(ch, false);
+    const place = this.layout.find(ch);
+    if (!place) {
+      // Without knowing the keyboard, the desktop has to find it.
+      this.sign(ch, true);
+      return this.sign(ch, false);
+    }
+    // By its keys. Told only the letter, GNOME sometimes leaves Shift down.
+    const keys = Layout.keys(place);
+    for (const k of keys) this.key(k, true);
+    for (const k of keys.reverse()) this.key(k, false);
+  }
+  can(ch: string): boolean {
+    return this.layout.unknown ? /[\x20-\x7e]/.test(ch) : this.layout.find(ch) !== null;
   }
 
   pump(ms: number): void {

@@ -35,6 +35,7 @@ export function openX11(quiet = true) {
   const display = lib.func('void *XOpenDisplay(const char *name)')(null) as Ptr | null;
   if (!display) return null;
 
+  const version = Number(lib.func('int XVendorRelease(void *d)')(display));
   const root = Number(lib.func('ulong XDefaultRootWindow(void *d)')(display));
   const XInternAtom = lib.func('ulong XInternAtom(void *d, const char *name, int only)');
   const XGetAtomName = lib.func('void *XGetAtomName(void *d, ulong atom)');
@@ -164,6 +165,8 @@ export function openX11(quiet = true) {
       return { x: x[0]!, y: y[0]!, mask: mask[0]!, child: Number(child[0]) };
     },
     /** Without one, there are no see-through windows. */
+    /** Of the X server, such as 12401002 for Xwayland 24.1.2. */
+    version,
     composited: (): boolean => Number(XGetSelectionOwner(display, atom('_NET_WM_CM_S0'))) !== 0,
     /** The pixels of a window, or of the whole screen, as blue, green, red and what is left. The box must lie inside of it. */
     pixels(window: number, box: Box): { data: Buffer; stride: number; depth: number } | null {

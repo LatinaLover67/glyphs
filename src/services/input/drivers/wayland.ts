@@ -5,6 +5,7 @@ import type { InputDriver, Point, UserEvent, WindowInfo } from '../driver.ts';
 import { Ears } from '../wayland/ears.ts';
 import type { Hands } from '../wayland/hands.ts';
 import { IdleNotice, IdleTime } from '../wayland/idle.ts';
+import { Layout } from '../wayland/layout.ts';
 import { CODES } from '../wayland/keyboard.ts';
 import { PortalHands } from '../wayland/portal-hands.ts';
 import { gnomeShell, hyprShell, kwinShell, listShell, readerShell, swayShell, type Shell } from '../wayland/shells.ts';
@@ -33,7 +34,7 @@ export function createWaylandDriver(own: number, env: NodeJS.ProcessEnv = proces
   if (!wl) throw new Error('The desktop does not answer.');
   const portal = WlrHands.able(wl) ? null : Portal.open();
   const idle = IdleNotice.able(wl) ? new IdleNotice(wl, ears) : portal && IdleTime.able(portal.bus) ? new IdleTime(portal.bus, ears) : null;
-  const hands: Hands | null = WlrHands.able(wl) ? new WlrHands(wl, ears) : portal && PortalHands.able(portal) ? new PortalHands(portal, ears, idle) : null;
+  const hands: Hands | null = WlrHands.able(wl) ? new WlrHands(wl, ears) : portal && PortalHands.able(portal) ? new PortalHands(portal, ears, idle, new Layout(wl)) : null;
   trace('hands', hands?.constructor.name, 'ears', idle?.constructor.name, 'screens', JSON.stringify(wl.screens().map((s) => [s.name, s.box, s.pixels])));
 
   let shell_: Shell | null | undefined, kind = '';
@@ -153,6 +154,7 @@ export function createWaylandDriver(own: number, env: NodeJS.ProcessEnv = proces
       h.sign(key, down);
     },
     character: (ch) => act().character(ch),
+    can: (ch) => hands?.can(ch) ?? true,
 
     cursor() {
       const p = ears.where ?? pointer ?? shell()?.pointer?.() ?? null;
@@ -172,7 +174,7 @@ export function createWaylandDriver(own: number, env: NodeJS.ProcessEnv = proces
     startMonitor(onEvent) {
       const h = need();
       pointer = null;
-      tell = (e) => { trace('the user', e.kind); onEvent({ ...e, ...outside(e) }); };
+      tell = (e) => { trace('the user', e.kind); onEvent({ ...e, ...outside(e), ...(e.from && { from: outside(e.from) }) }); };
       trace('listening');
       ears.start(tell);
       h.listen(true);

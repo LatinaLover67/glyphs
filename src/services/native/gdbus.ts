@@ -37,8 +37,9 @@ function load() {
   const g_bus_get_sync = gio.func('void *g_bus_get_sync(int type, void *cancel, void **error)');
   const g_connect = gio.func('void *g_dbus_connection_new_for_address_sync(const char *address, int flags, void *observer, void *cancel, void **error)');
   const g_call = gio.func('void g_dbus_connection_call(void *c, const char *to, const char *path, const char *iface, const char *method, void *args, void *reply, int flags, int timeout, void *cancel, void *done, void *data)');
-  const g_finish = gio.func('void *g_dbus_connection_call_finish(void *c, void *result, void **error)');
+  const g_finish = gio.func('void *g_dbus_connection_call_finish(void *c, void *result, _Out_ void **error)');
   const g_subscribe = gio.func('uint g_dbus_connection_signal_subscribe(void *c, const char *sender, const char *iface, const char *member, const char *path, const char *arg0, int flags, void *on, void *data, void *free)');
+  const g_error_free = glib.func('void g_error_free(void *error)');
   const g_iterate = glib.func('int g_main_context_iteration(void *context, int block)');
   const g_parse = glib.func('void *g_variant_parse(void *type, const char *text, void *limit, void *end, void **error)');
   const g_context_new = glib.func('void *g_main_context_new()');
@@ -115,7 +116,11 @@ function load() {
     const onDone = koffi.register((_source: Ptr, result: Ptr, data: Ptr | null) => {
       const id = Number(data ?? 0n), done = waiting.get(id);
       waiting.delete(id);
-      const v = g_finish(c, result, null) as Ptr | null;
+      const wrong: [Ptr | null] = [null], v = g_finish(c, result, wrong) as Ptr | null;
+      if (wrong[0]) {
+        if (process.env.GLYPHS_TRACE) console.error('bus:', koffi.decode(wrong[0], 8, 'char *'));
+        g_error_free(wrong[0]);
+      }
       let value: Value = null;
       if (v) {
         try { value = read(v); } finally { g_unref(v); }

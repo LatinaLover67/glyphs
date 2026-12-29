@@ -20,7 +20,10 @@ jobs:
           - { on: 'ubuntu:24.04', desk: gnome, get: 'gnome-shell xdg-desktop-portal-gnome' }
           - { on: 'ubuntu:24.04', desk: sway, get: 'sway grim xdg-desktop-portal-wlr' }
           - { on: 'fedora:latest', desk: gnome, get: 'gnome-shell xdg-desktop-portal-gnome' }
-          - { on: 'fedora:latest', desk: kde, get: 'kwin xdg-desktop-portal-kde plasma-workspace kglobalacceld spectacle' }
+          - { on: 'fedora:latest', desk: kde, get: 'kwin xdg-desktop-portal-kde plasma-workspace kglobalacceld spectacle gdb' }
+          - { on: 'archlinux:latest', desk: kde, get: 'kwin xdg-desktop-portal-kde plasma-workspace kglobalacceld spectacle gdb' }
+          - { on: 'debian:stable', desk: kde, get: 'kwin-wayland xdg-desktop-portal-kde plasma-workspace kglobalacceld kde-spectacle gdb' }
+          - { on: 'debian:stable', desk: gnome, get: 'gnome-shell xdg-desktop-portal-gnome' }
           - { on: 'fedora:latest', desk: sway, get: 'sway grim xdg-desktop-portal-wlr' }
           - { on: 'archlinux:latest', desk: hyprland, get: 'hyprland seatd grim xdg-desktop-portal-hyprland' }
           - { on: 'archlinux:latest', desk: labwc, get: 'labwc grim wlr-randr xdg-desktop-portal-wlr' }
@@ -46,7 +49,7 @@ jobs:
         with:
           node-version: 26
       - name: A graphics card that is none
-        if: matrix.desk == 'hyprland'
+        if: matrix.desk == 'hyprland' || matrix.desk == 'kde'
         run: |
           { chroot /host bash -c 'apt-get update -q; apt-get install -qy linux-modules-extra-$(uname -r); modprobe vgem; modprobe vkms'; rm -rf /dev/dri; cp -a /host/dev/dri /dev/dri; chmod -R a+rwX /dev/dri; ls -l /dev/dri; } > /tmp/card.txt 2>&1 || true
           tail -12 /tmp/card.txt > /tmp/card-end.txt; node test/ci/report.mjs "Card" /tmp/card-end.txt
@@ -54,7 +57,7 @@ jobs:
       - name: Use it
         run: |
           useradd -m tester; echo 'tester ALL=(ALL) NOPASSWD: ALL' > /etc/sudoers.d/tester; dbus-uuidgen --ensure 2> /dev/null; mkdir -p /tmp/.X11-unix; chmod 1777 /tmp/.X11-unix; chown -R tester .
-          { { . /etc/os-release; echo "$PRETTY_NAME"; su tester -c "PATH=$PATH GLYPHS_TRACE=1 timeout 130 bash test/ci/wayland.sh ${{ matrix.desk }} node test/ci/hands.ts"; } 2>&1; tail -25 /tmp/desk-*.txt; } 2>&1 | grep -avE '^$|Gtk-WARNING|xkbcomp|keysym|Symbol map|Multiple symbols|last definition|ignoring' > /tmp/probe.txt || true
+          { { . /etc/os-release; echo "$PRETTY_NAME"; su tester -c "PATH=$PATH GLYPHS_TRACE=1 timeout 130 bash test/ci/wayland.sh ${{ matrix.desk }} node test/ci/hands.ts"; } 2>&1; grep -aE '^#[0-9]' /tmp/desk-*.txt | cut -c1-200; tail -25 /tmp/desk-*.txt; } 2>&1 | grep -avE '^$|Gtk-WARNING|xkbcomp|keysym|Symbol map|Multiple symbols|last definition|ignoring' > /tmp/probe.txt || true
           node test/ci/report.mjs "Hands ${{ matrix.on }} ${{ matrix.desk }}" /tmp/probe.txt
       - name: What it sees
         run: |

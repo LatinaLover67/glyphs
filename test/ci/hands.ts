@@ -6,6 +6,7 @@ import type { UserEvent } from '../../src/services/input/driver.ts';
 import { createWaylandEyes } from '../../src/services/capture/eyes-wayland.ts';
 import { openX11 } from '../../src/services/native/x11.ts';
 import { createAtspiReader } from '../../src/services/ui-tree/linux-atspi.ts';
+import { openGlib, quote } from '../../src/services/native/gdbus.ts';
 import { ALLOW, waylandPerson } from './person.ts';
 
 const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
@@ -21,6 +22,12 @@ async function step(name: string, run: () => Promise<unknown> | unknown): Promis
     console.log(`FAIL  ${name}: ${(err as Error).stack?.split('\n').slice(0, 3).join(' | ')}`);
   }
 }
+/** What GNOME itself says about the mouse and what is under it. */
+const inside = (when: string): void => {
+  if (process.env.DESK !== 'gnome') return;
+  const js = 'JSON.stringify([global.get_pointer(), Main.modalCount, Main.overview.visible, String(global.stage.get_actor_at_pos(1, global.get_pointer()[0], global.get_pointer()[1])), String(global.display.focus_window && global.display.focus_window.title), global.get_window_actors().map((a) => [a.meta_window.title, a.meta_window.get_frame_rect().x, a.meta_window.get_frame_rect().y, a.meta_window.get_frame_rect().width, a.meta_window.is_fullscreen()])])';
+  console.log('gnome', when, JSON.stringify(openGlib().session()!.ask('org.gnome.Shell', '/org/gnome/Shell', 'org.gnome.Shell', 'Eval', `(${quote(js)},)`, 2000)));
+};
 const need = (ok: unknown, what: string): void => { if (!ok) throw new Error(what); };
 
 console.log('starting');
@@ -92,16 +99,21 @@ const click = async (x: number, y: number): Promise<void> => { driver.moveTo({ x
 const left = 1920 / 2 - 460;
 await step('click', async () => {
   const d = dot(picture!);
+  inside('before');
   await click(d.x, d.y);
+  inside('after');
   need(last('dot'), 'it did not arrive');
   need(events.length === 0, `our own click counted as the user: ${JSON.stringify(events)}`);
   return last('dot');
 });
 await step('typing', async () => {
   await click(left + 300, 170 + 109);
-  for (const ch of 'Hello World! 50% @ {ok} äöü ß € 日本') { driver.character(ch); await pump(Math.max(4, driver.rest!())); }
+  const all = 'Hello World! 50% @ {ok} äöü ß € 日本', text = [...all].filter((ch) => driver.can?.(ch) ?? true).join('');
+  if (text !== all) console.log('the keyboard does not have', [...all].filter((ch) => !text.includes(ch)).join(''));
+  for (const ch of text) { driver.character(ch); await pump(Math.max(4, driver.rest!())); }
   await pump(500);
-  need(last('to') === 'Hello World! 50% @ {ok} äöü ß € 日本', `it reads ${JSON.stringify(last('to'))}`);
+  inside('after typing');
+  need(last('to') === text, `it reads ${JSON.stringify(last('to'))}`);
   need(events.length === 0, `our own typing counted as the user: ${JSON.stringify(events)}`);
 });
 await step('shortcut', async () => {

@@ -21,6 +21,8 @@ export type HostRequest =
   | { t: 'op'; id: number; op: InputOp }
   | { t: 'windows'; id: number }
   | { t: 'cursor'; id: number }
+  /** Which letters of a text have no key on the user's keyboard. */
+  | { t: 'missing'; id: number; text: string }
   | { t: 'focus'; id: number; window: string }
   /** These four only matter where the system decides about it, as Wayland does. */
   | { t: 'access'; id: number }

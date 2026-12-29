@@ -1279,6 +1279,7 @@ export class AgentEngine {
   }
 
   private draw(a: Extract<ParsedCall, { name: 'draw' }>['args']): Outcome {
+    if (this.d.overlay.able === false) return { text: 'This desktop cannot show drawings. Tell the user in words where it is.', look: false };
     const shapes: Shape[] = [];
     for (const s of a.shapes) {
       const e = s.element ? this.observation?.elements.get(s.element) : undefined;

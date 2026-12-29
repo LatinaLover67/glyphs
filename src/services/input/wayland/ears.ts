@@ -74,7 +74,7 @@ export class Ears {
     if (!before || Math.hypot(p.x - before.x, p.y - before.y) < STEADY_PX) return;
     this.moved = t;
     this.waiting = 0;
-    this.on?.({ kind: 'move', ...p });
+    this.on?.({ kind: 'move', ...p, from: before });
   }
 
   /** Somebody used the mouse or the keyboard, at this time. */

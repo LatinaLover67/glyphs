@@ -98,13 +98,15 @@ export function swayShell(path: string): Shell | null {
 
 interface HyprClient { address: string; mapped: boolean; hidden: boolean; at: [number, number]; size: [number, number]; workspace: { id: number }; class: string; title: string; pid: number; focusHistoryID: number }
 
+/** One question, one answer. Empty when nobody is there. */
+export const hyprAsk = (path: string) => (what: string): string => {
+  const line = Line.to(path);
+  if (!line) return '';
+  try { return askOnce(line, Buffer.from(what), () => false, 600).toString('utf8'); } finally { line.close(); }
+};
+
 export function hyprShell(path: string): Shell | null {
-  const names = appNames();
-  const ask = (what: string): string => {
-    const line = Line.to(path);
-    if (!line) return '';
-    try { return askOnce(line, Buffer.from(what), () => false, 600).toString('utf8'); } finally { line.close(); }
-  };
+  const names = appNames(), ask = hyprAsk(path);
   const json = <T>(what: string): T | null => { try { return JSON.parse(ask(`j/${what}`)) as T; } catch { return null; } };
   if (!json('version')) return null;
   return {

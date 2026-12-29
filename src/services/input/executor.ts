@@ -105,7 +105,7 @@ export class InputExecutor {
     }
 
     if (e.kind === 'move') {
-      if (t - this.nudge.at > NUDGE_WINDOW_MS) this.nudge = { x: e.x, y: e.y, at: t, moved: false };
+      if (t - this.nudge.at > NUDGE_WINDOW_MS) this.nudge = { x: e.from?.x ?? e.x, y: e.from?.y ?? e.y, at: t, moved: false };
       const far = Math.hypot(e.x - this.nudge.x, e.y - this.nudge.y) >= NUDGE_PX;
       if (!far && !this.nudge.moved) return; // jitter from a bumped desk is not a request
       this.nudge = { x: e.x, y: e.y, at: t, moved: true };
@@ -182,13 +182,21 @@ export class InputExecutor {
 
       case 'type': {
         const chars = [...op.text.replace(/\r\n?/g, '\n')];
+        let owed = 0;
         for (let i = 0; i < chars.length; i++) {
           try {
             const ch = chars[i]!;
             if (ch === '\n') this.tap('enter');
             else if (ch === '\t') this.tap('tab');
             else d.character(ch);
-            await this.pause(d.bursts && op.delayMs < 10 ? 1 : op.delayMs, true);
+            if (!d.bursts) await this.pause(op.delayMs);
+            else {
+              // The same speed, but with all the pauses in one piece, in which the user can be heard.
+              owed += op.delayMs;
+              const rest = Math.max(d.rest!(true), owed >= 100 ? owed : 0);
+              await this.pause(rest || 1, rest);
+              if (rest) owed = 0;
+            }
           } catch (err) {
             if (err instanceof OpError) throw new OpError(err.code, err.message, i + 1);
             throw err;
@@ -251,8 +259,8 @@ export class InputExecutor {
   }
 
   /** Waits while still servicing hooks and messages, then checks the kill switch. */
-  private async pause(ms: number, typing = false): Promise<void> {
-    const rest = this.driver.rest?.(typing) ?? 0, end = this.now() + Math.max(ms, rest);
+  private async pause(ms: number, rest = this.driver.rest?.() ?? 0): Promise<void> {
+    const end = this.now() + Math.max(ms, rest);
     do {
       this.driver.pump(Math.min(4, Math.max(0, end - this.now())));
       await new Promise<void>((r) => setImmediate(r));

@@ -114,6 +114,10 @@ export class WlrHands implements Hands {
     if (shifted) this.key(CODES.shift!, false);
   }
 
+  can(): boolean {
+    return true;
+  }
+
   get heard(): number {
     return this.idle.heard;
   }

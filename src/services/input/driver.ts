@@ -41,6 +41,8 @@ export interface UserEvent {
   y: number;
   /** Set for key-down events of the Escape key, used for the Esc Esc stop. */
   escape?: boolean;
+  /** Where the pointer was before it moved, if that is known. */
+  from?: Point;
   /** The system's own number of the key. */
   code?: number;
 }
@@ -53,6 +55,8 @@ export interface InputDriver {
   key(key: string, down: boolean): void;
   /** Types a single code point, independent of the active keyboard layout. */
   character(ch: string): void;
+  /** Where the system presses the keys of the user's keyboard for us: whether this one is on it. */
+  can?(ch: string): boolean;
   cursor(): Point;
   windows(): WindowInfo[];
   focusWindow(id: string): boolean;

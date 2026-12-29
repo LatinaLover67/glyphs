@@ -21,6 +21,7 @@ export const SPEECH: Record<string, { asks: [string, string][]; tells: [string, 
   wl_shm_pool: { asks: [['create_buffer', 'niiiiu'], ['destroy', ''], ['resize', 'i']], tells: [] },
   wl_buffer: { asks: [['destroy', '']], tells: [['release', '']] },
   wl_seat: { asks: [['get_pointer', 'n'], ['get_keyboard', 'n'], ['get_touch', 'n'], ['release', '']], tells: [['capabilities', 'u'], ['name', 's']] },
+  wl_keyboard: { asks: [['release', '']], tells: [['keymap', 'uhu'], ['enter', 'uoa'], ['leave', 'uo'], ['key', 'uuuu'], ['modifiers', 'uuuuu'], ['repeat_info', 'ii']] },
   // Never asked for its events. It only stands for the mouse of the user.
   wl_pointer: { asks: [['set_cursor', 'uoii'], ['release', '']], tells: [['enter', 'uoff'], ['leave', 'uo'], ['motion', 'uff'], ['button', 'uuuu'], ['axis', 'uuf'], ['frame', ''], ['axis_source', 'u'], ['axis_stop', 'uu'], ['axis_discrete', 'ui'], ['axis_value120', 'ui'], ['axis_relative_direction', 'uu']] },
   wl_output: { asks: [['release', '']], tells: [['geometry', 'iiiiissi'], ['mode', 'uiii'], ['done', ''], ['scale', 'i'], ['name', 's'], ['description', 's']] },

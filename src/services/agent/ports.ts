@@ -122,6 +122,8 @@ export interface TimersPort {
 export interface OverlayPort {
   /** Positions inside overlay events are desktop coordinates; the port localises them. */
   send(event: OverlayEvent): void;
+  /** False where nothing can be drawn on top of the screen. */
+  readonly able?: boolean;
 }
 
 export interface SpeechPort {

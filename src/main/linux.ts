@@ -25,6 +25,13 @@ export function letThrough(win: BrowserWindow, through: boolean): void {
 /** The same for its frame alone, which on Linux belongs to the window manager. */
 export const frameToo = (win: BrowserWindow, through: boolean): void => xserver()?.frameThrough(xid(win), through);
 
+/**
+ * GNOME and KDE look themselves where a window lets clicks through. The others
+ * rely on Xwayland for it, which says so since version 24.1. Before that, a window
+ * there takes every click, however empty it is.
+ */
+export const swallows = (): boolean => process.platform === 'linux' && isWayland() && !/GNOME|KDE/i.test(process.env.XDG_CURRENT_DESKTOP ?? '') && (xserver()?.version ?? 99999999) < 12401000;
+
 /** Shown by Wayland itself, for want of an X server. Then a window can neither be placed nor cut to its shape. */
 export const bare = (): boolean => process.platform === 'linux' && isWayland() && !xserver();
 

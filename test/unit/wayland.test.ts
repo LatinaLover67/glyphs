@@ -5,6 +5,8 @@ import { extensionFiles } from '../../src/main/wayland/extension.ts';
 import type { UserEvent } from '../../src/services/input/driver.ts';
 import { Ears } from '../../src/services/input/wayland/ears.ts';
 import { CODES, Keymap } from '../../src/services/input/wayland/keyboard.ts';
+import { Layout, placesOf } from '../../src/services/input/wayland/layout.ts';
+import { portions } from '../../src/services/input/portions.ts';
 import { wishes } from '../../src/services/native/pipewire.ts';
 import { entries, options } from '../../src/services/native/portal.ts';
 import { around, pack, unpack, Wayland } from '../../src/services/native/wayland.ts';
@@ -95,7 +97,7 @@ test('on Wayland it tells the user from itself', () => {
   pass(30);
   ears.at({ x: 60, y: 10 });
   pass(200);
-  assert.deepEqual(heard, [{ kind: 'move', x: 60, y: 10 }]);
+  assert.deepEqual(heard, [{ kind: 'move', x: 60, y: 10, from: { x: 10, y: 10 } }]);
   // Trembling is nothing, and after the end nobody listens.
   heard.length = 0;
   pass(500);
@@ -148,4 +150,27 @@ test('the extension for GNOME fits old and new versions, and answers nobody with
     assert.equal(/imports\.gi/.test(files['extension.js']!), major < 45);
     assert.equal([...files['extension.js']!.matchAll(/this\._check\(key\)/g)].length, 3);
   }
+});
+
+test('letters are looked up on the user’s own keyboard', () => {
+  const us: Record<number, string> = { 2: '1!', 30: 'aA', 21: 'yY', 44: 'zZ' }, de: Record<number, string> = { 2: '1!', 30: 'aA', 21: 'zZ', 44: 'yY', 16: 'qQ@' };
+  const on = (...l: Record<number, string>[]) => (code: number, layout: number, level: number): string => [...(l[layout]![code] ?? '')][level] ?? '';
+  const german = placesOf(1, true, on(de));
+  assert.deepEqual(german.get('Z'), { code: 21, shift: true, altgr: false });
+  assert.deepEqual(german.get('@'), { code: 16, shift: false, altgr: true });
+  // Without an AltGr key nobody gets to what it would give.
+  assert.equal(placesOf(1, false, on(de)).has('@'), false);
+  // With two languages only what is at the same place in both is certain.
+  const both = placesOf(2, true, on(us, de));
+  assert.equal(both.has('z'), false);
+  assert.deepEqual(both.get('A'), { code: 30, shift: true, altgr: false });
+  assert.deepEqual(Layout.keys({ code: 16, shift: true, altgr: true }), [100, 42, 16]);
+});
+
+test('only words with letters the keyboard does not have are pasted, and in one go', () => {
+  assert.deepEqual(portions('Hello World', []), [{ text: 'Hello World', paste: false }]);
+  assert.deepEqual(portions('Say café now', ['é']), [{ text: 'Say ', paste: false }, { text: 'café', paste: true }, { text: ' now', paste: false }]);
+  assert.deepEqual(portions('a 日本 語 b', ['日', '本', '語']), [{ text: 'a ', paste: false }, { text: '日本 語', paste: true }, { text: ' b', paste: false }]);
+  const text = '  one\n\ntwo ß ß\tthree ß ';
+  assert.equal(portions(text, ['ß']).map((p) => p.text).join(''), text);
 });

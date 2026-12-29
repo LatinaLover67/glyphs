@@ -17,6 +17,8 @@ export interface Watch {
 const QUIET_MS = 50, QUIET_SURE_MS = 20;
 /** It has said so by then, unless somebody is. */
 const LATE_MS = 90, LATE_SURE_MS = 70;
+/** So long it has to be quiet to say that the user would have been heard. */
+const ENOUGH_MS = 40;
 
 /** Most Wayland desktops say when it has become quiet, and when somebody is back. */
 export class IdleNotice implements Watch {
@@ -26,6 +28,7 @@ export class IdleNotice implements Watch {
   private quiet = false;
   private calm = 0;
   private late = 0;
+  private since = 0;
   heard = 0;
   private readonly sure: boolean;
   private readonly patience: number;
@@ -50,7 +53,7 @@ export class IdleNotice implements Watch {
     this.quiet = false;
     this.calm = this.heard = Date.now();
     this.thing = this.wl.make('ext_idle_notification_v1', {
-      idled: () => { this.quiet = true; },
+      idled: () => { this.quiet = true; this.since = Date.now(); },
       resumed: () => {
         if (this.quiet) this.ears.used(Date.now(), this.sure);
         this.quiet = false;
@@ -73,7 +76,7 @@ export class IdleNotice implements Watch {
   pump(): void {
     if (!this.thing) return;
     const now = Date.now();
-    if (this.quiet) this.heard = now;
+    if (this.quiet) { if (now - this.since >= ENOUGH_MS) this.heard = now; }
     // It should have been quiet by now. Somebody is moving or typing, again and again.
     else if (now - Math.max(this.ears.lastActed, this.calm) > this.patience && now - this.late > 100) {
       this.late = now;
@@ -117,7 +120,7 @@ export class IdleTime implements Watch {
       if (!v || !this.on) return;
       const last = Date.now() - Number((v as [number])[0]);
       // What we did does not count here, or it is a while ago. Either way the user would have been heard.
-      if (last < this.ears.lastActed - 10 || Date.now() - last > 50) this.heard = Date.now();
+      if (last < this.ears.lastActed - 10 || Date.now() - last > 60 + ENOUGH_MS) this.heard = Date.now();
       if (last - this.told < 15) return;
       this.told = last;
       this.ears.used(last);
