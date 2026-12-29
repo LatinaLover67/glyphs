@@ -1,7 +1,7 @@
 import type { Point, UserEvent } from '../driver.ts';
 
 /** Something happened this long after our own last action, or later: then it was not that action. */
-const OURS_MS = 60;
+export const OURS_MS = 60;
 /** A movement and the news that somebody is there come on different ways, one after the other. */
 const TOGETHER_MS = 60;
 /** The pointer trembles by less. */

@@ -201,7 +201,15 @@ test('a busy GNOME that answers late does not turn what Glyphs did into the user
   answer!([10]);
   wait(200);
   assert.deepEqual(heard, []);
-  // The next answer is quick again, and now somebody has pressed a key.
+  // While it lags, our own key reaches it late.
+  ears.acting(); ears.done();
+  wait(150);
+  watch.pump();
+  answer!([0]);
+  wait(200);
+  assert.deepEqual(heard, []);
+  // It is quick again, and now somebody has pressed a key.
+  wait(600);
   watch.pump();
   answer!([0]);
   wait(200);

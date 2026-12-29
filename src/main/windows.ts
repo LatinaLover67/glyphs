@@ -262,8 +262,8 @@ export class PanelWindow {
     this.aside++;
     this.aim();
     this.win.setOpacity(0.25);
-    // On Wayland it takes a detour through XWayland.
-    await new Promise((r) => setTimeout(r, isWayland() ? 90 : 40));
+    // On Wayland it takes a detour through XWayland, and GNOME only looks again with its next picture.
+    await new Promise((r) => setTimeout(r, !isWayland() ? 40 : /GNOME/i.test(process.env.XDG_CURRENT_DESKTOP ?? '') ? 250 : 90));
     return () => {
       setTimeout(() => {
         if (--this.aside || this.win.isDestroyed()) return;

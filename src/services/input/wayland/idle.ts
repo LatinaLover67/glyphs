@@ -1,6 +1,6 @@
 import type { Bus } from '../../native/gdbus.ts';
 import type { Thing, Wayland } from '../../native/wayland.ts';
-import type { Ears } from './ears.ts';
+import { OURS_MS, type Ears } from './ears.ts';
 
 /** Tells when somebody last used the mouse or the keyboard. */
 export interface Watch {
@@ -87,6 +87,9 @@ export class IdleNotice implements Watch {
 
 const IDLE = ['org.gnome.Mutter.IdleMonitor', '/org/gnome/Mutter/IdleMonitor/Core', 'org.gnome.Mutter.IdleMonitor', 'GetIdletime'] as const;
 
+/** An answer that took longer says that GNOME is busy, and it counts as that for a while after. */
+const SLOW_MS = 40, LAG_MS = 600;
+
 /** GNOME says for how long nobody has touched anything. */
 export class IdleTime implements Watch {
   private readonly bus: Bus;
@@ -94,6 +97,8 @@ export class IdleTime implements Watch {
   private on = false;
   private asked = 0;
   private told = 0;
+  /** While GNOME lags behind, what Glyphs did comes to it that much later, too. */
+  private lag = { from: 0, to: 0 };
   heard = 0;
 
   static able = (bus: Bus): boolean => bus.ask(...IDLE, '', 3000) !== null;
@@ -117,13 +122,17 @@ export class IdleTime implements Watch {
     if (!this.on || now - this.asked < 25) return;
     this.asked = now;
     this.bus.call(...IDLE, '', (v) => {
+      const t = Date.now();
+      if (t - now > SLOW_MS) this.lag = { from: t - this.lag.to > LAG_MS ? now : this.lag.from, to: t };
       if (!v || !this.on) return;
       // A busy GNOME answers late. Counted from the question on, it cannot be mistaken for something newer than what Glyphs did.
-      const idle = Number((v as [number])[0]), last = now - idle, latest = Date.now() - idle;
+      const idle = Number((v as [number])[0]), last = now - idle, latest = t - idle;
       // What we did does not count here, or it is a while ago. Either way the user would have been heard.
       if (latest < this.ears.lastActed - 10 || idle > 60 + ENOUGH_MS) this.heard = Math.max(this.heard, now);
       if (last - this.told < 15) return;
       this.told = last;
+      const behind = t - this.lag.to < LAG_MS ? this.lag.to - this.lag.from : 0;
+      if (last - this.ears.lastActed < OURS_MS + behind) return;
       this.ears.used(last);
     });
   }
