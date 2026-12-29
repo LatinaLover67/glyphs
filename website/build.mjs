@@ -38,13 +38,22 @@ const styles = stamped((await readFile(css, 'utf8')).replace(/\/\*[\s\S]*?\*\//g
 await writeFile(css, styles);
 stamp['style.css'] = createHash('sha256').update(styles).digest('hex').slice(0, 10);
 
+// Every file of the newest release, by what it is for.
+const file = (name, text, mark = '') => `<a href="${github}/releases/latest/download/Glyphs${name}"${mark && ` data-for="${mark}"`}>${text}</a>`;
+const downloads = `<dl class="gets">
+        <div data-system="win"><dt>Windows 11</dt><dd>${file('.exe', 'Glyphs.exe', 'win')}</dd></div>
+        <div data-system="mac"><dt>Mac</dt><dd>${file('-mac-arm64.dmg', 'Apple chip', 'mac')}${file('-mac-x64.dmg', 'Intel, without voice', 'mac-intel')}</dd></div>
+        <div data-system="linux" id="linux"><dt>Linux</dt><dd>${file('-linux-x64.deb', 'Ubuntu, Debian, Mint')}${file('-linux-x64.rpm', 'Fedora, openSUSE')}${file('-linux-x64.pkg.tar.zst', 'Arch, Manjaro')}${file('-linux-x64.AppImage', 'Any other: AppImage')}${file('-linux-x64.tar.gz', 'or a folder')}</dd></div>
+        <div data-system="linux"><dt>Linux with an ARM chip</dt><dd>${file('-linux-arm64.deb', 'Ubuntu, Debian')}${file('-linux-arm64.rpm', 'Fedora, openSUSE')}${file('-linux-arm64.AppImage', 'AppImage')}${file('-linux-arm64.tar.gz', 'Folder')}</dd></div>
+      </dl>`;
+
 const words = {
   origin, github,
   // "others" in site.json: does the newest release have files for macOS and Linux?
   ...(site.others ? {
-    systems: 'Windows, Mac and Linux', computer: 'computer', needs: 'Needs Windows 11, macOS 13 or Linux with X11, and your own Claude plan.', os: 'Windows 11, macOS 13, Linux',
+    systems: 'Windows, Mac and Linux', computer: 'computer', needs: 'Needs Windows 11, macOS 13 or a Linux desktop, and your own Claude plan.', os: 'Windows 11, macOS 13, Linux',
     onmac: 'Yes, with macOS 13 or newer. It is new there and has only been tried on test machines so far, so tell us what goes wrong. It has no Apple certificate, so macOS stops it at first: allow it under System Settings, Privacy &amp; Security. After each update macOS asks for its permissions again. On a Mac with an Intel chip there is no voice.',
-    onlinux: 'With an X11 session, such as Linux Mint, Xfce, or KDE Plasma set to X11. Wayland does not let any app see the screen or move the mouse, so there Glyphs only opens websites and apps. The newest Ubuntu and Fedora with GNOME only have Wayland.',
+    onlinux: 'Yes, on Wayland and on X11, with packages for Ubuntu, Debian, Mint, Fedora, openSUSE and Arch, and an AppImage for the others. GNOME and KDE ask you once whether Glyphs may see and control the screen. It is new there and has only been tried on test machines so far. It needs a desktop with glibc, so Alpine Linux is not among them.',
     steps: 'The installer does the rest, without administrator rights. On a Mac or Linux, Glyphs asks when you first open it.',
     removing: 'In Settings, App, at the bottom. On Windows you can also open the installer again and choose Uninstall, or use the list of installed apps. Repair is in the installer, too.',
   } : {
@@ -59,7 +68,7 @@ const words = {
     download: `${github}/releases/latest/download/Glyphs.exe`,
     get: 'Download for Windows', getshort: 'Download',
     // site.js offers the one for the visitor's own computer.
-    also: site.others ? `<p class="small also">Windows 11: <a href="${github}/releases/latest/download/Glyphs.exe" data-for="win">Glyphs.exe</a><br>Mac: <a href="${github}/releases/latest/download/Glyphs-mac-arm64.dmg" data-for="mac">Apple chip</a> or <a href="${github}/releases/latest/download/Glyphs-mac-x64.dmg" data-for="mac-intel">Intel, without voice</a><br>Linux with X11: <a href="${github}/releases/latest/download/Glyphs-linux-x64.deb" data-for="linux">Ubuntu, Debian, Mint</a> or <a href="${github}/releases/latest/download/Glyphs-linux-x64.AppImage">AppImage</a></p>` : '',
+    also: site.others ? downloads : '',
     getnote: `About 114 MB. ${site.signed ? 'Signed by SignPath Foundation' : `Not code-signed yet, so Windows${site.others ? ' and macOS' : ''} may show a warning. Signing through SignPath Foundation is planned`}: see the <a href="/code-signing">code signing policy</a>. The <a href="${github}">source code</a> is public.`,
   } : {
     download: `${github}#start`,

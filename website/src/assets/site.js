@@ -10,10 +10,16 @@
     const mine = document.querySelector(`[data-for="${which}"]`);
     if (mine) for (const el of document.querySelectorAll('[data-get]')) {
       el.href = mine.href;
-      if (!el.classList.contains('small')) el.textContent = system === 'mac' ? 'Download for Mac' : 'Download for Linux';
+      if (!el.classList.contains('small')) el.textContent = 'Download for Mac';
     }
   };
-  if (system) offer(system);
+  if (system === 'mac') offer(system);
+  // No browser tells which Linux it is, so there the button leads to the choice.
+  if (system === 'linux' && $('linux')) for (const el of document.querySelectorAll('[data-get]')) {
+    el.href = '#linux';
+    if (!el.classList.contains('small')) el.textContent = 'Download for Linux';
+  }
+  for (const el of document.querySelectorAll('[data-system]')) el.classList.toggle('mine', el.dataset.system === (system || 'win'));
   // Every Mac calls itself Intel. Chrome and Edge tell the truth when asked, Safari and Firefox do not.
   if (system === 'mac') navigator.userAgentData?.getHighEntropyValues?.(['architecture']).then((it) => { if (it.architecture === 'x86') offer('mac-intel'); }, () => {});
 
