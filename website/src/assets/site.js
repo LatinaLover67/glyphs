@@ -16,6 +16,14 @@
   if (system === 'mac') offer(system);
   // No browser tells which Linux it is, so there the button leads to the choice.
   if (system === 'linux' && $('linux')) for (const el of document.querySelectorAll('[data-get]')) {
+    // Right above the choice it would lead nowhere.
+    if (el.closest('.get')) {
+      const pick = document.createElement('p');
+      pick.className = 'pick';
+      pick.textContent = 'Choose your Linux below';
+      el.replaceWith(pick);
+      continue;
+    }
     el.href = '#linux';
     if (!el.classList.contains('small')) el.textContent = 'Download for Linux';
   }
