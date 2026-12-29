@@ -234,6 +234,8 @@ export class InputController extends EventEmitter<Events> implements InputPort {
       if (undo.past) {
         const r = await this.run(this.toNative({ kind: 'move', at: undo.past }, 0), 8000);
         if (!r.ok) return r;
+        // Movements within the same picture count as one, and it would not have left.
+        await new Promise((ok) => setTimeout(ok, 70));
       }
       if (op.kind === 'drag') {
         const ms = Math.max(250, glideMs(Math.hypot(op.to.x - op.from.x, op.to.y - op.from.y), this.d.settings().control.cursorSpeed));

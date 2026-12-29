@@ -6,7 +6,7 @@ import type { UserEvent } from '../../src/services/input/driver.ts';
 import { Ears } from '../../src/services/input/wayland/ears.ts';
 import { CODES, Keymap } from '../../src/services/input/wayland/keyboard.ts';
 import { Layout, placesOf } from '../../src/services/input/wayland/layout.ts';
-import { IdleTime } from '../../src/services/input/wayland/idle.ts';
+import { IdleNotice, IdleTime } from '../../src/services/input/wayland/idle.ts';
 import { notchInKde } from '../../src/services/input/wayland/portal-hands.ts';
 import { portions } from '../../src/services/input/portions.ts';
 import { wishes } from '../../src/services/native/pipewire.ts';
@@ -289,4 +289,30 @@ test('GNOME stands still for a second while Glyphs acts, and an answer gets lost
   touched = Date.now();
   wait(200);
   assert.equal(heard.length, 1, 'has gone deaf');
+});
+
+test('a desktop that stands still is not taken for somebody at the keys', (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: 100_000 });
+  const ears = new Ears(), heard: unknown[] = [];
+  ears.start((e) => heard.push(e));
+  let still = false, tells: Record<string, () => void> = {};
+  const watch = new IdleNotice({ bind: () => ({}), make: (_: string, on: typeof tells) => { tells = on; return {}; }, ask: () => {}, version: () => 2, seat: () => ({}), roundtrip: () => !still } as never, ears, true);
+  watch.start();
+  const wait = (ms: number): void => { for (let i = 0; i < ms; i += 5) { t.mock.timers.tick(5); watch.pump(); ears.tick(); } };
+  wait(20);
+  tells.idled!();
+  wait(300);
+  ears.acting(); ears.done(); watch.noise();
+  still = true;
+  wait(600);
+  assert.deepEqual(heard, []);
+  still = false;
+  wait(10);
+  tells.idled!();
+  wait(300);
+  assert.deepEqual(heard, []);
+  // It answers, but never says that it is quiet: somebody types on and on.
+  ears.acting(); ears.done(); watch.noise();
+  wait(400);
+  assert.ok(heard.length > 0);
 });

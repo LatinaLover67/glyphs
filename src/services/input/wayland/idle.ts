@@ -21,6 +21,8 @@ const QUIET_MS = 50, QUIET_SURE_MS = 20;
 const LATE_MS = 90, LATE_SURE_MS = 70;
 /** So long it has to be quiet to say that the user would have been heard. */
 const ENOUGH_MS = 40;
+/** Once it answers again, it says within this time that nobody is there. */
+const AWAKE_MS = 30;
 
 /** Most Wayland desktops say when it has become quiet, and when somebody is back. */
 export class IdleNotice implements Watch {
@@ -30,6 +32,8 @@ export class IdleNotice implements Watch {
   private quiet = false;
   private calm = 0;
   private late = 0;
+  /** When a desktop that is late has shown that it is not just standing still. */
+  private alive = 0;
   private since = 0;
   heard = 0;
   private readonly sure: boolean;
@@ -55,7 +59,7 @@ export class IdleNotice implements Watch {
     this.quiet = false;
     this.calm = this.heard = Date.now();
     this.thing = this.wl.make('ext_idle_notification_v1', {
-      idled: () => { this.quiet = true; this.since = Date.now(); },
+      idled: () => { this.quiet = true; this.since = Date.now(); this.alive = 0; },
       resumed: () => {
         if (this.quiet) this.ears.used(Date.now(), this.sure);
         this.quiet = false;
@@ -81,6 +85,9 @@ export class IdleNotice implements Watch {
     if (this.quiet) { if (now - this.since >= ENOUGH_MS) this.heard = now; }
     // It should have been quiet by now. Somebody is moving or typing, again and again.
     else if (now - Math.max(this.ears.lastActed, this.calm) > this.patience && now - this.late > 100) {
+      // Or the desktop stood still for a moment, and says so as soon as it goes on.
+      if (now - this.alive > 300) { if (this.wl.roundtrip(150)) this.alive = Date.now(); return; }
+      if (now - this.alive < AWAKE_MS) return;
       this.late = now;
       this.ears.used(now, this.sure);
     }
