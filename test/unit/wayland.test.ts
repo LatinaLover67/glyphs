@@ -106,6 +106,24 @@ test('on Wayland it tells the user from itself', () => {
   assert.deepEqual(heard, []);
 });
 
+test('where the news come in order, it hears the user right after its own letters', () => {
+  let now = 1000;
+  const heard: UserEvent[] = [], ears = new Ears(() => now), pass = (ms: number): void => { now += ms; ears.tick(); };
+  ears.start((e) => heard.push(e));
+  ears.acting();
+  ears.used(now, true);
+  assert.equal(ears.wondering, false, 'that was its own');
+  ears.done();
+  pass(25);
+  ears.used(now, false);
+  assert.equal(ears.wondering, false, 'that could still be its own');
+  ears.used(now, true);
+  assert.equal(ears.wondering, true);
+  pass(70);
+  assert.deepEqual(heard.map((e) => e.kind), ['some']);
+  assert.equal(ears.wondering, false);
+});
+
 test('keys in the words of the desktop', () => {
   for (const [ours, theirs] of [['F9', 'F9'], ['CommandOrControl+Alt+G', 'CTRL+ALT+g'], ['Super+Space', 'LOGO+space'], ['ScrollLock', 'Scroll_Lock']] as const) assert.equal(triggerOf(ours), theirs);
   // By itself it only does something together with others.

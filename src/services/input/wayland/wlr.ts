@@ -21,12 +21,13 @@ export class WlrHands implements Hands {
   private readonly idle: IdleNotice;
   private cursors = false;
   readonly ready = true;
+  readonly sure = true;
 
   static able = (wl: Wayland): boolean => ['zwlr_virtual_pointer_manager_v1', 'zwp_virtual_keyboard_manager_v1'].every((k) => wl.offers.has(k));
   constructor(wl: Wayland, ears: Ears) {
     this.wl = wl;
     this.ears = ears;
-    this.idle = new IdleNotice(wl, ears);
+    this.idle = new IdleNotice(wl, ears, true);
     this.pointer = wl.make('zwlr_virtual_pointer_v1');
     wl.ask(wl.bind('zwlr_virtual_pointer_manager_v1', 1)!, 'create_virtual_pointer', wl.seat(), this.pointer);
     this.keyboard = wl.make('zwp_virtual_keyboard_v1');
@@ -50,6 +51,8 @@ export class WlrHands implements Hands {
 
   /** Does something, and notes when the desktop has seen it. */
   private act(run: (time: number) => void, to?: Point): void {
+    // What the user did until now has to be read first, or it would be taken for our own.
+    if (!this.ears.busy) this.wl.pump(0);
     this.ears.acting(to);
     run(Math.trunc(performance.now()) >>> 0);
     const back = this.wl.make('wl_callback', { done: () => this.ears.done() });
@@ -114,6 +117,9 @@ export class WlrHands implements Hands {
   get heard(): number {
     return this.idle.heard;
   }
+  get unsure(): boolean {
+    return this.idle.unsure || this.ears.wondering;
+  }
   pump(ms: number): void {
     this.wl.pump(ms);
     this.idle.pump();
@@ -136,7 +142,7 @@ export class WlrHands implements Hands {
       const source = this.wl.make('ext_image_capture_source_v1');
       this.wl.ask(sources, 'create_source', source, s.output);
       this.wl.ask(manager, 'create_pointer_cursor_session', this.wl.make('ext_image_copy_capture_cursor_session_v1', {
-        position: (x: number, y: number) => this.ears.at({ x: s.box.x + (x / s.pixels.width) * s.box.width, y: s.box.y + (y / s.pixels.height) * s.box.height }),
+        position: (x: number, y: number) => this.ears.at({ x: s.box.x + (x / s.pixels.width) * s.box.width, y: s.box.y + (y / s.pixels.height) * s.box.height }, true),
       }), source, mouse);
     }
   }

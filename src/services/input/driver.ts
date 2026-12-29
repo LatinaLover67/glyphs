@@ -62,7 +62,11 @@ export interface InputDriver {
   pump(waitMs: number): void;
   stopMonitor(): void;
   /** How long to do nothing now, so that the user can be heard. Only where our own actions drown them out. */
-  rest?(): number;
+  rest?(typing?: boolean): number;
+  /** During such a pause: whether the user is there turns out any moment, so it is worth waiting for. */
+  readonly unsure?: boolean;
+  /** Types in bursts with pauses, so the letters of one do not need any between them. */
+  readonly bursts?: boolean;
   /** Asks the system for what it needs, which may bring up the system's own question. `ask` is false when nobody is there to answer. */
   connect?(token: string, ask: boolean): Promise<Granted>;
   /** Where the part that looks at the screen finds it. From then on somebody is looking. */

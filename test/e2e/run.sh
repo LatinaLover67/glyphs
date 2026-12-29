@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Builds the app and runs the end-to-end test on macOS or Linux (X11). The same as run.ps1 on Windows.
+# Builds the app and runs the end-to-end test on macOS or Linux, with X11 or in a session of test/ci/wayland.sh. The same as run.ps1 on Windows.
 # It covers the primary screen for about a minute. Leave the mouse and keyboard alone.
 set -eu
 cd "$(dirname "$0")/../.."

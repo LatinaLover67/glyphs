@@ -19,6 +19,10 @@ export interface Hands {
   listen(on: boolean): void;
   /** Since when it would have heard the user. */
   readonly heard: number;
+  /** It is about to turn out whether the user is there. */
+  readonly unsure: boolean;
+  /** Knows exactly which news come from itself. */
+  readonly sure: boolean;
   /** Gives everything back that the system lent. */
   rest(): void;
 }

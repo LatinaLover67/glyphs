@@ -58,15 +58,24 @@ export class Portal {
 
   /** Asks for something and waits for the user's answer. `args` come before the options. Null when it was refused. */
   async request(portal: string, method: string, args: string, o: Record<string, string>, patience = 10_000): Promise<Record<string, Value> | null> {
+    const t = Date.now(), got = await this.wish(portal, method, args, o, patience);
+    if (process.env.GLYPHS_TRACE) console.error('portal:', portal, method, got ? 'yes' : `no (${this.no})`, `after ${Date.now() - t} ms`);
+    return got;
+  }
+
+  private no = '';
+  private async wish(portal: string, method: string, args: string, o: Record<string, string>, patience: number): Promise<Record<string, Value> | null> {
     const token = this.token();
+    this.no = 'nobody answered';
     let handle: string | null | undefined;
     this.bus.call(PORTAL, AT, `${IFACE}.${portal}`, method, `(${args}${args ? ', ' : ''}${options({ ...o, handle_token: quote(token) })}${args ? '' : ','})`, (v) => { handle = v ? String((v as [string])[0]) : null; }, 10_000);
     for (const end = Date.now() + patience; Date.now() < end; await sleep(8)) {
       this.bus.poll();
-      if (handle === null) return null;
+      if (handle === null) { this.no = 'refused at once'; return null; }
       const answer = handle && this.answers.get(handle);
       if (!answer) continue;
       this.answers.delete(handle!);
+      this.no = `code ${answer.code}`;
       return answer.code === 0 ? answer.results : null;
     }
     if (handle) this.bus.call(PORTAL, handle, `${IFACE}.Request`, 'Close', '', () => {});

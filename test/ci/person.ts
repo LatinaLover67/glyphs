@@ -13,7 +13,7 @@ export interface WaylandPerson {
 }
 
 /** The keys that say yes to the question of each desktop. Here only computers without anybody at them are asked. */
-export const ALLOW: Record<string, string[]> = { gnome: ['tab', 'space', 'tab', 'space', 'tab', 'tab', 'enter'], kde: ['enter'] };
+export const ALLOW: Record<string, string[]> = { gnome: ['tab', 'tab', 'space', 'tab', 'tab', 'tab', 'enter'], kde: ['enter'] };
 
 const sleep = (ms: number): void => { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms); };
 

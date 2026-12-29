@@ -51,6 +51,9 @@ export class Ears {
     this.acted = this.now();
   }
 
+  get busy(): boolean {
+    return this.under > 0;
+  }
   get lastActed(): number {
     return this.under ? this.now() : this.acted;
   }
@@ -58,10 +61,15 @@ export class Ears {
     return this.pointer;
   }
 
-  /** The pointer is here now. */
-  at(p: Point): void {
+  /** Something was used just now, and it is not known yet whether that was the mouse. */
+  get wondering(): boolean {
+    return this.waiting > 0;
+  }
+
+  /** The pointer is here now. `sure`: this news comes in the same line as what we do, so nothing of ours can be late. */
+  at(p: Point, sure = false): void {
     const before = this.pointer, t = this.now();
-    if (this.under || t - this.acted < OURS_MS) return;
+    if (this.under || (!sure && t - this.acted < OURS_MS)) return;
     this.pointer = p;
     if (!before || Math.hypot(p.x - before.x, p.y - before.y) < STEADY_PX) return;
     this.moved = t;
@@ -70,8 +78,8 @@ export class Ears {
   }
 
   /** Somebody used the mouse or the keyboard, at this time. */
-  used(at = this.now()): void {
-    if (this.under || at - this.acted < OURS_MS || at - this.moved < TOGETHER_MS) return;
+  used(at = this.now(), sure = false): void {
+    if (this.under || (!sure && at - this.acted < OURS_MS) || at - this.moved < TOGETHER_MS) return;
     this.waiting ||= this.now();
   }
 

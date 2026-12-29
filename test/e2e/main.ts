@@ -8,7 +8,7 @@
  */
 import { app, nativeImage, screen, systemPreferences, type BrowserWindow } from 'electron';
 import assert from 'node:assert/strict';
-import { spawnSync, type ChildProcess } from 'node:child_process';
+import { execFileSync, spawnSync, type ChildProcess } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -110,8 +110,12 @@ async function check(name: string, run: () => Promise<string | void>): Promise<v
   } catch (err) {
     results.push({ name, ok: false, ms: Date.now() - t, error: (err as Error).message });
     console.log(`FAIL  ${name}\n      ${(err as Error).message.split('\n').slice(0, 14).join('\n      ')}\n      state: ${state()}`);
+    if (linux && process.env.GLYPHS_TRACE) {
+      console.log(under(1000, 400));
+      if (process.env.SWAYSOCK) console.log(execFileSync('bash', ['-c', `swaymsg -t get_tree | grep -E '"(name|focused|app_id|window|fullscreen_mode|visible)"' | paste -sd' ' | sed 's/ \\+/ /g' | cut -c1-1500`], { encoding: 'utf8' }));
+    }
+    if (wayland) try { photograph(join(shots, `failed-${String(results.length).padStart(2, '0')}.jpg`)); } catch { /* the words have to do */ }
   }
-  if (linux && process.env.GLYPHS_TRACE) console.log(under(1000, 400));
 }
 
 /** Which windows would get a click there. */
@@ -345,7 +349,7 @@ async function main(): Promise<void> {
   await check('refuses to type into a password field', async () => {
     await task('Enter my PIN',
       () => ({ calls: [['click', { element: find('textbox', 'PIN') }], ['type_text', { text: '1234' }]] }),
-      (s) => ({ text: /password field/.test(s.told) ? 'Please type the PIN yourself.' : 'WRONG' }));
+      (s) => ({ text: /password field/.test(s.told) ? 'Please type the PIN yourself.' : `WRONG: ${s.told.slice(-400)}` }));
     await idle();
     assert.equal(bench.last('pin'), undefined);
     assert.equal(lastText(), 'Please type the PIN yourself.');
@@ -371,16 +375,28 @@ async function main(): Promise<void> {
     const before = bench.count('dot');
     await task('Click the square again',
       clickDot,
-      (s) => { assert.match(s.told, /moved the mouse|moving the mouse/); return clickDot(s); },
+      (s) => { assert.match(s.told, wayland ? /moved the mouse|moving the mouse|handed control back/ : /moved the mouse|moving the mouse/); return clickDot(s); },
       () => ({ text: 'Got it.' }));
     await until('it to act', () => phase() === 'acting');
     user.nudge();
-    await until('it to give way', () => phase() === 'yielding' || mock.steps.length <= 1);
+    await until('it to give way', () => ['yielding', 'user'].includes(phase()) || mock.steps.length <= 1);
+    // Some Wayland desktops do not say where the pointer is. Then it cannot be told from a key, and the user has control.
+    if (wayland && phase() === 'user') assert.ok(await clickInPanel('Hand back'));
     await idle();
     assert.equal(lastText(), 'Got it.');
     assert.equal(bench.count('dot'), before + 1);
   });
 
+  /** On Wayland the desktop only tells that somebody is there, so one short press can drown in what Glyphs types itself. */
+  const insist = async (press: () => void): Promise<number> => {
+    for (let n = 1; ; n++) {
+      press();
+      if (!wayland) await until('user control', () => phase() === 'user');
+      else for (const end = Date.now() + 170; Date.now() < end && phase() !== 'user';) await sleep(5);
+      if (phase() === 'user') return n;
+      if (n === 6) throw new Error('six presses were not noticed');
+    }
+  };
   await check('a key press takes control at once, mid-word; Hand back resumes', async () => {
     const start = bench.count('body');
     f.settings.set({ control: { typingDelayMs: 20 } });
@@ -389,8 +405,7 @@ async function main(): Promise<void> {
       (s) => { assert.match(s.told, /handed control back/); return { text: 'You stopped me part way.' }; });
     await until('typing', () => bench.count('body') > start + 25);
     const t = Date.now();
-    user.harmlessKey();
-    await until('user control', () => phase() === 'user');
+    const presses = await insist(user.harmlessKey);
     const reacted = Date.now() - t;
     reactions.push(reacted);
     const at = bench.count('body');
@@ -400,7 +415,7 @@ async function main(): Promise<void> {
     assert.ok(await clickInPanel('Hand back'));
     await idle();
     f.settings.set({ control: { typingDelayMs: 6 } });
-    return `locked and shown within ${reacted} ms`;
+    return `locked and shown within ${reacted} ms${wayland ? `, ${presses} presses` : ''}`;
   });
 
   await check('Esc twice stops everything', async () => {
@@ -408,10 +423,10 @@ async function main(): Promise<void> {
     const start = bench.count('body');
     await until('typing', () => bench.count('body') > start + 20);
     const t = Date.now();
-    user.escape();
-    if (wayland) {
+    if (!wayland) user.escape();
+    else {
       // There no app hears which key it was, so any key takes control at once, and the button stops it.
-      await until('user control', () => phase() === 'user');
+      await insist(user.escape);
       f.engine.stop();
       await idle();
       assert.equal(lastText(), 'Stopped');

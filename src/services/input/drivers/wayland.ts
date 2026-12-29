@@ -10,8 +10,10 @@ import { PortalHands } from '../wayland/portal-hands.ts';
 import { gnomeShell, hyprShell, kwinShell, listShell, readerShell, swayShell, type Shell } from '../wayland/shells.ts';
 import { WlrHands } from '../wayland/wlr.ts';
 
-/** After working for this long, it stops for a moment to hear whether the user wants something. */
-const BREATH_MS = 500;
+/** After working for this long, it stops for a moment to hear whether the user wants something. Typing goes in short bursts, with more time to listen than to type. */
+const BREATH_MS = 500, BURST_MS = 40;
+/** So long it listens then: to become quiet takes a part of that. */
+const LISTEN_MS = 130, LISTEN_SURE_MS = 80;
 /** So long the consent of the system is kept when nobody uses it. A task that follows then begins at once. */
 const KEEP_MS = 8000;
 /** The desktop talks to us even when nobody listens, and hangs up when too much of it has piled up. */
@@ -170,7 +172,8 @@ export function createWaylandDriver(own: number, env: NodeJS.ProcessEnv = proces
     startMonitor(onEvent) {
       const h = need();
       pointer = null;
-      tell = (e) => onEvent({ ...e, ...outside(e) });
+      tell = (e) => { trace('the user', e.kind); onEvent({ ...e, ...outside(e) }); };
+      trace('listening');
       ears.start(tell);
       h.listen(true);
       shell()?.follow?.(true);
@@ -191,11 +194,14 @@ export function createWaylandDriver(own: number, env: NodeJS.ProcessEnv = proces
       rest();
     },
     /** While Glyphs types or moves without a break, the user could not be told from it. */
-    rest() {
-      if (!hands || Math.max(began, hands.heard) > Date.now() - BREATH_MS) return 0;
-      began = Date.now();
-      return 130;
+    rest(typing) {
+      if (!hands || Math.max(began, hands.heard) > Date.now() - (typing ? BURST_MS : BREATH_MS)) return 0;
+      const ms = hands.sure ? LISTEN_SURE_MS : LISTEN_MS;
+      began = Date.now() + ms;
+      return ms;
     },
+    get unsure() { return Boolean(hands?.unsure); },
+    bursts: true,
   };
   return driver;
 }

@@ -23,7 +23,9 @@ exec dbus-run-session -- bash -c '
       gnome-shell --headless --unsafe-mode $w --virtual-monitor 1920x1080 > $log 2>&1 & ;;
     kde) kwin_wayland --virtual --width 1920 --height 1080 --xwayland --socket wayland-0 > $log 2>&1 & ;;
     sway) printf "output HEADLESS-1 resolution 1920x1080\nxwayland force\ndefault_border none\n" > /tmp/sway.conf; sway -c /tmp/sway.conf > $log 2>&1 & ;;
-    hyprland) printf "hl.config({ debug = { disable_logs = false, enable_stdout_logs = true }, animations = { enabled = false } })\nhl.monitor({ output = \"\", mode = \"1920x1080@60\", position = \"0x0\", scale = 1 })\n" > /tmp/hypr.lua; AQ_TRACE=1 HYPRLAND_TRACE=1 HYPRLAND_HEADLESS_ONLY=1 Hyprland -c /tmp/hypr.lua > $log 2>&1 & ;;
+    hyprland) printf "hl.config({ debug = { disable_logs = false, enable_stdout_logs = true }, animations = { enabled = false } })\nhl.monitor({ output = \"\", mode = \"1920x1080@60\", position = \"0x0\", scale = 1 })\n" > /tmp/hypr.lua; card=$(for c in /sys/class/drm/card[0-9]; do readlink -f $c | grep -q vkms && echo /dev/dri/${c##*/}; done | head -1)
+      sudo -n env SEATD_VTBOUND=0 seatd -u tester > /tmp/seatd.txt 2>&1 & sleep 1; export LIBSEAT_BACKEND=seatd AQ_DRM_DEVICES=$card; echo "screen of $card"
+      AQ_TRACE=1 HYPRLAND_TRACE=1 Hyprland -c /tmp/hypr.lua > $log 2>&1 & ;;
     labwc) labwc > $log 2>&1 & ;;
   esac
   desktop=$!
@@ -31,7 +33,7 @@ exec dbus-run-session -- bash -c '
     s=$(ls "$XDG_RUNTIME_DIR" | grep -E "^wayland-[0-9]+$" | head -1); [ -n "$s" ] && break
     kill -0 $desktop 2> /dev/null || break; sleep 0.1
   done
-  [ -n "${s:-}" ] || { echo "The desktop did not start:"; grep -avE "Creating the|rlimit" $log | tail -40; ls /dev/dri 2>&1; exit 1; }
+  [ -n "${s:-}" ] || { echo "The desktop did not start:"; grep -avE "Creating the|rlimit" $log | tail -40; tail -5 /tmp/seatd.txt 2> /dev/null; exit 1; }
   export WAYLAND_DISPLAY=$s
   for _ in $(seq 60); do [ -n "$(ls /tmp/.X11-unix 2> /dev/null)" ] && break; sleep 0.1; done
   # Those that make X safe need the key to it.

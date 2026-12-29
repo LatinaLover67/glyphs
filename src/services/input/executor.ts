@@ -188,7 +188,7 @@ export class InputExecutor {
             if (ch === '\n') this.tap('enter');
             else if (ch === '\t') this.tap('tab');
             else d.character(ch);
-            await this.pause(op.delayMs);
+            await this.pause(d.bursts && op.delayMs < 10 ? 1 : op.delayMs, true);
           } catch (err) {
             if (err instanceof OpError) throw new OpError(err.code, err.message, i + 1);
             throw err;
@@ -251,12 +251,12 @@ export class InputExecutor {
   }
 
   /** Waits while still servicing hooks and messages, then checks the kill switch. */
-  private async pause(ms: number): Promise<void> {
-    const end = this.now() + Math.max(ms, this.driver.rest?.() ?? 0);
+  private async pause(ms: number, typing = false): Promise<void> {
+    const rest = this.driver.rest?.(typing) ?? 0, end = this.now() + Math.max(ms, rest);
     do {
       this.driver.pump(Math.min(4, Math.max(0, end - this.now())));
       await new Promise<void>((r) => setImmediate(r));
       if (this.abort) throw this.abort;
-    } while (this.now() < end);
+    } while (this.now() < end || (rest > 0 && this.driver.unsure && this.now() < end + 200));
   }
 }

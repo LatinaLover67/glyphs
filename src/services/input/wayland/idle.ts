@@ -9,12 +9,14 @@ export interface Watch {
   pump(): void;
   /** Until when the user would have been heard. */
   readonly heard: number;
+  /** It should become quiet any moment, unless somebody is there. */
+  readonly unsure?: boolean;
 }
 
-/** After this much quiet the desktop says that nobody is there. */
-const QUIET_MS = 50;
+/** After this much quiet the desktop says that nobody is there. The shorter one is for hands whose doings come back in the same line, one after the other. */
+const QUIET_MS = 50, QUIET_SURE_MS = 20;
 /** It has said so by then, unless somebody is. */
-const LATE_MS = 90;
+const LATE_MS = 90, LATE_SURE_MS = 70;
 
 /** Most Wayland desktops say when it has become quiet, and when somebody is back. */
 export class IdleNotice implements Watch {
@@ -25,12 +27,20 @@ export class IdleNotice implements Watch {
   private calm = 0;
   private late = 0;
   heard = 0;
+  private readonly sure: boolean;
+  private readonly patience: number;
 
   static able = (wl: Wayland): boolean => wl.offers.has('ext_idle_notifier_v1');
 
-  constructor(wl: Wayland, ears: Ears) {
+  constructor(wl: Wayland, ears: Ears, sure = false) {
     this.wl = wl;
     this.ears = ears;
+    this.sure = sure;
+    this.patience = sure ? QUIET_SURE_MS + LATE_SURE_MS : QUIET_MS + LATE_MS;
+  }
+
+  get unsure(): boolean {
+    return this.thing !== null && !this.quiet && Date.now() - this.ears.lastActed <= this.patience + 10;
   }
 
   start(): void {
@@ -42,13 +52,13 @@ export class IdleNotice implements Watch {
     this.thing = this.wl.make('ext_idle_notification_v1', {
       idled: () => { this.quiet = true; },
       resumed: () => {
-        if (this.quiet) this.ears.used();
+        if (this.quiet) this.ears.used(Date.now(), this.sure);
         this.quiet = false;
         this.calm = Date.now();
       },
     });
     // The second kind also works while a film keeps the screen on.
-    this.wl.ask(notifier, this.wl.version('ext_idle_notifier_v1') > 1 ? 'get_input_idle_notification' : 'get_idle_notification', this.thing, QUIET_MS, this.wl.seat());
+    this.wl.ask(notifier, this.wl.version('ext_idle_notifier_v1') > 1 ? 'get_input_idle_notification' : 'get_idle_notification', this.thing, this.sure ? QUIET_SURE_MS : QUIET_MS, this.wl.seat());
   }
   stop(): void {
     if (this.thing) this.wl.ask(this.thing, 'destroy');
@@ -65,9 +75,9 @@ export class IdleNotice implements Watch {
     const now = Date.now();
     if (this.quiet) this.heard = now;
     // It should have been quiet by now. Somebody is moving or typing, again and again.
-    else if (now - Math.max(this.ears.lastActed, this.calm) > QUIET_MS + LATE_MS && now - this.late > 100) {
+    else if (now - Math.max(this.ears.lastActed, this.calm) > this.patience && now - this.late > 100) {
       this.late = now;
-      this.ears.used(now);
+      this.ears.used(now, this.sure);
     }
   }
 }

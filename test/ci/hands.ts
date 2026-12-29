@@ -45,11 +45,12 @@ const dot = (p: NonNullable<typeof picture>): { x: number; y: number; n: number 
 };
 
 /** What the desktop shows, for when the question looks different than expected. */
-const shoot = (name: string): void => { spawnSync('bash', ['test/ci/shoot.sh', `/tmp/${name}.png`], { timeout: 8000 }); };
+const shoot = (name: string): void => { const r = spawnSync('bash', ['test/ci/shoot.sh', `/tmp/${name}.png`], { timeout: 8000, encoding: 'utf8' }); if (r.status !== 0) console.log('no picture', r.stdout.slice(0, 600)); };
 
 let token = '';
 await step('permission', async () => {
   const asked = driver.connect!('', true);
+  console.log('asked');
   let done = false;
   void asked.finally(() => { done = true; });
   // The question of the system is answered with the keyboard, as somebody without a mouse would.
@@ -57,7 +58,7 @@ await step('permission', async () => {
     await sleep(1500);
     if (done) break;
     if (i === 0) shoot('asked0');
-    for (const [n, k] of (ALLOW[process.env.DESK!] ?? []).entries()) { user.tap(k); await sleep(250); if (i === 0) shoot(`asked${n + 1}`); }
+    for (const [n, k] of (ALLOW[process.env.DESK!] ?? []).entries()) { user.tap(k); console.log('pressed', k); await sleep(250); if (i === 0) shoot(`asked${n + 1}`); }
   }
   const got = await Promise.race([asked, sleep(5000).then(() => ({ ok: false, why: 'nobody answered' }))]);
   token = (got as { token?: string }).token ?? '';
@@ -152,14 +153,34 @@ await step('the user presses a key', async () => {
 await step('the user presses a key while it types', async () => {
   await pump(500);
   events.length = 0;
-  let n = 0;
-  for (; n < 200 && !events.length; n++) {
+  // Types as the executor does, while somebody presses a key now and then.
+  let n = 0, taps = 0;
+  const t = Date.now(), again = setInterval(() => { taps++; user.tap('shift'); }, 173);
+  for (; n < 900 && !events.length; n++) {
     driver.character('x');
-    await pump(Math.max(6, driver.rest!()));
-    if (n % 15 === 14) user.tap('shift');
+    const rest = driver.rest!(true), end = Date.now() + Math.max(1, rest);
+    do { driver.pump(Math.min(4, Math.max(0, end - Date.now()))); await new Promise((r) => setTimeout(r, 0)); }
+    while (!events.length && (Date.now() < end || (rest > 0 && driver.unsure && Date.now() < end + 200)));
   }
-  need(events.length, 'it was not noticed in 200 letters');
-  return `after ${n} letters`;
+  clearInterval(again);
+  need(events.length, `it was not noticed in ${n} letters and ${taps} presses`);
+  need(taps <= 6, `it took ${taps} presses`);
+  return `after ${taps} presses and ${n} letters, ${Math.round(n / (Date.now() - t) * 1000)} letters a second`;
+});
+await step('typing alone is not taken for the user', async () => {
+  await pump(500);
+  events.length = 0;
+  const t = Date.now();
+  let n = 0;
+  for (; n < 600; n++) {
+    driver.character('y');
+    const rest = driver.rest!(true), end = Date.now() + Math.max(1, rest);
+    do { driver.pump(Math.min(4, Math.max(0, end - Date.now()))); await new Promise((r) => setTimeout(r, 0)); }
+    while (Date.now() < end || (rest > 0 && driver.unsure && Date.now() < end + 200));
+  }
+  await pump(300);
+  need(!events.length, JSON.stringify(events));
+  return `${Math.round(n / (Date.now() - t) * 1000)} letters a second`;
 });
 await step('focus', async () => {
   const w = driver.windows().find((v) => v.title === 'Glyphs test bench')!;

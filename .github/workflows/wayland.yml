@@ -22,12 +22,12 @@ jobs:
           - { on: 'fedora:latest', desk: gnome, get: 'gnome-shell xdg-desktop-portal-gnome' }
           - { on: 'fedora:latest', desk: kde, get: 'kwin xdg-desktop-portal-kde plasma-workspace kglobalacceld spectacle' }
           - { on: 'fedora:latest', desk: sway, get: 'sway grim xdg-desktop-portal-wlr' }
-          - { on: 'archlinux:latest', desk: hyprland, get: 'hyprland xdg-desktop-portal-hyprland' }
+          - { on: 'archlinux:latest', desk: hyprland, get: 'hyprland seatd grim xdg-desktop-portal-hyprland' }
           - { on: 'archlinux:latest', desk: labwc, get: 'labwc grim wlr-randr xdg-desktop-portal-wlr' }
     runs-on: ubuntu-24.04
     container:
       image: ${{ matrix.on }}
-      options: --privileged -v /:/host
+      options: --privileged -v /:/host -v /run/udev:/run/udev:ro
     timeout-minutes: 20
     defaults:
       run:
@@ -54,7 +54,7 @@ jobs:
       - name: Use it
         run: |
           useradd -m tester; echo 'tester ALL=(ALL) NOPASSWD: ALL' > /etc/sudoers.d/tester; dbus-uuidgen --ensure 2> /dev/null; mkdir -p /tmp/.X11-unix; chmod 1777 /tmp/.X11-unix; chown -R tester .
-          { { . /etc/os-release; echo "$PRETTY_NAME"; su tester -c "PATH=$PATH GLYPHS_TRACE=1 timeout 130 bash test/ci/wayland.sh ${{ matrix.desk }} node test/ci/hands.ts"; } 2>&1; tail -25 /tmp/desk-*.txt; } 2>&1 | grep -avE 'portal-WARNING|^$|Gtk-WARNING|xkbcomp|keysym' > /tmp/probe.txt || true
+          { { . /etc/os-release; echo "$PRETTY_NAME"; su tester -c "PATH=$PATH GLYPHS_TRACE=1 timeout 130 bash test/ci/wayland.sh ${{ matrix.desk }} node test/ci/hands.ts"; } 2>&1; tail -25 /tmp/desk-*.txt; } 2>&1 | grep -avE '^$|Gtk-WARNING|xkbcomp|keysym|Symbol map|Multiple symbols|last definition|ignoring' > /tmp/probe.txt || true
           node test/ci/report.mjs "Hands ${{ matrix.on }} ${{ matrix.desk }}" /tmp/probe.txt
       - name: What it sees
         run: |
@@ -64,6 +64,8 @@ jobs:
       - name: The whole app
         run: |
           node node_modules/electron/install.js; chown root node_modules/electron/dist/chrome-sandbox; chmod 4755 node_modules/electron/dist/chrome-sandbox
-          { su tester -c "PATH=$PATH GLYPHS_TRACE=1 timeout 400 bash test/ci/wayland.sh ${{ matrix.desk }} bash test/e2e/run.sh"; } 2>&1 | grep -avE 'portal-WARNING|^$|Gtk-WARNING|xkbcomp|keysym' | tail -150 > /tmp/e2e.txt || true
+          { su tester -c "PATH=$PATH GLYPHS_TRACE=1 timeout 400 bash test/ci/wayland.sh ${{ matrix.desk }} bash test/e2e/run.sh"; } 2>&1 | grep -avE 'portal-WARNING|^$|Gtk-WARNING|xkbcomp|keysym|^controls: |Symbol map|Multiple symbols|last definition|ignoring|input 1' | tail -220 > /tmp/e2e.txt || true
           node test/ci/report.mjs "App ${{ matrix.on }} ${{ matrix.desk }}" /tmp/e2e.txt
-          node test/ci/report.mjs "Desk ${{ matrix.on }} ${{ matrix.desk }}" test/e2e/output/desktop-teaching.jpg 9
+          node test/ci/report.mjs "Desk ${{ matrix.on }} ${{ matrix.desk }}" test/e2e/output/desktop-teaching.jpg 7
+          set -- $(ls test/e2e/output/failed-*.jpg 2> /dev/null | head -9)
+          if [ $# -gt 0 ]; then montage "$@" -tile 3x -geometry 480x270+2+2 -quality 75 /tmp/failed.jpg; node test/ci/report.mjs "Failed ${{ matrix.on }} ${{ matrix.desk }}" /tmp/failed.jpg 9; fi
