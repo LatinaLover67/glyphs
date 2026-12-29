@@ -17,6 +17,32 @@ Version 0.20.0 also runs on Linux with Wayland and has packages for more distrib
 
 ## What was tested
 
+**Linux with Wayland, 28 December 2026.** In containers at GitHub, with a stand-in for Claude and a second, made-up person at the mouse and the keyboard. On GNOME with the extension of Glyphs.
+
+| Desktop | On | End-to-end test | Mouse, keyboard and windows alone | You have control after |
+|---|---|---|---|---|
+| GNOME | Ubuntu 24.04 | 23 of 23 | 17 of 17 | 559 ms, 3 presses |
+| GNOME | Debian stable | 23 of 23 | 17 of 17 | 288 ms, 2 presses |
+| GNOME | Fedora | 23 of 23 | 17 of 17 | 312 ms, 2 presses |
+| KDE Plasma | Fedora | 23 of 23 | 17 of 17 | 296 ms, 2 presses |
+| KDE Plasma | Arch | 23 of 23 | 17 of 17 | 279 ms, 2 presses |
+| Sway | Ubuntu 24.04 | 23 of 23 | 17 of 17 | 267 ms, 2 presses |
+| Sway | Fedora | 23 of 23 | 17 of 17 | 265 ms, 2 presses |
+| Hyprland | Arch | 23 of 23 | 17 of 17 | 271 ms, 2 presses |
+| labwc | Arch | 23 of 23 | 17 of 17 | 264 ms, 2 presses |
+
+The last column is while Glyphs types without a break, with very short presses one after the other. About every second one falls into a moment in which it cannot be told from the typing.
+
+What this found and what was changed:
+
+- KDE takes a notch of the wheel for a single pixel, and GNOME misses the very first click of a mouse it has just been given. Glyphs allows for both.
+- The question of GNOME came up behind the panel. It is told now which window it belongs to.
+- GNOME does not look again what lies under the mouse while that stays in the same window, so clicks through the panel hit the panel. The mouse leaves it once now.
+- When GNOME was busy, Glyphs took its own keys for the user, and after a first repair it did not hear the user any more. It now remembers when it did what, and listens longer while GNOME is late.
+- The pauses for listening were all of the same length. A person who presses a key at the same pace was never heard. They differ now.
+
+The packages were installed, opened, updated and removed on Debian, Ubuntu 22.04 and 26.04, Fedora, openSUSE Tumbleweed and Arch, the AppImage was opened on Fedora and Ubuntu, and the folder on Arch, Void and Debian. Four of these 13 were on ARM.
+
 **macOS and Linux, 27 December 2026.** On fresh computers at GitHub the whole end-to-end test ran against a real window with a stand-in for Claude. The packages people download were installed there, opened, and checked themselves.
 
 | System | End-to-end test | Hands back after a key press | Esc twice stops within | Its own voice, written down again |
