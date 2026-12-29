@@ -25,16 +25,17 @@ interface Events {
   crashed: [string];
 }
 
+export type Undo = (() => void) & { past?: Point };
 export interface ControllerDeps {
   settings: () => Settings;
   desktop: Desktop;
   hostPath: string;
   onGlide: (to: Point, ms: number, label: string) => void;
   onPress: (at: Point, count: number, button: MouseButton) => void;
-  /** Makes our own panel ignore the mouse if it covers a target. Returns an undo. */
   /** Which of our windows the question of the desktop belongs to. Without one it may end up behind them. */
   over?: () => string;
-  stepAside: (points: Point[]) => Promise<() => void>;
+  /** Makes our own panel ignore the mouse if it covers a target. Returns an undo, and by which place the mouse has to go so that the desktop notices. */
+  stepAside: (points: Point[]) => Promise<Undo>;
   /** Process id of this app, to recognise our own windows. */
   ownPid: number;
   /** Where the system asks the user first: what it gave us so that it does not ask every time. */
@@ -228,8 +229,12 @@ export class InputController extends EventEmitter<Events> implements InputPort {
     }
 
     const points = op.kind === 'drag' ? [op.from, op.to] : start ? [start] : [];
-    const undo = points.length ? await this.d.stepAside(points) : () => {};
+    const undo: Undo = points.length ? await this.d.stepAside(points) : () => {};
     try {
+      if (undo.past) {
+        const r = await this.run(this.toNative({ kind: 'move', at: undo.past }, 0), 8000);
+        if (!r.ok) return r;
+      }
       if (op.kind === 'drag') {
         const ms = Math.max(250, glideMs(Math.hypot(op.to.x - op.from.x, op.to.y - op.from.y), this.d.settings().control.cursorSpeed));
         this.d.onGlide(op.to, ms + 100, label);
@@ -238,11 +243,16 @@ export class InputController extends EventEmitter<Events> implements InputPort {
       }
       if (op.kind === 'click') this.d.onPress(op.at, op.count, op.button);
       if (op.kind === 'type' && this.d.clipboard) return await this.write(op, signal);
-      const budget = op.kind === 'type' ? 5000 + op.text.length * (this.d.settings().control.typingDelayMs + 25) : 8000;
+      const budget = op.kind === 'type' ? this.typingMs(op.text) : 8000;
       return await this.run(this.toNative(op, 0), budget);
     } finally {
       undo();
     }
+  }
+
+  /** At most. On Wayland most of the time goes into listening for the user. */
+  private typingMs(text: string): number {
+    return 5000 + text.length * (this.d.settings().control.typingDelayMs + (this.d.clipboard ? 90 : 25));
   }
 
   /** Types, and pastes what the user's keyboard does not have. */
@@ -252,7 +262,7 @@ export class InputController extends EventEmitter<Events> implements InputPort {
     for (const p of portions(op.text, missing)) {
       if (signal.aborted) return { ok: false, code: 'user', message: 'Interrupted.', typed: done };
       let r: OpResult;
-      if (!p.paste) r = await this.run(this.toNative({ ...op, text: p.text }, 0), 5000 + p.text.length * (this.d.settings().control.typingDelayMs + 25));
+      if (!p.paste) r = await this.run(this.toNative({ ...op, text: p.text }, 0), this.typingMs(p.text));
       else {
         const front = (await this.windows()).find((w) => w.focused), back = await this.d.clipboard!.put(p.text);
         try {

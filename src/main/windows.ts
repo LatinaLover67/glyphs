@@ -3,6 +3,7 @@ import type { Settings } from '../shared/settings.ts';
 import type { OverlayEvent } from '../shared/state.ts';
 import { APP_NAME } from '../shared/brand.ts';
 import type { Point } from '../services/input/driver.ts';
+import type { Undo } from '../services/input/controller.ts';
 import type { Rect } from '../services/input/protocol.ts';
 import type { OverlayPort } from '../services/agent/ports.ts';
 import type { Desktop } from './desktop.ts';
@@ -255,22 +256,36 @@ export class PanelWindow {
    * For the length of that one action the panel fades and lets clicks through,
    * which also guarantees that the agent can never press its own buttons.
    */
-  async stepAside(points: Point[]): Promise<() => void> {
+  async stepAside(points: Point[]): Promise<Undo> {
     if (swallows()) return this.makeWay(points);
     const hit = points.some((p) => this.rects.some((r) => p.x >= r.x - 4 && p.y >= r.y - 4 && p.x <= r.x + r.width + 4 && p.y <= r.y + r.height + 4));
     if (!hit) return () => {};
     this.aside++;
     this.aim();
     this.win.setOpacity(0.25);
+    const gnome = /GNOME/i.test(process.env.XDG_CURRENT_DESKTOP ?? '');
     // On Wayland it takes a detour through XWayland, and GNOME only looks again with its next picture.
-    await new Promise((r) => setTimeout(r, !isWayland() ? 40 : /GNOME/i.test(process.env.XDG_CURRENT_DESKTOP ?? '') ? 250 : 90));
-    return () => {
+    await new Promise((r) => setTimeout(r, !isWayland() ? 40 : gnome ? 250 : 90));
+    const undo: Undo = () => {
       setTimeout(() => {
         if (--this.aside || this.win.isDestroyed()) return;
         this.win.setOpacity(1);
         this.aim();
       }, 220);
     };
+    // While the mouse stays over the same window, GNOME does not look again which one it is over. So it has to leave the panel once.
+    if (isWayland() && gnome) undo.past = this.beside(points[0]!);
+    return undo;
+  }
+
+  /** The nearest place on the same screen that the panel does not cover. */
+  private beside(p: Point): Point | undefined {
+    const { x, y, width, height } = screen.getDisplayNearestPoint(p).bounds;
+    const holds = (r: Rect, q: Point, by = 0): boolean => q.x >= r.x - by && q.y >= r.y - by && q.x <= r.x + r.width + by && q.y <= r.y + r.height + by;
+    return this.rects.filter((r) => holds(r, p, 4))
+      .flatMap((r) => [{ x: r.x - 16, y: p.y }, { x: r.x + r.width + 16, y: p.y }, { x: p.x, y: r.y - 16 }, { x: p.x, y: r.y + r.height + 16 }])
+      .filter((q) => holds({ x: x + 8, y: y + 8, width: width - 16, height: height - 16 }, q) && !this.rects.some((r) => holds(r, q, 8)))
+      .sort((a, b) => Math.hypot(a.x - p.x, a.y - p.y) - Math.hypot(b.x - p.x, b.y - p.y))[0];
   }
 
   /** Where it would take the click even while it lets all through, it goes to the side for a moment. */

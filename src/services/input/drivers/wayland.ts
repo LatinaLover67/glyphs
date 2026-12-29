@@ -14,7 +14,7 @@ import { WlrHands } from '../wayland/wlr.ts';
 /** After working for this long, it stops for a moment to hear whether the user wants something. Typing goes in short bursts, with more time to listen than to type. */
 const BREATH_MS = 500, BURST_MS = 40;
 /** So long it listens then: to become quiet takes a part of that. */
-const LISTEN_MS = 130, LISTEN_SURE_MS = 80;
+const LISTEN_MS = 130, LISTEN_TYPING_MS = 170, LISTEN_SURE_MS = 80;
 /** So long the consent of the system is kept when nobody uses it. A task that follows then begins at once. */
 const KEEP_MS = 8000;
 /** The desktop talks to us even when nobody listens, and hangs up when too much of it has piled up. */
@@ -198,7 +198,8 @@ export function createWaylandDriver(own: number, env: NodeJS.ProcessEnv = proces
     /** While Glyphs types or moves without a break, the user could not be told from it. */
     rest(typing) {
       if (!hands || Math.max(began, hands.heard) > Date.now() - (typing ? BURST_MS : BREATH_MS)) return 0;
-      const ms = hands.sure ? LISTEN_SURE_MS : LISTEN_MS;
+      // A desktop that lags needs longer until the user can be told from Glyphs.
+      const ms = hands.sure ? LISTEN_SURE_MS : (typing ? LISTEN_TYPING_MS : LISTEN_MS) + (hands.behind ?? 0);
       began = Date.now() + ms;
       return ms;
     },

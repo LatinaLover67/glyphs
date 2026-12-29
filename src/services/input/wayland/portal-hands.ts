@@ -60,6 +60,9 @@ export class PortalHands implements Hands {
   get unsure(): boolean {
     return Boolean(this.watch?.unsure) || this.ears.wondering;
   }
+  get behind(): number {
+    return this.watch?.behind ?? 0;
+  }
   readonly sure = false;
 
   // ---- Asking ------------------------------------------------------------------------

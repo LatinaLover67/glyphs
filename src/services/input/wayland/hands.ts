@@ -21,6 +21,8 @@ export interface Hands {
   listen(on: boolean): void;
   /** Since when it would have heard the user. */
   readonly heard: number;
+  /** The desktop is that late with everything at the moment. */
+  readonly behind?: number;
   /** It is about to turn out whether the user is there. */
   readonly unsure: boolean;
   /** Knows exactly which news come from itself. */

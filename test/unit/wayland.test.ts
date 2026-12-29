@@ -215,3 +215,39 @@ test('a busy GNOME that answers late does not turn what Glyphs did into the user
   wait(200);
   assert.equal(heard.length, 1);
 });
+
+test('while Glyphs types and GNOME lags, a key of the user is still heard', (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: 100_000 });
+  const ears = new Ears(), heard: unknown[] = [];
+  ears.start((e) => heard.push(e));
+  const LAG = 120, open: { at: number; answer: (v: unknown) => void }[] = [];
+  let touched = 0;
+  const watch = new IdleTime({ call: (...a: unknown[]) => { open.push({ at: Date.now(), answer: a[5] as (v: unknown) => void }); } } as never, ears);
+  watch.start();
+  const wait = (ms: number): void => {
+    for (let i = 0; i < ms; i += 5) {
+      t.mock.timers.tick(5);
+      watch.pump();
+      while (open[0] && open[0].at <= Date.now() - LAG) open.shift()!.answer([Date.now() - touched]);
+      ears.tick();
+    }
+  };
+  // What Glyphs types reaches GNOME late as well.
+  const late: number[] = [];
+  const burst = (): void => { for (let i = 0; i < 8; i++) { ears.acting(); ears.done(); late.push(Date.now() + LAG); wait(5); while (late[0]! <= Date.now()) touched = late.shift()!; } };
+  // Like the executor, which waits on while it is unsure.
+  const listen = (ms: number): void => { for (let i = 0; i < ms || (watch.unsure && i < ms + 1000); i += 5) { wait(5); while (late[0]! <= Date.now()) touched = late.shift()!; } };
+  touched = Date.now();
+  wait(400);
+  for (let n = 0; n < 12; n++) { burst(); listen(170 + watch.behind); }
+  assert.deepEqual(heard, [], 'took itself for the user');
+  assert.ok(watch.behind >= LAG && watch.behind <= 400, `behind ${watch.behind}`);
+  assert.ok(watch.heard > Date.now() - 200, 'would not have heard the user');
+  // The user presses towards the end of a pause, and Glyphs already types on when GNOME tells.
+  burst();
+  listen(150 + watch.behind);
+  touched = Date.now();
+  listen(20);
+  for (let n = 0; n < 2; n++) { burst(); listen(170 + watch.behind); }
+  assert.equal(heard.length, 1);
+});

@@ -57,7 +57,7 @@ It works with X11 and with Wayland.
 | Sway, Hyprland, labwc, river, Wayfire and their relatives with Wayland | Nothing is asked |
 | A desktop that offers none of this | Glyphs says so, and still opens websites and apps |
 
-On Wayland, any key you press takes control at once, because the desktop does not say which key it was. While it types, a very short press can be missed; press again or move the mouse. For GNOME there is a small extension that tells Glyphs which windows are open; Glyphs offers it in Settings, and works without it, a little less exactly.
+On Wayland, any key you press takes control at once, because the desktop does not say which key it was. While it types, a very short press can be missed; press again or move the mouse. For GNOME there is a small extension that tells Glyphs which windows are open; Glyphs offers it in Settings. Without it Glyphs goes by the picture alone and cannot read buttons by their names. On Sway and KDE an app that fills the whole screen covers the panel; questions still come to the front. On Sway and its relatives with an Xwayland older than 24.1, Glyphs explains in words instead of drawing on the screen. The clipboard history of KDE keeps words that Glyphs pastes.
 
 - **Package:** open the file, or run `sudo apt install ./Glyphs-linux-x64.deb`, `sudo dnf install ./Glyphs-linux-x64.rpm`, `sudo zypper install --allow-unsigned-rpm ./Glyphs-linux-x64.rpm` or `sudo pacman -U Glyphs-linux-x64.pkg.tar.zst`. Updates come with the button beside the gear and ask for your password.
 - **AppImage:** allow it to run (`chmod +x`), then open it. It updates itself. Ubuntu 23.10 and newer do not let it protect itself the way it needs, so take the package there.
@@ -203,7 +203,7 @@ More in [docs/SAFETY.md](docs/SAFETY.md).
 
 - **Real apps.** It was tried with fourteen small tasks in Calculator, File Explorer, Edge and Settings on one Windows 11 computer, and all of them came out right. Bigger tasks and other apps have had little testing.
 - **Sight.** The model gets still pictures, one after each step. OpenAI describes Skydive as watching a continuous live feed. This app does not do that. It will miss things that appear and vanish between pictures.
-- **macOS and Linux are new.** There it was only tried by machines: on fresh macOS 15, macOS 26, Ubuntu 22.04 and Ubuntu 24.04 computers at GitHub, where it clicks, types, scrolls, asks and stops in a test window. Nobody has used it on a Mac or a Linux computer of their own yet. If something is off, please [say so](https://github.com/LatinaLover67/glyphs/issues).
+- **macOS and Linux are new.** There it was only tried by machines: on fresh macOS 15 and macOS 26 computers at GitHub, and on Linux with X11 and with GNOME, KDE Plasma, Sway, Hyprland and labwc on Wayland. There it clicks, types, scrolls, asks and stops in a test window. Nobody has used it on a Mac or a Linux computer of their own yet, and the files for ARM were only installed and opened. If something is off, please [say so](https://github.com/LatinaLover67/glyphs/issues).
 - **Administrator windows.** Windows does not let normal apps control them. Glyphs says so and leaves them to you.
 
 Everything that was and was not verified is in [docs/PLAN.md](docs/PLAN.md).

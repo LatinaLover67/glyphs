@@ -1,6 +1,6 @@
 import type { Bus } from '../../native/gdbus.ts';
 import type { Thing, Wayland } from '../../native/wayland.ts';
-import { OURS_MS, type Ears } from './ears.ts';
+import type { Ears } from './ears.ts';
 
 /** Tells when somebody last used the mouse or the keyboard. */
 export interface Watch {
@@ -11,6 +11,8 @@ export interface Watch {
   readonly heard: number;
   /** It should become quiet any moment, unless somebody is there. */
   readonly unsure?: boolean;
+  /** The desktop is that late with everything at the moment. */
+  readonly behind?: number;
 }
 
 /** After this much quiet the desktop says that nobody is there. The shorter one is for hands whose doings come back in the same line, one after the other. */
@@ -87,8 +89,8 @@ export class IdleNotice implements Watch {
 
 const IDLE = ['org.gnome.Mutter.IdleMonitor', '/org/gnome/Mutter/IdleMonitor/Core', 'org.gnome.Mutter.IdleMonitor', 'GetIdletime'] as const;
 
-/** An answer that took longer says that GNOME is busy, and it counts as that for a while after. */
-const SLOW_MS = 40, LAG_MS = 600;
+/** An answer that took longer says that GNOME is busy, and it counts as that for a while after. More than so much is not allowed for: then rather once too often the user. */
+const SLOW_MS = 40, LAG_MS = 600, MOST_MS = 400;
 
 /** GNOME says for how long nobody has touched anything. */
 export class IdleTime implements Watch {
@@ -97,8 +99,7 @@ export class IdleTime implements Watch {
   private on = false;
   private asked = 0;
   private told = 0;
-  /** While GNOME lags behind, what Glyphs did comes to it that much later, too. */
-  private lag = { from: 0, to: 0 };
+  private slow: { at: number; ms: number }[] = [];
   heard = 0;
 
   static able = (bus: Bus): boolean => bus.ask(...IDLE, '', 3000) !== null;
@@ -106,6 +107,17 @@ export class IdleTime implements Watch {
   constructor(bus: Bus, ears: Ears) {
     this.bus = bus;
     this.ears = ears;
+  }
+
+  /** While GNOME lags, what Glyphs did comes to it that much later, too. */
+  get behind(): number {
+    const now = Date.now();
+    this.slow = this.slow.filter((s) => now - s.at < LAG_MS);
+    return Math.min(MOST_MS, Math.max(0, ...this.slow.map((s) => s.ms)));
+  }
+  /** GNOME has not said anything yet about the time after our last action, in which the user can be told from it. */
+  get unsure(): boolean {
+    return this.on && this.heard < this.ears.lastActed;
   }
 
   start(): void {
@@ -123,17 +135,14 @@ export class IdleTime implements Watch {
     this.asked = now;
     this.bus.call(...IDLE, '', (v) => {
       const t = Date.now();
-      if (t - now > SLOW_MS) this.lag = { from: t - this.lag.to > LAG_MS ? now : this.lag.from, to: t };
+      if (t - now > SLOW_MS) this.slow.push({ at: t, ms: t - now });
       if (!v || !this.on) return;
-      // A busy GNOME answers late. Counted from the question on, it cannot be mistaken for something newer than what Glyphs did.
-      const idle = Number((v as [number])[0]), last = now - idle, latest = t - idle;
-      // What we did does not count here, or it is a while ago. Either way the user would have been heard.
-      if (latest < this.ears.lastActed - 10 || idle > 60 + ENOUGH_MS) this.heard = Math.max(this.heard, now);
+      // GNOME looked at some time between the question and the answer.
+      const idle = Number((v as [number])[0]), last = now - idle, latest = t - idle, behind = this.behind;
+      if (!this.ears.ours(now, now, behind)) this.heard = Math.max(this.heard, now);
       if (last - this.told < 15) return;
       this.told = last;
-      const behind = t - this.lag.to < LAG_MS ? this.lag.to - this.lag.from : 0;
-      if (last - this.ears.lastActed < OURS_MS + behind) return;
-      this.ears.used(last);
+      if (!this.ears.ours(last, latest, behind)) this.ears.other(last);
     });
   }
 }

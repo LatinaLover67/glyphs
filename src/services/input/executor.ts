@@ -145,6 +145,8 @@ export class InputExecutor {
         this.holdModifiers(op.modifiers);
         d.moveTo(op.at);
         await this.pause(25); // lets hover states and hit-testing catch up
+        // On Wayland a nudge of the user in that time is only told later. The click still goes where it belongs.
+        if (d.rest) d.moveTo(op.at);
         for (let i = 1; i <= op.count; i++) {
           this.press(op.button, op.at, i);
           await this.pause(22);
@@ -267,6 +269,6 @@ export class InputExecutor {
       this.driver.pump(Math.min(4, Math.max(0, end - this.now())));
       await new Promise<void>((r) => setImmediate(r));
       if (this.abort) throw this.abort;
-    } while (this.now() < end || (rest > 0 && this.driver.unsure && this.now() < end + 200));
+    } while (this.now() < end || (rest > 0 && this.driver.unsure && this.now() < end + 1000));
   }
 }

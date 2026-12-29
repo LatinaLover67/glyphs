@@ -2,6 +2,8 @@ import type { Point, UserEvent } from '../driver.ts';
 
 /** Something happened this long after our own last action, or later: then it was not that action. */
 export const OURS_MS = 60;
+/** What we did longer ago than this is forgotten. */
+const KEPT_MS = 2500;
 /** A movement and the news that somebody is there come on different ways, one after the other. */
 const TOGETHER_MS = 60;
 /** The pointer trembles by less. */
@@ -20,6 +22,9 @@ export class Ears {
   private on: ((e: UserEvent) => void) | null = null;
   /** When our last action had arrived. */
   private acted = -Infinity;
+  /** When each of our last actions began and had arrived. What the user did may be told later than what we did after it. */
+  private readonly deeds: { from: number; to: number }[] = [];
+  private began = 0;
   /** Actions that are on their way. */
   private under = 0;
   private pointer: Point | null = null;
@@ -42,13 +47,22 @@ export class Ears {
 
   /** Glyphs is about to do something. */
   acting(to?: Point): void {
-    this.under++;
+    if (!this.under++) this.began = this.now();
     if (to) this.pointer = to;
   }
   /** It has arrived. */
   done(): void {
     this.under = Math.max(0, this.under - 1);
     this.acted = this.now();
+    if (this.under) return;
+    while (this.deeds.length && this.deeds[0]!.to < this.acted - KEPT_MS) this.deeds.shift();
+    this.deeds.push({ from: this.began, to: this.acted });
+  }
+
+  /** Whether something that happened between these times could have been Glyphs. `behind`: the desktop is that late with everything. */
+  ours(from: number, to = from, behind = 0): boolean {
+    if (this.under && to >= this.began) return true;
+    return this.deeds.some((d) => to >= d.from - 10 && from < d.to + OURS_MS + behind);
   }
 
   get busy(): boolean {
@@ -81,6 +95,10 @@ export class Ears {
   used(at = this.now(), sure = false): void {
     if (this.under || (!sure && at - this.acted < OURS_MS) || at - this.moved < TOGETHER_MS) return;
     this.waiting ||= this.now();
+  }
+  /** The same, when it is known already that it was not Glyphs. The news may come while Glyphs does something else. */
+  other(at: number): void {
+    if (Math.abs(at - this.moved) >= TOGETHER_MS) this.waiting ||= this.now();
   }
 
   /** Has to be called often. */
