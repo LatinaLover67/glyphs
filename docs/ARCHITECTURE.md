@@ -57,6 +57,8 @@ Before the first step, `AgentEngine.take` looks for what needs no model: a lesso
 
 **The kill switch lives next to the trigger.** Input is sent by a separate process that also watches for the user's own mouse and keyboard. When it sees them, it locks itself before the next event goes out. No message to the main process is needed, so this works even if the rest of the app hangs. Our own events carry a marker, which is how the two are told apart.
 
+**On Windows the two small processes are one program in Blood.** `native/` has it: `helper act` is the input host, `helper read` the accessibility reader. Both speak the same messages as the processes in Node.js, one line each, and need a tenth of their memory. [Blood](https://github.com/anomalyco/blood) is a very young language, so the others stay. `src/services/native/helper.ts` starts the Blood program and goes on with the other process if it is missing, does not start or ends. macOS and Linux have only the others. `native/build.ps1` builds it, `.github/workflows/blood.yml` compares both. `GLYPHS_HELPER=node` switches it off.
+
 **The agent cannot press its own buttons.** While an approval is on screen, input is locked. If the panel covers a target, it lets clicks through for that one action.
 
 **The panel asks where the mouse is.** Its window is larger than what is drawn, so it takes clicks only where something is drawn and lets them through elsewhere. Up to 0.7.3 it relied on being told about mouse movements. Windows silently stops telling an app that was busy for too long, and then nothing on the panel could be clicked until Glyphs was restarted. Now `PanelWindow.aim` looks 40 times a second. A page that breaks down or hangs is loaded again; it loses nothing, because the main process holds the state.

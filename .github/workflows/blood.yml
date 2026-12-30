@@ -48,6 +48,15 @@ jobs:
           Get-Content side-err.txt | Select-Object -Last 12 | Add-Content side.txt
           node test/ci/report.mjs "Side by side" side.txt
           exit $p.ExitCode
+      - name: In the finished app
+        if: ${{ !cancelled() && hashFiles('native/helper.exe') != '' }}
+        run: |
+          node scripts/package.mjs *>&1 | Out-String | Set-Content app.txt
+          $exe = 'release\Glyphs-win32-x64\resources\app.asar.unpacked\dist\helper.exe'
+          $said = '' | & $exe act | Out-String
+          "$exe says $said" | Add-Content app.txt
+          node test/ci/report.mjs "In the finished app" app.txt
+          if ($said -notmatch 'ready') { exit 1 }
       - name: End to end
         if: ${{ !cancelled() && hashFiles('native/helper.exe') != '' }}
         run: |

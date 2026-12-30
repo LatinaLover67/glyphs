@@ -12,7 +12,7 @@ import { startHelper, type Helper } from '../../src/services/native/helper.ts';
 import type { WindowInfo } from '../../src/services/input/driver.ts';
 import type { UiSnapshot } from '../../src/services/ui-tree/types.ts';
 
-const root = join(__dirname, '..'), KINDS = ['node', 'blood'] as const, SERVICE = { read: 'Accessibility reader', act: 'Input control' } as const;
+const root = join(__dirname, '..'), HELPER = join(root, 'dist', 'helper.exe'), KINDS = ['node', 'blood'] as const, SERVICE = { read: 'Accessibility reader', act: 'Input control' } as const;
 type Kind = (typeof KINDS)[number];
 type Job = keyof typeof SERVICE;
 const sleep = (ms: number): Promise<void> => new Promise((ok) => setTimeout(ok, ms));
@@ -27,11 +27,11 @@ const check = (what: string, ok: boolean, more = ''): void => {
 
 interface Asking { ask: <T>(m: object) => Promise<T>; tell: (m: object) => void; helper: Helper; started: number; pid: number }
 let seq = 0;
-async function open(kind: Kind, job: Job): Promise<Asking> {
+async function open(kind: Kind, job: Job, path = HELPER): Promise<Asking> {
   if (kind === 'node') process.env.GLYPHS_HELPER = 'node';
   else delete process.env.GLYPHS_HELPER;
   const waiting = new Map<number, (v: unknown) => void>(), begun = performance.now();
-  const helper = startHelper({ job, path: join(root, 'dist', 'helper.exe'), hostPath: join(root, 'dist', job === 'read' ? 'ui-host.cjs' : 'input-host.cjs'), args: [String(process.pid)], serviceName: SERVICE[job] });
+  const helper = startHelper({ job, path, hostPath: join(root, 'dist', job === 'read' ? 'ui-host.cjs' : 'input-host.cjs'), args: [String(process.pid)], serviceName: SERVICE[job] });
   helper.onMessage((m) => {
     const { id, value, ok, message } = m as { id?: number; value?: unknown; ok?: boolean; message?: string };
     if (id === undefined) return;
@@ -48,7 +48,7 @@ async function open(kind: Kind, job: Job): Promise<Asking> {
   const started = performance.now() - begun;
   const pid = kind === 'node' ? app.getAppMetrics().find((p) => p.serviceName === SERVICE[job] || p.name === SERVICE[job])!.pid : Number(shell(`(Get-CimInstance Win32_Process -Filter "ParentProcessId=${process.pid} and Name='helper.exe'" | Where-Object CommandLine -Match '${job}$' | Select-Object -First 1).ProcessId`));
   // The backup would do the same work and look like a success.
-  if (!pid) throw new Error(`The ${job} helper in Blood did not start.`);
+  if (!pid && path === HELPER) throw new Error(`The ${job} helper in Blood did not start.`);
   return { ask, tell: (m) => helper.post(m), helper, started, pid };
 }
 /** Megabytes of its own, all that is in memory, and seconds of the processor. */
@@ -107,6 +107,14 @@ async function main(): Promise<void> {
       row(`${name}: with what is shared`, `${a[1]} MB`, `${b[1]} MB`);
       row(`${name}: processor so far`, `${a[2]!.toFixed(2)} s`, `${b[2]!.toFixed(2)} s`);
     }
+    // Whatever is not given back piles up.
+    const before = usage(read.blood.pid)[0]!, bench1 = windows.node.find((w) => w.title === 'Glyphs test bench')!;
+    for (let i = 0; i < 2000; i++) await read.blood.ask(i % 2 ? { t: 'at', x: 700, y: 610 } : { t: 'focused' });
+    for (let i = 0; i < 60; i++) await read.blood.ask({ t: 'read', window: { id: bench1.id }, limit: 300 });
+    for (let i = 0; i < 3000; i++) await act.blood.ask({ t: 'windows' });
+    const after = usage(read.blood.pid)[0]!, hands = usage(act.blood.pid)[0]!;
+    console.log(`after 5060 more questions: controls ${before} -> ${after} MB, mouse ${hands} MB`);
+    if (after > before + 2 || hands > 6) { console.log('IT GROWS'); bad++; }
     // Watching for the user, which it does during a task.
     for (const k of KINDS) act[k].tell({ t: 'arm' });
     await sleep(500);
@@ -126,6 +134,20 @@ async function main(): Promise<void> {
     lost.stdin.end();
     console.log('when the app is gone, it', await gone);
     if ((await gone) !== 'ended with 0') bad++;
+    // A file that is no program. Then one that dies while it works. Both times the old one goes on.
+    const broken = join(mkdtempSync(join(tmpdir(), 'broken-')), 'helper.exe');
+    writeFileSync(broken, 'this is no program');
+    const second = await open('blood', 'read', broken);
+    check('a damaged file is made up for', Array.isArray((await second.ask<UiSnapshot>({ t: 'read', window: { id: windows.node[0]!.id }, limit: 5 })).elements));
+    second.helper.kill();
+    const dying = await open('blood', 'act');
+    const heard = new Promise<string>((ok) => { dying.helper.onExit(() => ok('is told')); setTimeout(() => ok('IS NOT TOLD'), 4000); });
+    process.kill(dying.pid);
+    console.log('the app', await heard, 'that it died');
+    if ((await heard) !== 'is told') bad++;
+    const next = await open('blood', 'act', `${HELPER}\\..\\helper.exe`);
+    check('the next one is the old one, and works', !next.pid && typeof (await next.ask<{ x: number }>({ t: 'cursor' })).x === 'number');
+    next.helper.kill();
   } finally {
     bench.kill();
     edge.kill();

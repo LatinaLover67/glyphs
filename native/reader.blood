@@ -158,11 +158,11 @@ fn put_control_open(mut out: std.bytes.Bytes, c: Control) {
     put_str(mut out, "role", c.role)
     put_str(mut out, "name", c.name)
     if !c.value.is_empty() { put_str(mut out, "value", c.value) }
-    if c.state is .Some(s) { put_str(mut out, "state", s) }
     put_bounds(mut out, c.rect)
     put_bool(mut out, "enabled", c.enabled)
     put_bool(mut out, "focused", c.focused)
     put_bool(mut out, "secret", c.secret)
+    if c.state is .Some(s) { put_str(mut out, "state", s) }
 }
 
 fn put_control(mut out: std.bytes.Bytes, c: Control, within: Option<Control>) {
