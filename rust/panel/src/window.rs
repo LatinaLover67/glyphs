@@ -101,10 +101,10 @@ impl Glass {
     }
 
     fn shape(&self, s: &Shown, k: f32) -> Result<()> {
-        let (r, radius) = (s.rect, Vector2 { X: s.radius * k, Y: s.radius * k });
+        let (r, radius) = (s.rect, Vector2 { x: s.radius * k, y: s.radius * k });
         let (w, h) = (r.w * k, r.h * k);
-        self.visual.SetOffset(Vector3 { X: r.x * k, Y: r.y * k, Z: 0.0 })?;
-        self.visual.SetSize(Vector2 { X: w, Y: h })?;
+        self.visual.SetOffset(Vector3 { x: r.x * k, y: r.y * k, z: 0.0 })?;
+        self.visual.SetSize(Vector2 { x: w, y: h })?;
         self.clip.SetRight(w)?;
         self.clip.SetBottom(h)?;
         self.clip.SetTopLeftRadius(radius)?;

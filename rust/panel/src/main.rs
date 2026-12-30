@@ -1,5 +1,6 @@
 //! Glyphs' panel without a browser: `glyphs-panel` shows it (Windows), `glyphs-panel picture` draws it into a file.
 #![cfg_attr(windows, windows_subsystem = "windows")]
+#![cfg_attr(not(windows), allow(dead_code))]
 mod field;
 mod paint;
 mod panel;

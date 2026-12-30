@@ -173,7 +173,13 @@ struct Part {
 }
 
 const PARTS: usize = 7;
-const [P_LOG, P_CONNECT, P_ASK, P_OPTIONS, P_STATUS, P_FILES, P_BAR]: [usize; PARTS] = [0, 1, 2, 3, 4, 5, 6];
+const P_LOG: usize = 0;
+const P_CONNECT: usize = 1;
+const P_ASK: usize = 2;
+const P_OPTIONS: usize = 3;
+const P_STATUS: usize = 4;
+const P_FILES: usize = 5;
+const P_BAR: usize = 6;
 
 /// Where the panel is in its window, for the glass behind it.
 #[derive(Clone, Copy, PartialEq, Debug, Default)]
