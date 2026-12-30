@@ -381,8 +381,13 @@ mod tests {
                 (seed >> 16) as f32 / 65_536.0 * 0.04 - 0.02
             })
             .collect();
-        let (with, without) = (cleaned(false, 3.0, |i| hiss[i]), cleaned(true, 3.0, |i| hiss[i]));
-        assert!(volume(&without[32_000..]) < volume(&with[32_000..]) * 0.45, "{} {}", volume(&with[32_000..]), volume(&without[32_000..]));
+        let left = |noise: bool| {
+            let (mut c, mut out) = (Clean::new(noise), Vec::new());
+            c.push(&hiss, |p, _| out.extend(p));
+            // As if it had not been made louder.
+            volume(&out[32_000..]) / c.gain.now
+        };
+        assert!(left(true) < left(false) * 0.4, "{} {}", left(false), left(true));
         assert_eq!(volume(&cleaned(false, 1.0, |_| 0.0)), 0.0);
     }
 

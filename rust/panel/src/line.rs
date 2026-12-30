@@ -8,14 +8,14 @@ use std::sync::{
 use windows::{
     Win32::{
         Devices::Properties::DEVPKEY_Device_FriendlyName,
-        Foundation::{CloseHandle, E_ACCESSDENIED, E_NOTFOUND, PROPERTYKEY, WAIT_OBJECT_0},
+        Foundation::{CloseHandle, E_ACCESSDENIED, PROPERTYKEY, WAIT_OBJECT_0},
         Media::Audio::*,
         System::{
             Com::{CLSCTX_ALL, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx, CoTaskMemFree, STGM_READ},
             Threading::{CreateEventW, WaitForSingleObject},
         },
     },
-    core::{Error, GUID, PCWSTR, PWSTR, Result, implement},
+    core::{Error, GUID, HRESULT, PCWSTR, PWSTR, Result, implement},
 };
 
 pub enum Sound {
@@ -40,6 +40,8 @@ pub struct Input {
     bluetooth: bool,
 }
 
+/// What Windows says when there is no device.
+const E_NOTFOUND: HRESULT = HRESULT(0x8007_0490_u32 as i32);
 /// The part of it that says how it is connected.
 const PLUGGED: PROPERTYKEY = PROPERTYKEY { fmtid: GUID::from_u128(0xb3f8fa53_0004_438e_9003_51a46e139bfc), pid: 2 };
 /// What the computer plays is not what somebody says, and opening a Bluetooth microphone would spoil the music in it.
@@ -232,9 +234,9 @@ pub fn listen(want: Want, noise: bool, id: u64, to: Sender<(u64, Sound)>, file: 
 
 /// Says that some device came, went, or became the usual one.
 #[implement(IMMNotificationClient)]
-pub struct Watch<F: Fn() + 'static>(pub F);
+pub struct Watch<F: Fn() + Send + Sync + 'static>(pub F);
 
-impl<F: Fn() + 'static> IMMNotificationClient_Impl for Watch_Impl<F> {
+impl<F: Fn() + Send + Sync + 'static> IMMNotificationClient_Impl for Watch_Impl<F> {
     fn OnDeviceStateChanged(&self, _: &PCWSTR, _: DEVICE_STATE) -> Result<()> {
         (self.0)();
         Ok(())
