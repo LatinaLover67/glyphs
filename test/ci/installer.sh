@@ -7,8 +7,8 @@ check() { if [ "$2" = "$3" ]; then echo "ok    $1"; else echo "FAIL  $1: \"$2\",
 . /etc/os-release
 check 'it knows this system' "$(sh "$file" --what | tr '\n' ' ')" "$PRETTY_NAME linux-$arch-deb "
 
-rm -rf "$from" pack /tmp/glyphs-opened; mkdir -p "$from" pack/DEBIAN pack/usr/bin
-printf '#!/bin/sh\necho "$(id -un)" > /tmp/glyphs-opened; sleep 3; echo still >> /tmp/glyphs-opened\n' > pack/usr/bin/glyphs; chmod 755 pack/usr/bin/glyphs
+rm -rf "$from" pack /tmp/opened-by-installer; mkdir -p "$from" pack/DEBIAN pack/usr/bin
+printf '#!/bin/sh\necho "$(id -un)" > /tmp/opened-by-installer; sleep 3; echo still >> /tmp/opened-by-installer\n' > pack/usr/bin/glyphs; chmod 755 pack/usr/bin/glyphs
 printf 'Package: glyphs\nVersion: 9.9\nArchitecture: all\nMaintainer: Test <test@example.com>\nDepends: sh | dash\nDescription: stands for Glyphs\n' > pack/DEBIAN/control
 name=Glyphs-linux-$arch.deb
 dpkg-deb --root-owner-group --build pack "$from/$name" > /dev/null
@@ -38,7 +38,7 @@ check 'after another try it is installed' "$(dpkg-query -W -f '${Version}' glyph
 for _ in $(seq 25); do kill -0 $run 2> /dev/null || break; sleep 0.4; done
 kill -0 $run 2> /dev/null && { echo 'FAIL  the window stays'; import -window root seen3.png; bad=1; kill $run; } || echo 'ok    the window closes by itself'
 sleep 4
-check 'it opened Glyphs, which stays open' "$(tr '\n' ' ' < /tmp/glyphs-opened 2> /dev/null)" "$(id -un) still "
+check 'it opened Glyphs, which stays open' "$(tr '\n' ' ' < /tmp/opened-by-installer 2> /dev/null)" "$(id -un) still "
 check 'nothing is left behind' "$(ls -d /tmp/glyphs-?????? ~/.cache/glyphs-* 2> /dev/null)" ''
 start; press 394 44; sleep 1
 kill -0 $run 2> /dev/null && { echo 'FAIL  close does not close'; bad=1; kill $run; } || echo 'ok    close closes'

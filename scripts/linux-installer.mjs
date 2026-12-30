@@ -32,7 +32,7 @@ for place in "\${TMPDIR:-/tmp}" "\${XDG_CACHE_HOME:-$HOME/.cache}"; do
   dir=$(mktemp -d "$place/glyphs-XXXXXX" 2> /dev/null) || continue
   trap 'rm -rf "$dir"' EXIT
   trap 'exit 1' HUP INT TERM
-  tail -c "+$((from))" "$0" | head -c "$((size))" | gzip -dc > "$dir/glyphs-install" && chmod 700 "$dir/glyphs-install"
+  tail -c "+$((from))" "$0" 2> /dev/null | head -c "$((size))" | gzip -dc > "$dir/glyphs-install" && chmod 700 "$dir/glyphs-install"
   if "$dir/glyphs-install" --works 2> /dev/null; then
     "$dir/glyphs-install" "$@"
     exit $?
