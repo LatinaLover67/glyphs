@@ -642,6 +642,24 @@ async function main(): Promise<void> {
       return `${ms} ms`;
     });
 
+    if (f.hears?.works) await check('what sees and hears comes back when somebody ends it, and the page takes over in the end', async () => {
+      const end = (what: string): number => Number(execFileSync('powershell', ['-NoProfile', '-Command', `$p=@(Get-CimInstance Win32_Process -Filter "Name='glyphs-panel.exe'" | ? { $_.CommandLine -match ' ${what}( |$)' }); $p | % { Stop-Process -Id $_.ProcessId -Force }; $p.Count`], { encoding: 'utf8' }));
+      const dots = bench.count('dot');
+      await task('Click the magenta square', clickDot, () => { assert.equal(end('see'), 1); return { text: '', calls: [['look', {}]] }; }, clickDot, () => ({ text: 'Done.' }));
+      await idle();
+      assert.equal(bench.count('dot'), dots + 2);
+      await f.hears!.inputs();
+      for (let i = 1; i <= 3; i++) {
+        assert.equal(end('hear'), 1);
+        await sleep(300);
+        assert.equal(f.hears!.works, i < 3);
+        if (i < 3) await f.hears!.inputs();
+      }
+      const page = await f.worker<{ prepare(): Promise<void> }>('voice');
+      await page.prepare();
+      return 'ended four times';
+    });
+
     await check('a panel that hangs or ends comes back, and a page takes over from one that keeps ending', async () => {
       const program = f.panel.program!, back = async (was: number | undefined): Promise<number> => {
         await until('the next one', () => program.pid !== was && f.panel.visible && f.panel.rects.length, 6000);

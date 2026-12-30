@@ -1,4 +1,4 @@
-import { app, globalShortcut, ipcMain, Menu, nativeImage, nativeTheme, net, powerMonitor, protocol, session, shell, Tray, type BrowserWindow } from 'electron';
+import { app, globalShortcut, ipcMain, Menu, nativeImage, nativeTheme, net, powerMonitor, protocol, session, shell, Tray, webContents, type BrowserWindow } from 'electron';
 import { existsSync, mkdirSync } from 'node:fs';
 import { totalmem } from 'node:os';
 import { join, normalize, sep } from 'node:path';
@@ -300,6 +300,14 @@ export async function startApp(options: AppOptions) {
     workers.set(role, { win, calls });
     return calls;
   }
+
+  /** Electron keeps a page process ready in case there will be a page. It counts for as much as all of what is written in Rust, and the next page starts its own. */
+  const tidy = (): void => {
+    if (process.platform !== 'win32' || webContents.getAllWebContents().length) return;
+    for (const m of app.getAppMetrics()) if (m.type === 'Tab') try { process.kill(m.pid); } catch { /* It has gone already. */ }
+  };
+  const tidying = setInterval(tidy, 30_000).unref();
+  setTimeout(tidy, 8000).unref();
 
   /** It is only there while files are being read. */
   let shut: NodeJS.Timeout | undefined;
@@ -700,6 +708,7 @@ export async function startApp(options: AppOptions) {
   powerMonitor.on('unlock-screen', unlocked);
 
   app.on('before-quit', () => {
+    clearInterval(tidying);
     powerMonitor.off('resume', awake);
     powerMonitor.off('unlock-screen', unlocked);
     const last = setup;

@@ -70,7 +70,7 @@ if (what === 'see') {
     await there(pale); await wait(500);
     check('see-through windows are seen', (await colour())[1] > 200, await colour());
     pale.kill(); await wait(400);
-    const secret = show('Blue', 500, `Add-Type -Name W -Namespace U -MemberDefinition '[DllImport("user32.dll")] public static extern bool SetWindowDisplayAffinity(System.IntPtr h, uint a);'; [void][U.W]::SetWindowDisplayAffinity($f.Handle, 0x11);`.replaceAll('"', '\\"'));
+    const secret = show('Blue', 500, `Add-Type -Name W -Namespace U -MemberDefinition '[DllImport("user32.dll")] public static extern bool SetWindowDisplayAffinity(System.IntPtr h, uint a);'; [void][U.W]::SetWindowDisplayAffinity($f.Handle, 0x11);`);
     await there(secret); await wait(500);
     const hidden = await colour();
     check('our own windows are not', !(hidden[2] > 200 && hidden[0] < 60), hidden);

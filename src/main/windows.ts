@@ -78,6 +78,9 @@ const drawn = process.platform === 'linux' && isWayland() ? { type: 'notificatio
 /** How often the page has to show that it is alive, and how many times in a row it may fail to. */
 const PULSE_MS = 3000, MISSES = 4;
 
+/** After so long without a task the windows for the drawings are closed. */
+const UNUSED_MS = 90_000;
+
 /** When a window comes back, some window managers on Linux put a new frame around it that takes every click. So it is told again. */
 const AGAIN_MS = [60, 300, 1000], AGAIN_TICKS = 4;
 /** The corners of the panel, as in panel.css. */
@@ -401,6 +404,7 @@ export class Overlays implements OverlayPort {
   private drawings = false;
   private working = false;
   private lastDisplay = 0;
+  private closing: NodeJS.Timeout | undefined;
 
   constructor(paths: WindowPaths, roles: Roles, settings: () => Settings, desktop: Desktop) {
     this.paths = paths;
@@ -514,6 +518,11 @@ export class Overlays implements OverlayPort {
       if (this.working || this.drawings) return;
       for (const w of this.windows.values()) if (!w.isDestroyed()) w.hide();
     }, 700);
+    // A page for the whole screen takes up a good part of the memory. The next task opens it anew while the first step is thought about.
+    clearTimeout(this.closing);
+    this.closing = setTimeout(() => {
+      if (!this.working && !this.drawings) for (const id of [...this.windows.keys()]) this.drop(id);
+    }, UNUSED_MS).unref();
   }
 }
 
