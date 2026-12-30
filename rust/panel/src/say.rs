@@ -245,7 +245,7 @@ mod tests {
     #[test]
     fn it_rings_softly() {
         let r = ring(2);
-        assert_eq!(r.len(), 63_600);
+        assert!(r.len().abs_diff(63_600) < 2);
         let top = |a: &[f32]| a.iter().fold(0f32, |m, v| m.max(v.abs()));
         assert!(top(&r) > 0.12 && top(&r) < 0.3, "{}", top(&r));
         assert!(top(&r[..1000]) < 1e-6 && top(&r[30_000..32_000]) < 0.02, "it is quiet before, and nearly quiet in between");

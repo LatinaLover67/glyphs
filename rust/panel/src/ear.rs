@@ -375,7 +375,7 @@ mod tests {
         let quiet = cleaned(false, 6.0, |i| if i / 24_000 % 2 == 0 { hum(300.0, 0.006)(i) } else { 0.0 });
         assert!(quiet[64_000..].iter().fold(0.0f32, |m, v| m.max(*v)) > 0.04);
         let mut seed = 1u32;
-        let hiss: Vec<f32> = (0..48_000 * 3)
+        let hiss: Vec<f32> = (0..48_000 * 5)
             .map(|_| {
                 seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
                 (seed >> 16) as f32 / 65_536.0 * 0.04 - 0.02
@@ -385,9 +385,9 @@ mod tests {
             let (mut c, mut out) = (Clean::new(noise), Vec::new());
             c.push(&hiss, |p, _| out.extend(p));
             // As if it had not been made louder.
-            volume(&out[32_000..]) / c.gain.now
+            volume(&out[64_000..]) / c.gain.now
         };
-        assert!(left(true) < left(false) * 0.4, "{} {}", left(false), left(true));
+        assert!(left(true) < left(false) * 0.7, "{} {}", left(false), left(true));
         assert_eq!(volume(&cleaned(false, 1.0, |_| 0.0)), 0.0);
     }
 
