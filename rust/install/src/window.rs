@@ -23,7 +23,7 @@ use winit::{
 };
 
 enum News {
-    Size(u64),
+    Newest(String, u64),
     Step(put::Step),
     Done(PathBuf),
     Failed(String),
@@ -56,11 +56,11 @@ pub fn run(system: System, from: Source) -> Result<(), String> {
     let (size, key, find) = (tell, system.key(), from.clone());
     std::thread::spawn(move || {
         if let Ok(p) = find.find(&key) {
-            size.send(News::Size(p.size)).ok();
+            size.send(News::Newest(p.version, p.size)).ok();
         }
     });
     let mut view = View::new(1.0, dark(), &system.name, 0.0);
-    view.show(Page::Ready { size: None, password: asks(&system) }, 0.0);
+    view.show(Page::Ready { newest: None, password: asks(&system) }, 0.0);
     let now = Instant::now();
     let mut app = App { system, from, view, shown: None, start: now, next: now, mouse: (0.0, 0.0), hear, heard: now, program: None, failed: None };
     events.run_app(&mut app).map_err(|e| e.to_string())?;
@@ -176,8 +176,8 @@ impl App {
             self.heard = Instant::now();
             let now = self.now();
             let page = match news {
-                News::Size(n) if matches!(self.view.page(), Page::Ready { .. }) => Page::Ready { size: Some(n), password: asks(&self.system) },
-                News::Size(_) => continue,
+                News::Newest(v, n) if matches!(self.view.page(), Page::Ready { .. }) => Page::Ready { newest: Some((v, n)), password: asks(&self.system) },
+                News::Newest(..) => continue,
                 News::Step(put::Step::Getting { done, total }) => Page::Getting { done, total },
                 News::Step(put::Step::Putting) => Page::Putting { password: asks(&self.system) },
                 News::Failed(why) => Page::Failed(why),

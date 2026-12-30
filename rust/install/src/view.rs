@@ -17,7 +17,8 @@ pub const ICONS: [&str; 3] = ["M5.5 5.5l9 9M14.5 5.5l-9 9", "M5 10.5h10", "M5 10
 
 #[derive(Clone, PartialEq, Debug)]
 pub enum Page {
-    Ready { size: Option<u64>, password: bool },
+    /// Which version there is and how large it is, once that is known.
+    Ready { newest: Option<(String, u64)>, password: bool },
     Getting { done: u64, total: u64 },
     Putting { password: bool },
     Done { opens: bool },
@@ -33,7 +34,7 @@ pub enum Part {
 
 pub fn sample(what: &str) -> Option<Page> {
     Some(match what {
-        "ready" => Page::Ready { size: Some(88_700_000), password: true },
+        "ready" => Page::Ready { newest: Some(("1.2.3".into(), 88_700_000)), password: true },
         "getting" => Page::Getting { done: 41_000_000, total: 88_700_000 },
         "putting" => Page::Putting { password: true },
         "done" => Page::Done { opens: true },
@@ -118,7 +119,7 @@ impl View {
             logo,
             look: look(dark),
             system: system.to_owned(),
-            page: Page::Ready { size: None, password: true },
+            page: Page::Ready { newest: None, password: true },
             since: now,
             last: now,
             over: [0.0; 3],
@@ -285,16 +286,16 @@ impl View {
         self.centred(&mut say, &title, style(28.0, 36.0, 650), 360.0, 214.0, text);
         let high = self.centred(&mut say, &words, style(15.0, 22.0, 400), 320.0, 256.0, muted);
         match self.page.clone() {
-            Page::Ready { size, password } => {
+            Page::Ready { newest, password } => {
                 let label = format!("You're on {}", self.system);
                 let b = self.letters.block(&label, style(14.5, 20.0, 600), 300.0, Fit::End);
                 let chip = Rect { x: (W - b.w - 50.0) / 2.0, y: 256.0 + high + 22.0, w: b.w + 50.0, h: 38.0 };
                 say.round(chip, 19.0, fill);
                 say.dot(chip.x + 20.0, chip.y + 19.0, 4.5, INK.mix(Rgba::hex(0xffffff), if self.look.dark { 0.3 } else { 0.0 }));
                 self.letters.draw(&mut say, &b, chip.x + 33.0, chip.y + 9.0, text);
-                let foot = match (size, password) {
-                    (Some(n), true) => format!("Downloads {} MB. Your system asks for your password.", n.div_ceil(1_000_000)),
-                    (Some(n), false) => format!("Downloads {} MB. No password needed.", n.div_ceil(1_000_000)),
+                let foot = match (newest, password) {
+                    (Some((v, n)), true) => format!("Version {v}, {} MB. Your system asks for your password.", n.div_ceil(1_000_000)),
+                    (Some((v, n)), false) => format!("Version {v}, {} MB. No password needed.", n.div_ceil(1_000_000)),
                     (None, _) => String::new(),
                 };
                 self.centred(&mut say, &foot, style(13.0, 18.0, 400), 360.0, 456.0, muted);
