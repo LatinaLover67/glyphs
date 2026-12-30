@@ -172,6 +172,9 @@ struct Part {
     stale: bool,
 }
 
+/// A pixel of the light around the edge: which one, its place on the wheel, and how much of it is covered.
+type Dot = (u32, u8, u8);
+
 const PARTS: usize = 7;
 const P_LOG: usize = 0;
 const P_CONNECT: usize = 1;
@@ -220,7 +223,7 @@ pub struct Panel {
     level: f32,
     last: f64,
     glow: Glide,
-    ring: Option<((u32, u32), Vec<(u32, u8, u8)>)>,
+    ring: Option<((u32, u32), Vec<Dot>)>,
     shadow: Option<((u32, u32), Vec<u8>)>,
     sheet: Layer,
     began: bool,
@@ -421,6 +424,7 @@ impl Panel {
         x + r.w
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn round_button(&mut self, to: &mut Layer, hits: &mut Vec<(Rect, Hit)>, x: f32, y: f32, d: &str, h: Hit, dt: f32) {
         let l = look(self.dark);
         let (warm, down) = (self.warmth(&h, dt), self.pressed(&h));
@@ -629,11 +633,12 @@ impl Panel {
         let mut hits = Vec::new();
         let (y, mid) = (10.0 + (30.0 - LIVE.line) / 2.0, 25.0);
         if !s.running() && !self.listening() {
-            to.dot(32.0, mid, 10.0, l.good);
-            to.icon(CHECK, 25.5, mid - 6.5, 13.0, l.on_good);
+            let e = ease(SETTLE, (now - self.done.unwrap_or(-9.0)) / 0.4);
+            to.dot(32.0, mid, 10.0 * e, l.good.fade(e.min(1.0)));
+            to.icon(CHECK, 32.0 - 6.5 * e, mid - 6.5 * e, 13.0 * e, l.on_good.fade(e.min(1.0)));
             let b = self.letters.block("Done", LIVE, 200.0, Fit::End);
             self.letters.draw(&mut to, &b, 54.0, y, l.text);
-            return (to, hits, false);
+            return (to, hits, e != 1.0);
         }
         let caption = !s.voice.caption.is_empty();
         let words = match s.voice.status.as_str() {
@@ -889,9 +894,7 @@ impl Panel {
         }
         let mut moving = !cooling.is_empty() || self.done.is_some();
         if moving {
-            for i in P_CONNECT..PARTS {
-                self.parts[i].stale = true;
-            }
+            self.parts[P_CONNECT..].iter_mut().for_each(|p| p.stale = true);
         }
 
         // What changed is drawn anew, and what left keeps its last picture for a moment.
@@ -1045,7 +1048,7 @@ impl Panel {
         }
         let shadow = &self.shadow.as_ref().expect("made above").1;
         let rows = (down * k).round() as usize * w as usize;
-        for (p, a) in self.sheet.px.data_mut().chunks_exact_mut(4).skip(rows).zip(shadow) {
+        for (p, a) in self.sheet.px.data_mut().as_chunks_mut::<4>().0.iter_mut().skip(rows).zip(shadow) {
             if *a > 0 {
                 let a = *a as f32 * opacity;
                 (p[0], p[1], p[2], p[3]) = ((a * 0.031) as u8, (a * 0.055) as u8, (a * 0.086) as u8, a as u8);

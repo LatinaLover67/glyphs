@@ -197,8 +197,8 @@ impl App {
         let sheet = self.sheet.as_ref().expect("made above");
         // Safety: the bitmap was made with exactly this many bytes, and only this thread uses it.
         let to = unsafe { std::slice::from_raw_parts_mut(sheet.bits, from.data().len()) };
-        for (t, f) in to.chunks_exact_mut(4).zip(from.data().chunks_exact(4)) {
-            t.copy_from_slice(&[f[2], f[1], f[0], f[3]]);
+        for (t, f) in to.as_chunks_mut::<4>().0.iter_mut().zip(from.data().as_chunks::<4>().0) {
+            *t = [f[2], f[1], f[0], f[3]];
         }
         let blend = BLENDFUNCTION { BlendOp: AC_SRC_OVER as u8, BlendFlags: 0, SourceConstantAlpha: 255, AlphaFormat: AC_SRC_ALPHA as u8 };
         unsafe { UpdateLayeredWindow(self.child, None, None, Some(&sheet.size), Some(sheet.dc), Some(&POINT::default()), COLORREF(0), Some(&blend), ULW_ALPHA)? };

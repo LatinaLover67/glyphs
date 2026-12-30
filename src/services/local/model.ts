@@ -42,9 +42,9 @@ export class LocalModel {
     this.f = o.files ?? filesFor(this.o.platform, this.o.arch);
     this.hearing = new LocalServer({
       command: () => {
-        const exe = this.program();
-        if (!exe || !this.state.hears) throw new ModelError('missing');
-        return { exe, args: ['--model', this.path(this.f.speech), '--mmproj', this.path(this.f.ears), ...HEARING_ARGS] };
+        const exe = this.program(), pair = this.pair;
+        if (!exe || !pair) throw new ModelError('missing');
+        return { exe, args: ['--model', this.path(pair.speech), '--mmproj', this.path(pair.ears), ...HEARING_ARGS] };
       },
     });
   }
@@ -57,6 +57,13 @@ export class LocalModel {
   private get files(): RemoteFile[] {
     const { runner, ears, speech } = this.f;
     return [...(runner ? [runner] : []), ears, speech];
+  }
+
+  private has = ({ speech, ears }: { speech: RemoteFile; ears: RemoteFile }): boolean => existsSync(this.path(speech)) && existsSync(this.path(ears));
+
+  /** The two halves of the model that can be used now. */
+  private get pair(): { speech: RemoteFile; ears: RemoteFile } | null {
+    return this.has(this.f) ? this.f : this.f.before && this.has(this.f.before) ? this.f.before : null;
   }
 
   private get unpacked(): string {
@@ -75,7 +82,7 @@ export class LocalModel {
     const total = this.files.reduce((n, f) => n + f.size, 0);
     if (!this.f.runner) return { status: 'unsupported', hears: false, done: 0, total, error: '' };
     const runs = this.program() !== null;
-    if (runs && existsSync(this.path(this.f.speech)) && existsSync(this.path(this.f.ears))) return { status: 'ready', hears: true, done: total, total, error: '' };
+    if (runs && this.pair) return { status: 'ready', hears: true, done: total, total, error: '' };
     const done = this.files.reduce((n, f) => n + (f === this.f.runner && runs ? f.size : present(f, this.path(f))), 0);
     return { status: this.job ? 'downloading' : 'absent', hears: false, done, total, error: this.error };
   }
@@ -112,6 +119,27 @@ export class LocalModel {
     }
   }
 
+  /**
+   * After an update of Glyphs that brought another model: gets it quietly, while the one from before
+   * goes on working, and clears that away the next time. If it does not work now, it does another time.
+   */
+  async renew(): Promise<void> {
+    const { before, ears, speech } = this.f;
+    if (!before || this.job || this.state.status !== 'ready') return;
+    if (this.has(this.f)) {
+      for (const f of [before.speech, before.ears]) rmSync(this.path(f), { force: true });
+      return;
+    }
+    const job = (this.job = new AbortController());
+    try {
+      const { bavail, bsize } = await statfs(this.o.dir);
+      if (bavail * bsize < ears.size + speech.size + SPARE_BYTES) return;
+      for (const f of [ears, speech]) await download(f, this.path(f), { fetch: this.o.fetch, signal: job.signal, onBytes: () => {} });
+    } catch { /* another time */ } finally {
+      this.job = null;
+    }
+  }
+
   /** What has arrived so far stays, so that it can go on from there. */
   pause(): void {
     this.job?.abort();
@@ -121,7 +149,8 @@ export class LocalModel {
     this.stop();
     this.error = '';
     // Only what this class put there.
-    for (const f of this.files) for (const p of [this.path(f), `${this.path(f)}.part`]) rmSync(p, { force: true });
+    const { before } = this.f;
+    for (const f of [...this.files, ...(before ? [before.speech, before.ears] : [])]) for (const p of [this.path(f), `${this.path(f)}.part`]) rmSync(p, { force: true });
     for (const p of [this.unpacked, `${this.unpacked}.part`]) rmSync(p, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     this.show();
   }

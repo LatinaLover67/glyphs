@@ -111,6 +111,36 @@ test('installing: progress, a pause that keeps what is there, and removing every
   assert.ok(existsSync(join(dir, 'not-ours.txt')) && !existsSync(join(dir, 's.gguf')) && !existsSync(join(dir, 'run')));
 });
 
+test('another model after an update: the old one goes on working until the new one is here', async () => {
+  const dir = join(temp, 'renewed');
+  const data = { 's.gguf': Buffer.alloc(400, 1), 'e.gguf': Buffer.alloc(300, 2), 'old-s.gguf': Buffer.alloc(900, 3), 'old-e.gguf': Buffer.alloc(800, 4), 'run.zip': Buffer.alloc(200, 5) };
+  const f = (n: keyof typeof data): RemoteFile => file(n, data[n]);
+  const old = { speech: f('old-s.gguf'), ears: f('old-e.gguf'), runner: f('run.zip') };
+  const unpack = async (_archive: string, into: string): Promise<void> => { mkdirSync(join(into, 'inner')); writeFileSync(join(into, 'inner', 'llama-server.exe'), ''); };
+  const s = shop(data), make = (files: object, fetch = s.fetch): LocalModel => new LocalModel({ dir, fetch, files: files as typeof old, platform: 'win32', arch: 'x64', onState: () => {}, unpack });
+  await make(old).install();
+  const now = { speech: f('s.gguf'), ears: f('e.gguf'), runner: old.runner, before: old };
+  const here = (): string[] => readdirSync(dir).filter((n) => n.endsWith('.gguf')).sort();
+
+  const offline = make(now, (async () => { throw new Error('no network'); }) as unknown as typeof globalThis.fetch);
+  assert.ok(offline.state.hears, 'it still hears with the old one');
+  const late = offline.renew();
+  offline.pause();
+  await late;
+  assert.deepEqual([offline.state.status, offline.state.error, here()], ['ready', '', ['old-e.gguf', 'old-s.gguf']]);
+
+  await make(now).renew();
+  assert.equal(here().length, 4, 'the old one may be in use right now');
+  const next = make(now);
+  await next.renew();
+  assert.deepEqual(here(), ['e.gguf', 's.gguf']);
+  assert.ok(next.state.hears);
+  next.remove();
+  assert.deepEqual(here(), []);
+  await next.renew();
+  assert.deepEqual(here(), [], 'nothing comes back that the user removed');
+});
+
 test('the natural voice comes by itself, speaks part by part, and goes again', async () => {
   const dir = join(temp, 'speaking'), data = { 'k.gguf': Buffer.alloc(3000, 4), 'm.gguf': Buffer.alloc(1500, 5) };
   const s = shop(data, 1), states: SpeakerState[] = [];

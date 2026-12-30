@@ -664,6 +664,7 @@ export async function startApp(options: AppOptions) {
   setTimeout(() => desk.start(), 3000).unref();
   // What broke off, for example without a network, carries on by itself.
   setTimeout(getSpeaker, 20_000).unref();
+  if (!options.dataDir) setTimeout(() => void local.renew(), 30_000).unref();
   setInterval(getSpeaker, 15 * 60_000).unref();
   if (options.welcome && !options.hidden && !settings.get().welcomed) {
     openSettings('welcome');

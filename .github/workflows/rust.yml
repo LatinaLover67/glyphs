@@ -34,7 +34,7 @@ jobs:
         run: |
           bash rust/font.sh
           cd rust/panel
-          { cargo test --release && cargo clippy --release -- -D warnings && cargo build --release; } > ../../build.txt 2>&1 || BAD=1
+          { cargo test --release && cargo build --release; RAN=$?; cargo clippy --release -- -D warnings; test $RAN = 0; } > ../../build.txt 2>&1 || BAD=1
           grep -vE '^ *(Compiling|Downloaded|Downloading|Updating|Locking|Adding|Checking) ' ../../build.txt > ../../short.txt || true
           ls -l target/release/glyphs-panel* >> ../../short.txt 2>/dev/null || true
           cd ../.. && node test/ci/report.mjs "Build ${{ runner.os }}" short.txt

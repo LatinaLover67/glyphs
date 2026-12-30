@@ -13,6 +13,8 @@ export interface ModelFiles {
   speech: RemoteFile;
   ears: RemoteFile;
   runner: RemoteFile | undefined;
+  /** What did the same in earlier versions. It goes on working until the new ones are here. */
+  before?: { speech: RemoteFile; ears: RemoteFile };
 }
 
 const HUB = 'https://huggingface.co/ggml-org';
