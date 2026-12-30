@@ -1,16 +1,19 @@
 /**
- * Builds the panel in Rust: node rust/build.mjs [--only-font]
+ * Builds a program in Rust: node rust/build.mjs [install] [--only-font]
  *
- * It needs Rust, and on Windows the C++ build tools. Without this program Glyphs shows
- * the panel as a page, so nobody has to have them. GitHub builds it for every release.
+ * That is the panel, or with "install" the installer for Linux. It needs Rust, and on Windows the
+ * C++ build tools. Without the panel Glyphs shows it as a page, so nobody has to have them.
+ * GitHub builds both for every release.
  */
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const panel = join(dirname(fileURLToPath(import.meta.url)), 'panel');
+const rust = dirname(fileURLToPath(import.meta.url)), installer = process.argv.includes('install');
+const panel = join(rust, installer ? 'install' : 'panel'), program = installer ? 'the installer for Linux' : 'glyphs-panel.exe';
 
 /** The typeface of Glyphs, Instrument Sans (SIL Open Font License 1.1), as one file that can be thick and thin. */
 const from = 'https://raw.githubusercontent.com/google/fonts/830874326c27dfb33a81dc98b5476bd05a961fe6/ofl/instrumentsans';
@@ -27,12 +30,20 @@ for (const [name, there, sum] of [
     writeFileSync(file, data);
   }
 }
+if (installer) {
+  // Its picture is drawn by the same program as all the others.
+  const { makeIcons } = await import('../scripts/icons.mjs');
+  const icons = mkdtempSync(join(tmpdir(), 'glyphs-icons-'));
+  await makeIcons(icons);
+  copyFileSync(join(icons, 'icon.png'), join(panel, 'icon.png'));
+  rmSync(icons, { recursive: true });
+}
 if (process.argv.includes('--only-font')) process.exit();
 
 const cargo = (args, more = {}) => execFileSync('cargo', args, { cwd: panel, encoding: 'utf8', maxBuffer: 1e8, ...more });
 /** Then it needs nothing on the computer that Windows does not come with. */
 const flags = process.platform === 'win32' ? '-C target-feature=+crt-static' : '';
-cargo(['build', '--release', '--locked'], { stdio: 'inherit', env: { ...process.env, RUSTFLAGS: process.env.RUSTFLAGS ?? flags } });
+cargo(['build', '--release', '--locked'], { stdio: 'inherit', env: { ...process.env, GLYPHS_REPO: JSON.parse(readFileSync(join(rust, '..', 'package.json'), 'utf8')).updates, RUSTFLAGS: process.env.RUSTFLAGS ?? flags } });
 
 // ---- The licences of what is in it ------------------------------------------------------
 const host = /^host: (.*)$/m.exec(execFileSync('rustc', ['-vV'], { encoding: 'utf8' }))[1];
@@ -51,6 +62,6 @@ const texts = packages.filter((p) => used.has(p.id) && p.id !== resolve.root).so
   return `${p.name} ${p.version} (${p.license})\n${text || `By ${p.authors.join(', ') || 'its authors'}. It comes without a licence file. Its text is published at ${p.repository}`}\n`;
 });
 const line = `\n${'-'.repeat(72)}\n\n`;
-const std = 'The standard library of Rust, which is part of glyphs-panel.exe (MIT or Apache-2.0)\nCopyright (c) The Rust Project Contributors. Its text is published at https://github.com/rust-lang/rust\n';
-writeFileSync(join(panel, 'target', 'release', 'LICENSES.txt'), [std, `Instrument Sans in glyphs-panel.exe\n${readFileSync(join(panel, 'OFL.txt'), 'utf8').trim()}\n`, ...texts].join(line));
+const std = 'The standard library of Rust, which is part of ' + program + ' (MIT or Apache-2.0)\nCopyright (c) The Rust Project Contributors. Its text is published at https://github.com/rust-lang/rust\n';
+writeFileSync(join(panel, 'target', 'release', 'LICENSES.txt'), [std, `Instrument Sans in ${program}\n${readFileSync(join(panel, 'OFL.txt'), 'utf8').trim()}\n`, ...texts].join(line));
 console.log(`licences of ${texts.length} parts`);

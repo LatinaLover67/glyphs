@@ -78,6 +78,56 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
+  # The installer for Linux: on both kinds of chips, and in its window with a small package to install.
+  installer:
+    strategy:
+      fail-fast: false
+      matrix:
+        include: [{ os: ubuntu-22.04, arch: x64 }, { os: ubuntu-22.04-arm, arch: arm64 }]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: 26
+      - name: Build and test
+        env:
+          RUSTFLAGS: -D warnings
+          CARGO_TERM_COLOR: never
+        run: |
+          node rust/build.mjs install --only-font
+          cd rust/install
+          LOCKED=--locked; if [ ! -e Cargo.lock ]; then cargo generate-lockfile > /dev/null 2>&1; LOCKED=; gzip -9c Cargo.lock | base64 -w 600 > ../../lock.txt; fi
+          { cargo test --release $LOCKED && node ../build.mjs install; RAN=$?; cargo clippy --release -- -D warnings; test $RAN = 0; } > ../../build.txt 2>&1 || BAD=1
+          grep -vE '^ *(Compiling|Downloaded|Downloading|Updating|Locking|Adding|Checking) ' ../../build.txt > ../../short.txt || true
+          ls -l target/release/glyphs-install >> ../../short.txt 2>/dev/null || true
+          objdump -T target/release/glyphs-install 2>/dev/null | grep -o 'GLIBC_[0-9.]*' | sort -Vu | tail -1 >> ../../short.txt || true
+          cd ../.. && node test/ci/report.mjs "Build ${{ matrix.arch }}" short.txt
+          test -z "$BAD"
+      - name: What it was built from
+        if: always() && matrix.arch == 'x64'
+        run: if [ -e lock.txt ]; then node test/ci/report.mjs Lock lock.txt; fi
+      - name: In its window
+        run: |
+          sudo apt-get update -qq > /dev/null; sudo apt-get install -y -qq imagemagick xvfb xdotool openbox policykit-1 libxkbcommon-x11-0 > /dev/null 2>&1
+          P=$PWD/rust/install/target/release/glyphs-install
+          node scripts/linux-installer.mjs --x64=$P --arm64=$P --out=one > said.txt 2>&1
+          timeout 200 bash test/ci/installer.sh ${{ matrix.arch }} >> said.txt 2>&1 || BAD=1
+          node test/ci/report.mjs "Window ${{ matrix.arch }}" said.txt
+          test -z "$BAD"
+      - name: What it looks like
+        if: always() && matrix.arch == 'x64'
+        run: |
+          for l in dark light; do for p in ready getting putting done failed; do rust/install/target/release/glyphs-install picture $p shots-$p-$l.png 1 $l; done; done
+          montage shots-ready-dark.png shots-getting-dark.png shots-putting-dark.png shots-done-dark.png shots-ready-light.png shots-getting-light.png shots-failed-light.png shots-done-light.png -tile 4x2 -geometry +6+6 -background '#30343c' look.png
+          node test/ci/report.mjs Look look.png 20
+      - name: What its window looked like
+        if: always() && matrix.arch == 'x64'
+        run: node test/ci/report.mjs Seen seen.png 14
+
   # The whole app with it, and with the page that takes over where it does not work.
   app:
     needs: panel

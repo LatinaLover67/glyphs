@@ -22,6 +22,7 @@ native/.blood/
 
 /tinyasr/
 target/
-/rust/panel/font.ttf
-/rust/panel/OFL.txt
+/rust/*/font.ttf
+/rust/*/OFL.txt
+/rust/install/icon.png
 /shots/
