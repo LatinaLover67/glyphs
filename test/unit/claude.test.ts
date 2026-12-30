@@ -59,7 +59,7 @@ test('answers, questions and garbled replies', () => {
   assert.equal(q.calls[0]!.name, 'ask_user');
   parseCall('ask_user', q.calls[0]!.arguments);
   // Cut off or senseless: neither an answer nor a move, so it is asked again.
-  for (const bad of ['{"say":"Go on","do":[["click",1', '{"say":"Go on","do":[["dance"]]}', '{"say":"Go on","do":[["click","here"]]}', '{}']) assert.deepEqual(readClaude(bad), { text: '', calls: [], next: '' });
+  for (const bad of ['{"say":"Go on","do":[["click",1', '{"say":"Go on","do":[["dance"]]}', '{"say":"Go on","do":[["click",""]]}', '{}']) assert.deepEqual(readClaude(bad), { text: '', calls: [], next: '' });
   assert.equal(readClaude('{"say":"x","do":[["key","tab"],["dance"],["key","enter"]]}').calls.length, 1);
 });
 

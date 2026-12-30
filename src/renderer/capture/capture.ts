@@ -1,4 +1,5 @@
 import type { CaptureCalls, GrabOptions, GrabResult } from '../../services/capture/protocol.ts';
+import { atRest, BIG } from '../../services/capture/rest.ts';
 import { cover } from '../../services/capture/view.ts';
 import { serve } from '../serve.ts';
 
@@ -14,11 +15,6 @@ import { serve } from '../serve.ts';
 const SIG_W = 96;
 const SIG_H = 54;
 const MEMO_W = 640;
-const REACT_MS = 220;
-/** So many of the small squares of the signature are a menu, a page or a window. Fewer are a loading circle or a moving picture, which may go on for ever. */
-const BIG = 40;
-/** After this long, only something big is still waited for. */
-const SMALL_MS = 350;
 
 let stream: MediaStream | null = null;
 let reader: ReadableStreamDefaultReader<VideoFrame> | null = null;
@@ -123,7 +119,7 @@ const calls: CaptureCalls = {
         ctx.fillRect(c.x, c.y, c.width, c.height);
       }
 
-      memo = snapshot(frame);
+      if (!o.passing) memo = snapshot(frame);
       const blob = await canvas.convertToBlob({ type: 'image/jpeg', quality: o.quality });
       return { jpeg: new Uint8Array(await blob.arrayBuffer()), width: w, height: h, tookMs: performance.now() - t0 };
     } finally {
@@ -131,12 +127,11 @@ const calls: CaptureCalls = {
     }
   },
 
-  async settle({ since, quietMs, maxMs }) {
+  async settle(o) {
     const t0 = Date.now();
     for (;;) {
-      const now = Date.now(), changed = lastChange >= since;
-      // Something that has not reacted by now is probably not going to.
-      if (now - t0 >= maxMs || (changed ? now - (now - since > Math.max(SMALL_MS, 2 * quietMs) ? lastBig : lastChange) >= quietMs : now - t0 >= Math.max(REACT_MS, quietMs))) return changed;
+      const over = atRest(o, t0, Date.now(), { change: lastChange, big: lastBig });
+      if (over !== null) return over;
       await new Promise((r) => setTimeout(r, 12));
     }
   },

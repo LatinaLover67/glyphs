@@ -62,7 +62,7 @@ function run(req: EyesRequest): unknown {
       };
       const p = eyes.picture(box, own);
       last.squares = squares();
-      memo = { ...p, data: Buffer.from(p.data) };
+      if (!req.passing) memo = { ...p, data: Buffer.from(p.data) };
       for (const m of hide) {
         const c = cover({ x: area.x + m.x * area.width - box.x, y: area.y + m.y * area.height - box.y, width: m.width * area.width, height: m.height * area.height });
         const left = Math.max(0, c.x), right = Math.min(box.width, c.x + c.width);

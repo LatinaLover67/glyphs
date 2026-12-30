@@ -241,7 +241,9 @@ export class InputController extends EventEmitter<Events> implements InputPort {
         await new Promise((ok) => setTimeout(ok, 70));
       }
       if (op.kind === 'drag') {
-        const ms = Math.max(250, glideMs(Math.hypot(op.to.x - op.from.x, op.to.y - op.from.y), this.d.settings().control.cursorSpeed));
+        const { cursorSpeed } = this.d.settings().control;
+        // It starts and ends gently at any speed, and rests before letting go. So nothing is flung.
+        const ms = Math.max(cursorSpeed === 'instant' ? 120 : 250, glideMs(Math.hypot(op.to.x - op.from.x, op.to.y - op.from.y), cursorSpeed));
         this.d.onGlide(op.to, ms + 100, label);
         this.pointer = op.to;
         return await this.run(this.toNative(op, ms), ms + 5000);
@@ -297,7 +299,7 @@ export class InputController extends EventEmitter<Events> implements InputPort {
       case 'scroll': return { ...op, at: n(op.at) };
       case 'drag': return { kind: 'drag', from: n(op.from), to: n(op.to), durationMs };
       case 'type': return { kind: 'type', text: op.text, delayMs: this.d.settings().control.typingDelayMs };
-      case 'keys': return { kind: 'keys', combos: op.combos, delayMs: 45 };
+      case 'keys': return { kind: 'keys', combos: op.combos, delayMs: this.d.settings().control.cursorSpeed === 'instant' ? 25 : 45 };
     }
   }
 

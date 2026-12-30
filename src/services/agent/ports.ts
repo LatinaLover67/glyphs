@@ -3,6 +3,7 @@ import type { MouseButton, Point, WindowInfo } from '../input/driver.ts';
 import type { KeyCombo, Modifier } from '../input/keys.ts';
 import type { Rect } from '../input/protocol.ts';
 import type { UiElement } from '../ui-tree/types.ts';
+import type { Settling } from '../capture/rest.ts';
 
 /**
  * What the agent engine needs from the rest of the app. The engine knows
@@ -29,6 +30,8 @@ export interface Observation {
   /** The picture, as a data URL. */
   images: string[];
   elements: Map<string, UiElement>;
+  /** The controls are read while Claude already looks at the picture. Until this is over, `elements` may be empty. */
+  ready?: Promise<void>;
   truncated: boolean;
   windows: Map<string, WindowInfo>;
   front: WindowInfo | null;
@@ -40,12 +43,12 @@ export interface Perception {
   start(): Promise<void>;
   stop(): void;
   /** The image has exactly the size of `frame` and shows the part of the screen around the front window. */
-  /** `behind`: also what our own panel covers. */
-  observe(o: { frame: { width: number; height: number }; screen?: number; behind?: boolean }, signal: AbortSignal): Promise<Observation>;
+  /** `behind`: also what our own panel covers. `passing`: only a picture on the way, without the controls; `drift` still compares with the one before. */
+  observe(o: { frame: { width: number; height: number }; screen?: number; behind?: boolean; passing?: boolean }, signal: AbortSignal): Promise<Observation>;
   /** The same without a picture: which window is in front, and all its controls. Takes a fraction of the time. */
   controls(signal: AbortSignal): Promise<Observation>;
   /** Resolves once the screen has reacted to what was done at `since` and is at rest again. False when nothing changed at all. */
-  settle(o: { since: number; quietMs: number; maxMs: number }, signal: AbortSignal): Promise<boolean>;
+  settle(o: Settling, signal: AbortSignal): Promise<boolean>;
   /** How much the area around a point changed since the last observation, 0 to 1. */
   drift(at: Point): Promise<number>;
   controlAt(at: Point): Promise<UiElement | null>;

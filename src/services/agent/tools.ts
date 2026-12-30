@@ -24,6 +24,7 @@ export const toolSchemas = {
     description: 'Click a control or a point on the screen.',
     schema: z.object({
       element, x, y,
+      called: z.string().max(200).optional().describe('The name of a control that may only come up now. It is waited for.'),
       button: z.enum(['left', 'right', 'middle']).default('left'),
       count: z.number().int().min(1).max(3).default(1).describe('2 for a double click, 3 to select a line.'),
       modifiers: z.array(z.string()).default([]).describe('Keys to hold, such as ["ctrl"].'),

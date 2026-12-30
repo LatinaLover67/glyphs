@@ -160,7 +160,7 @@ export function createWaylandEyes(x: X11 | null) {
     }
   }
 
-  async function grab({ region: r, hide }: Extract<EyesRequest, { t: 'grab' }>): Promise<{ data: Buffer; width: number; height: number }> {
+  async function grab({ region: r, hide, passing }: Extract<EyesRequest, { t: 'grab' }>): Promise<{ data: Buffer; width: number; height: number }> {
     if (!look) throw new Error('The screen is not being looked at.');
     const f = recent = await look.now(bared ? Date.now() + LIFTED_MS : 0);
     const left = Math.round(r.x * f.width), top = Math.round(r.y * f.height), width = Math.max(8, Math.round(r.width * f.width)), height = Math.max(8, Math.round(r.height * f.height));
@@ -170,7 +170,7 @@ export function createWaylandEyes(x: X11 | null) {
       if (to > from) f.data.copy(data, (y * width + from - left) * 4, (y + top) * f.stride + from * 4, (y + top) * f.stride + to * 4);
     }
     last.squares = squares();
-    memo = { frame: { data: Buffer.from(data), width, height, stride: width * 4 }, left, top, width, height };
+    if (!passing) memo = { frame: { data: Buffer.from(data), width, height, stride: width * 4 }, left, top, width, height };
     const paint = (box: Box): void => {
       const c = cover({ x: box.x - left, y: box.y - top, width: box.width, height: box.height });
       const a = Math.max(0, c.x), b = Math.min(width, c.x + c.width);

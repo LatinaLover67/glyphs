@@ -8,6 +8,7 @@ import type { Claude } from '../claude/claude.ts';
 import { FRAME, type Reply } from '../claude/talk.ts';
 import { ModelError } from '../local/errors.ts';
 import type { UiElement } from '../ui-tree/types.ts';
+import { called, namesOf, sameName } from './called.ts';
 import { Conversation, type ToolCall, type Turn } from './conversation.ts';
 import { describe } from './describe.ts';
 import { apply, readLesson, sayLesson } from './lessons.ts';
@@ -101,6 +102,17 @@ const OWN_BAR = ({ what, site }: { what: string; site: string }): string => `loo
 const PASTED = 'Pasted. A file manager may take a second to show it. It worked unless a window asks something, so do not refresh or paste again.';
 const CLOSED = 'That is closed now, unless it asks about something. Do not open it again to check.';
 
+/** Their name says what they do, whatever they look like. A file or a field with the same name can be another one. */
+const SAYS = new Set(['button', 'splitbutton', 'checkbox', 'radio', 'switch', 'tab']);
+/** So long a control may take to come up that is clicked by its name. */
+const CALLED_MS = 4000;
+/** A window that has shown no control at all by then is not going to. */
+const NAMELESS_MS = 1200;
+/** So many pictures one answer may ask for on the way. */
+const LOOKS = 8;
+/** A screen that never rests is a video or a game, and waiting for it is no use. */
+const RESTLESS_MS = 900;
+
 interface Batch { ran: { call: ToolCall; text: string }[]; look: boolean; halted: boolean; changed: boolean }
 
 let nextId = 0;
@@ -128,6 +140,14 @@ export class AgentEngine {
   /** Claude itself wants to look, and not because something was done. */
   private behind = false;
   private actedSinceLook = false;
+  /** What Claude has seen last, with what was on the screen then. */
+  private pictured: Observation | null = null;
+  /** When that was. */
+  private lookedAt = 0;
+  /** Claude wants a picture at this point of its moves. It is taken before the next one, or is the one that comes anyway. */
+  private glance = false;
+  /** The pictures on the way since then. */
+  private glances: string[] = [];
   /** When the last action began. */
   private actedAt = 0;
   /** A window or page was just opened, and takes longer to be complete than a menu. */
@@ -299,7 +319,8 @@ export class AgentEngine {
   private async run(): Promise<void> {
     this.stopping = false;
     this.blocked = null;
-    this.observation = null;
+    this.observation = this.pictured = null;
+    this.glances = [];
     this.trail = [];
     this.toldToAdd = false;
     this.typed = { text: '', window: '' };
@@ -866,11 +887,25 @@ export class AgentEngine {
   private async look(note: string): Promise<void> {
     const screen = this.screenWanted, behind = this.behind;
     this.screenWanted = undefined;
-    this.behind = false;
-    this.observation = await this.d.perception.observe({ frame: FRAME, screen, behind }, this.turn.signal);
+    this.behind = this.glance = false;
+    this.lookedAt = Date.now();
+    this.pictured = this.observation = await this.d.perception.observe({ frame: FRAME, screen, behind }, this.turn.signal);
     this.check();
     this.actedSinceLook = false;
-    this.conversation.add({ role: 'observation', text: describe(this.observation, note), images: this.observation.images });
+    const before = this.glances.splice(0);
+    this.conversation.add({ role: 'observation', text: describe(this.observation, note, before.length), images: [...before, ...this.observation.images] });
+  }
+
+  /** A picture between two moves of the same answer. Claude gets all of them together at the end. */
+  private async peek(): Promise<void> {
+    this.glance = this.behind = false;
+    if (this.glances.length >= LOOKS) return;
+    await this.settle();
+    const { images } = await this.d.perception.observe({ frame: FRAME, passing: true }, this.turn.signal);
+    this.check();
+    this.glances.push(...images);
+    // Claude did not see this yet when it chose the next place to click.
+    this.clicked = true;
   }
 
   // ---- Thinking --------------------------------------------------------------
@@ -880,7 +915,7 @@ export class AgentEngine {
     for (let attempt = 1; ; attempt++) {
       this.check();
       this.phase('thinking', this.d.state().status || 'Thinking');
-      this.clicked = false;
+      this.clicked = this.glance = false;
       const batch: Batch = (this.batch = { ran: [], look: false, halted: false, changed: true });
       let doing = Promise.resolve(), next = '', waits = false, broken: unknown = null;
       try {
@@ -954,6 +989,8 @@ export class AgentEngine {
       batch.halted = true;
       return note(`Error: ${(err as Error).message}`);
     }
+    await this.observation?.ready;
+    if (this.glance) await this.peek();
     // What was just opened has to be there before anything is typed into it.
     if (this.opening && !['open_app', 'wait', 'set_plan'].includes(parsed.name)) await this.settle();
     const along = batch.ran.length > 0;
@@ -968,7 +1005,7 @@ export class AgentEngine {
   private async settle(any = false): Promise<boolean> {
     const { opening } = this;
     this.opening = false;
-    return this.d.perception.settle({ since: this.actedAt, quietMs: opening ? 300 : any ? 0 : 100, maxMs: opening ? 3000 : 1500 }, this.turn.signal);
+    return this.d.perception.settle({ since: this.actedAt, quietMs: opening ? 300 : any ? 0 : 100, maxMs: opening ? 3000 : RESTLESS_MS }, this.turn.signal);
   }
 
   /** Whether the last moves can be believed without another picture. A click that changed nothing on the screen may have missed. */
@@ -1014,9 +1051,9 @@ export class AgentEngine {
   }
 
   /** Smallest listed control that contains the point. */
-  private listedAt(p: Point): UiElement | null {
+  private listedAt(p: Point, o = this.observation): UiElement | null {
     let best: UiElement | null = null;
-    for (const e of this.observation?.elements.values() ?? []) {
+    for (const e of o?.elements.values() ?? []) {
       const b = e.bounds;
       if (p.x < b.x || p.y < b.y || p.x > b.x + b.width || p.y > b.y + b.height) continue;
       if (!best || b.width * b.height < best.bounds.width * best.bounds.height) best = e;
@@ -1036,7 +1073,7 @@ export class AgentEngine {
     this.touch = null;
     try {
       switch (call.name) {
-        case 'click': return await this.click(call.args);
+        case 'click': return await (call.args.called ? this.clickCalled(call.args.called, call.args) : this.click(call.args));
         case 'move': {
           const at = this.where(call.args);
           return await this.perform({ kind: 'move', at }, call.args.why || 'Hover', 'Moved the pointer.');
@@ -1069,7 +1106,7 @@ export class AgentEngine {
         }
         case 'look':
           this.screenWanted = call.args.screen;
-          this.behind = true;
+          this.behind = this.glance = true;
           return { text: 'A new image follows.', look: true };
         case 'wait':
           this.phase('acting', call.args.why || 'Waiting');
@@ -1090,13 +1127,13 @@ export class AgentEngine {
     }
   }
 
-  /** A short wait between two moves is over once the screen has followed and is at rest. A long one is meant for a download and the like. */
+  /** A wait is over once something large has changed on the screen and is at rest. A very long one is meant for a download and the like. */
   private async waitFor(seconds: number): Promise<void> {
-    if (seconds > 3 || !this.actedSinceLook) return this.d.sleep(seconds * 1000, this.turn.signal);
-    // A page is blank for a moment before it is there.
-    const quietMs = seconds > 1 ? 400 : 150;
+    if (seconds > 10) return this.d.sleep(seconds * 1000, this.turn.signal);
+    // A page is blank for a moment before it is there, and a button that lights up is not yet what it does. Looking too early costs a whole answer.
+    const quietMs = seconds > 1 ? 600 : 150, since = this.actedSinceLook ? this.actedAt : this.lookedAt;
     for (const end = Date.now() + seconds * 1000; Date.now() < end;) {
-      if (await this.d.perception.settle({ since: this.actedAt, quietMs, maxMs: end - Date.now() }, this.turn.signal)) return;
+      if (await this.d.perception.settle({ since, quietMs, maxMs: end - Date.now(), big: seconds > 1 }, this.turn.signal)) return;
       await this.d.sleep(30, this.turn.signal);
     }
   }
@@ -1119,14 +1156,57 @@ export class AgentEngine {
 
   /** The next key of a keypad: the control is there as before, and just like the one that was clicked last. Such a click changes nothing about the others. */
   private async onSamePad(at: Point): Promise<boolean> {
-    const last = this.clickedOn, listed = this.listedAt(at);
+    const last = this.clickedOn, { pictured } = this, listed = this.listedAt(at, pictured);
     if (!last || !listed?.name || listed.role !== 'button' || last.role !== 'button') return false;
     const [live, front] = await Promise.all([this.d.perception.controlAt(at).then(hit), this.d.perception.frontWindow()]);
     this.check();
     const near = (x: number, y: number): boolean => Math.abs(x - y) <= 2;
     const same = (p: UiElement, q: UiElement): boolean => near(p.bounds.width, q.bounds.width) && near(p.bounds.height, q.bounds.height);
-    return front?.id === this.observation?.front?.id && live?.name === listed.name && live.role === listed.role && same(live, last) &&
+    return front?.id === pictured?.front?.id && live?.name === listed.name && live.role === listed.role && same(live, last) &&
       near(live.bounds.x, listed.bounds.x) && near(live.bounds.y, listed.bounds.y);
+  }
+
+  /** Whether the control that Claude saw there is still the same one. It may look different by now, such as a button that can be pressed at last. */
+  private async stillThere(at: Point): Promise<boolean> {
+    const { pictured } = this, listed = this.listedAt(at, pictured);
+    if (!listed?.name || !SAYS.has(listed.role)) return false;
+    const [live, front] = await Promise.all([this.d.perception.controlAt(at).then(hit), this.d.perception.frontWindow()]);
+    this.check();
+    const near = (x: number, y: number): boolean => Math.abs(x - y) <= 2, p = listed.bounds, q = live?.bounds;
+    return front?.id === pictured?.front?.id && live?.name === listed.name && live.role === listed.role && live.enabled && (live.state ?? '') === (listed.state ?? '') && (live.value ?? '') === (listed.value ?? '') &&
+      near(p.x, q!.x) && near(p.y, q!.y) && near(p.width, q!.width) && near(p.height, q!.height);
+  }
+
+  /** Clicks what has this name as soon as it is there, stands still and is not covered. So Claude can plan past what it has not seen yet. */
+  private async clickCalled(name: string, a: Extract<ParsedCall, { name: 'click' }>['args']): Promise<Outcome> {
+    const place = (e?: UiElement): string => (e ? Object.values(e.bounds).map(Math.round).join() : '');
+    const before = this.observation ? called(this.observation.elements, name) : [];
+    let seen = before.length === 1 ? place(before[0]![1]) : '', last = new Map<string, UiElement>();
+    this.phase('acting', a.why || `Click ${name}`);
+    for (let waited = 0, end = Date.now() + CALLED_MS; waited < CALLED_MS && Date.now() < end; waited += 40) {
+      const now = await this.d.perception.controls(this.turn.signal);
+      this.check();
+      last = now.elements;
+      const found = called(now.elements, name);
+      if (found.length > 1) return { text: `Not clicked: there are ${found.length} things called "${name}" here. Give the position of the right one.`, look: true, halt: true };
+      const [id, e] = found[0] ?? [];
+      if (e && place(e) === seen) {
+        const live = hit(await this.d.perception.controlAt({ x: e.bounds.x + e.bounds.width / 2, y: e.bounds.y + e.bounds.height / 2 }));
+        this.check();
+        if (!live || sameName(live.name, name)) {
+          // The positions Claude gives still belong to its picture.
+          const { elements, front, windows } = now;
+          this.observation = this.observation ? { ...this.observation, elements, front, windows, ready: undefined } : now;
+          this.actedSinceLook = this.clicked = true;
+          return this.click({ ...a, called: undefined, element: id });
+        }
+      }
+      seen = place(e);
+      if (!last.size && waited > NAMELESS_MS) break;
+      await this.d.sleep(40, this.turn.signal);
+    }
+    const names = namesOf(last);
+    return { text: `Not clicked: nothing called "${name}" can be clicked here.${names.length ? ` These can: ${names.join(', ')}.` : ' No names are known in this window, so give positions.'}`, look: true, halt: true };
   }
 
   private async click(a: Extract<ParsedCall, { name: 'click' }>['args']): Promise<Outcome> {
@@ -1136,7 +1216,7 @@ export class AgentEngine {
       if (this.clicked && !(await this.onSamePad(at))) {
         await this.d.perception.settle({ since: this.actedAt, quietMs: 60, maxMs: 600 }, this.turn.signal);
         this.check();
-        if ((await this.d.perception.drift(at)) > 0.2) return { text: 'Not clicked yet: look at the new screenshot first.', look: true, halt: true };
+        if ((await this.d.perception.drift(at)) > 0.2 && !(await this.stillThere(at))) return { text: 'Not clicked yet: look at the new screenshot first.', look: true, halt: true };
       }
       this.clicked = true;
     }

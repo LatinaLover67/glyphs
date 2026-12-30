@@ -2,7 +2,7 @@
 /// moves the mouse and presses keys. One program with two jobs, each in a process of its own.
 Package {
     name: "helper"
-    version: "0.21.0"
+    version: "0.22.0"
     entry: "helper.main"
     caps: [.Stdio, .Env, .Clock]
     deps: []

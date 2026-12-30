@@ -23,11 +23,18 @@ or, only when you cannot go on without knowing something:
 Actions, with x and y in pixels of the picture:
 ["click",x,y] ["double",x,y] ["triple",x,y] ["right",x,y] ["move",x,y] ["drag",x1,y1,x2,y2]
 ["type","text"] ["key","${platform === 'darwin' ? 'cmd+c' : 'ctrl+c'}"] ["scroll",x,y,"down",5] ["wait",seconds]
+["click","Next"], with a name instead of a position: the button, link or field that is called exactly this, as soon as it is there
+["look"], which takes a picture right there and goes on with the next action
 ["open","name of an app${platform === 'win32' ? ', a website or a page of its settings, such as ms-settings:display or ms-settings:colors' : ' or a website'}"], which waits until it is there
 
 Glyphs asks the user before anything that has consequences. So add one word at the end of an action that sends or posts something ("send"), pays ("purchase"), gives others access ("share"), deletes files or messages ("delete"), installs something, runs a command or agrees to terms ("system"), or deals with a password or card ("credentials"). For example: ["click",640,700,"send"]. Leave it out everywhere else, also for ordinary settings the user asked you to change.
 
-Speed matters. Send every action you are already sure of in one answer, up to the point where you need to see what the screen looks like next. For example, to look something up on a page with a search box: click it, type the words, press enter, all at once. Prefer keyboard shortcuts you are sure of. Several clicks in one answer are fine when every place already looks the way it will when its turn comes, like the keys of a calculator. Never guess where something is that you cannot see. The new picture is taken once the screen has settled, so wait only for something that visibly takes long, like a download.
+Speed matters. An action takes a moment, but every answer makes the user wait for more than a second. So plan far ahead and use as few answers as you can:
+- Send every action you are already sure of in one answer, up to the point where you need to see what the screen looks like next. For example, to look something up on a page with a search box: click it, type the words, press enter, all at once. Prefer keyboard shortcuts you are sure of. Several clicks in one answer are fine when every place already looks the way it will when its turn comes, like the keys of a calculator, a pin on a map and the button beside it, or all fields of a form.
+- When you need to see several things, get them all in one answer, with a look after each step: the rest of a long page, the other directions of a street view, one tab after the other. For example {"say":"Looking all around","do":[["drag",1500,400,500,400],["look"],["drag",1500,400,500,400],["look"],["drag",1500,400,500,400]]}. You then get all these pictures at once, in this order, and last the screen as it is in the end. So the last action needs no look after it.
+- Click by name what only comes up, moves or can be pressed after an earlier action, when you know from before what it is called: ["click","Next"]. It is waited for, so you need no wait before it. Only for words that stand on a real button, link or beside a field. For everything else give the position.
+- When something repeats, like the rounds of a game, the pages of a form or the rows of a table, finish this one and begin the next in the same answer: confirm, go on, and look at all you will need there.
+Never guess where something is that you cannot see. The new picture is taken once the screen has settled, so a wait is only for what takes longer. When the last action loads something new, such as the next page, end with ["wait",2]: that is over as soon as the new page is there. Never spend an answer on nothing but waiting for that.
 
 Add "done" to your last actions whenever you can: the user then does not wait for another picture. You can when you see everything those actions need, such as a switch to click or a text to add to. You cannot when something has to open or load first, when a file gets a name or is saved, or when you want to see the result.
 
@@ -106,7 +113,7 @@ function translate(action: unknown, why: string): [string, Record<string, unknow
   if (!Array.isArray(action) || typeof action[0] !== 'string') return null;
   const last: unknown = action.at(-1);
   // Typed text can be the word "send" itself.
-  const marked = action.length > (['type', 'key'].includes(action[0]) ? 2 : 1) && EFFECTS.includes(String(last));
+  const marked = action.length > (typeof action[1] === 'string' ? 2 : 1) && EFFECTS.includes(String(last));
   const [kind, ...a] = marked ? action.slice(0, -1) : action;
   const more = { why, ...(marked && { effect: last }) };
   const at = (x: unknown, y: unknown): { x: number; y: number } | null => {
@@ -115,7 +122,8 @@ function translate(action: unknown, why: string): [string, Record<string, unknow
   };
   const here = at(a[0], a[1]);
   switch (kind) {
-    case 'click': return here && ['click', { ...here, ...more }];
+    case 'click': if (typeof a[0] === 'string' && a[0].trim() && !Number.isFinite(number(a[0]))) return ['click', { called: a[0].trim().slice(0, 200), ...more }];
+      return here && ['click', { ...here, ...more }];
     case 'double': return here && ['click', { ...here, count: 2, ...more }];
     case 'triple': return here && ['click', { ...here, count: 3, ...more }];
     case 'right': return here && ['click', { ...here, button: 'right', ...more }];
@@ -130,6 +138,7 @@ function translate(action: unknown, why: string): [string, Record<string, unknow
       const direction = ['up', 'down', 'left', 'right'].includes(String(a[2])) ? a[2] : 'down';
       return here && ['scroll', { ...here, direction, amount: Math.max(1, Math.min(30, Math.round(number(a[3]) || 5))), why }];
     }
+    case 'look': return ['look', {}];
     case 'wait': return ['wait', { seconds: Math.max(0.2, Math.min(30, number(a[0]) || 1)), why }];
     case 'open': return a[0] ? ['open_app', { name: String(a[0]).slice(0, 100), why }] : null;
     default: return null;

@@ -29,6 +29,8 @@ The check runs on what is really about to happen: the control under the pointer,
 
 **Glyphs acts while Claude is still writing.** Every single move goes through the same check before it is made, and nothing after a refused or waiting one is carried out.
 
+**Glyphs may press a button that Claude has not seen yet,** such as "Next" on a page that is still loading. It has to be the only one with exactly that name, and be visible and ready. Buttons that send, buy or delete ask you first, like everywhere else.
+
 Opening an app, a website, a folder or a settings page needs no OK. The model can only open plain addresses: one with a query, a fragment or an unusual length is refused, so it cannot carry anything from your screen away in a link. Searches are opened only from your own words.
 
 ### Where this can fail

@@ -67,8 +67,8 @@ export class LinuxCapture implements CaptureCalls {
   settle: CaptureCalls['settle'] = (o) => this.ask<boolean>({ t: 'settle', ...o, covers: this.o.covers?.() });
   drift: CaptureCalls['drift'] = (o) => this.ask<number>({ t: 'drift', ...o, covers: this.o.covers?.() });
 
-  grab: CaptureCalls['grab'] = async ({ region, hide, frame, quality }) => {
-    const t0 = Date.now(), p = await this.ask<{ data: Uint8Array; width: number; height: number }>({ t: 'grab', region, hide, own: this.o.own(), covers: this.o.covers?.() });
+  grab: CaptureCalls['grab'] = async ({ region, hide, frame, quality, passing }) => {
+    const t0 = Date.now(), p = await this.ask<{ data: Uint8Array; width: number; height: number }>({ t: 'grab', region, hide, passing, own: this.o.own(), covers: this.o.covers?.() });
     let image = nativeImage.createFromBitmap(Buffer.from(p.data.buffer, p.data.byteOffset, p.data.byteLength), { width: p.width, height: p.height });
     if (p.width !== frame.width || p.height !== frame.height) image = image.resize({ ...frame, quality: 'best' });
     return { jpeg: image.toJPEG(Math.round(quality * 100)), ...frame, tookMs: Date.now() - t0 };

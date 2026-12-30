@@ -41,10 +41,17 @@ export async function selfCheck(dist: string): Promise<boolean> {
   });
   await step('screen capture', async () => {
     if (waits?.ask) return 'waits until you allow it';
-    const signal = new AbortController().signal;
-    const o = await f.perception.observe({ frame: FRAME }, signal);
+    const signal = new AbortController().signal, took = (t: number): string => `${Math.round(performance.now() - t)} ms`;
+    await f.perception.observe({ frame: FRAME }, signal).then((first) => first.ready);
+    const t = performance.now(), o = await f.perception.observe({ frame: FRAME }, signal), picture = took(t);
+    await o.ready;
+    const controls = took(t), t2 = performance.now(), { images } = await f.perception.observe({ frame: FRAME, passing: true }, signal), passing = took(t2);
+    if (!images[0]) throw new Error('no picture on the way');
+    const t3 = performance.now();
+    await f.perception.settle({ since: Date.now(), quietMs: 100, maxMs: 900 }, signal);
+    const rest = took(t3);
     if (process.platform !== 'linux') await (await f.worker<CaptureCalls>('capture')).stop();
-    return `ready, ${o.image.width}x${o.image.height}, ${o.elements.size} controls in front`;
+    return `ready, ${o.image.width}x${o.image.height}, ${o.elements.size} controls in front, picture after ${picture}, controls after ${controls}, one on the way ${passing}, at rest after ${rest}`;
   });
   await step('voice window', async () => {
     await f.worker('voice');

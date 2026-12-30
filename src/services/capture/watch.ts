@@ -1,7 +1,8 @@
+import { atRest, BIG, type Settling } from './rest.ts';
+
 /** Tells whether something has changed on the screen, from a few small squares of it. The same rules as in the hidden window that other systems use. */
 export const COLS = 96, ROWS = 54;
 const DOTS = 4;
-const REACT_MS = 220, SMALL_MS = 350, BIG = 40;
 const LOOK_MS = 40;
 
 export const grey = (d: Buffer, i: number): number => (d[i]! * 29 + d[i + 1]! * 150 + d[i + 2]! * 77) >> 8;
@@ -24,7 +25,7 @@ const changed = (a: Float32Array, b: Float32Array): number => {
 };
 
 /** Waits until the screen has reacted and come to rest. `look` gives the squares as they are now. */
-export async function settle(look: () => Float32Array, last: { squares: Float32Array | null }, { since, quietMs, maxMs }: { since: number; quietMs: number; maxMs: number }): Promise<boolean> {
+export async function settle(look: () => Float32Array, last: { squares: Float32Array | null }, o: Settling): Promise<boolean> {
   const t0 = Date.now();
   let lastChange = 0, lastBig = 0;
   for (;;) {
@@ -32,8 +33,8 @@ export async function settle(look: () => Float32Array, last: { squares: Float32A
     last.squares = next;
     if (n > 3) lastChange = now;
     if (n > BIG) lastBig = now;
-    const reacted = lastChange >= since;
-    if (now - t0 >= maxMs || (reacted ? now - (now - since > Math.max(SMALL_MS, 2 * quietMs) ? lastBig : lastChange) >= quietMs : now - t0 >= Math.max(REACT_MS, quietMs))) return reacted;
+    const over = atRest(o, t0, now, { change: lastChange, big: lastBig });
+    if (over !== null) return over;
     await new Promise((r) => setTimeout(r, LOOK_MS));
   }
 }

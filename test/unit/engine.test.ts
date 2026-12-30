@@ -3,8 +3,10 @@ import { Timers } from '../../src/services/timers/timers.ts';
 import { test } from 'node:test';
 import { defaultSettings, mergeSettings, type Lesson } from '../../src/shared/settings.ts';
 import { initialState, type AppState, type OverlayEvent } from '../../src/shared/state.ts';
+import { called } from '../../src/services/agent/called.ts';
 import { AgentEngine } from '../../src/services/agent/engine.ts';
 import type { DesktopOp, Observation, OpResult, SystemDo, TimersPort } from '../../src/services/agent/ports.ts';
+import { atRest } from '../../src/services/capture/rest.ts';
 import type { Rect } from '../../src/services/input/protocol.ts';
 import { readClaude, tell } from '../../src/services/claude/talk.ts';
 import { askOf, Routines } from '../../src/services/agent/routines.ts';
@@ -19,7 +21,7 @@ const el = (name: string, x: number, role = 'button', over: Partial<UiElement> =
 const CLAUDE = { status: 'ready' as const, plan: 'pro', done: 0, total: 1, error: '', until: 0, models: [], model: 'sonnet' };
 const OUT = { claude: { ...CLAUDE, status: 'signed-out' as const } };
 
-interface Over { settings?: object; state?: Partial<AppState>; screen?: Rect; view?: Rect; noApps?: boolean; still?: boolean; drift?: number; plan?: { names: string[]; rest?: string; fails?: boolean; seek?: { what: string; site: string; anew: boolean } }; title?: string; routines?: Routines; system?: (what: SystemDo) => { said: string; back?: SystemDo }; app?: string; timers?: TimersPort }
+interface Over { slow?: boolean; settings?: object; state?: Partial<AppState>; screen?: Rect; view?: Rect; noApps?: boolean; still?: boolean; drift?: number; plan?: { names: string[]; rest?: string; fails?: boolean; seek?: { what: string; site: string; anew: boolean } }; title?: string; routines?: Routines; system?: (what: SystemDo) => { said: string; back?: SystemDo }; app?: string; timers?: TimersPort }
 
 function rig(script: Reply[], over: Over = {}) {
   let state: AppState = { ...initialState(), claude: CLAUDE, ...over.state };
@@ -35,6 +37,8 @@ function rig(script: Reply[], over: Over = {}) {
   const lessons: Lesson[] = [];
   const frames: unknown[] = [];
   const behinds: boolean[] = [];
+  /** How much was done by the time of each picture on the way. */
+  const passed: number[] = [];
   /** How much was done by the time each answer was complete. */
   const early: number[] = [];
   let armed = false;
@@ -80,11 +84,12 @@ function rig(script: Reply[], over: Over = {}) {
         const bounds = { x: 0, y: 0, width: 1000, height: 500 };
         return { screen: { id: '1', index: 1, count: 1, label: '', bounds }, view: bounds, image: { width: 0, height: 0 }, images: [], elements, truncated: false, windows: new Map([['w1', front]]), front, hidden: [] };
       },
-      observe: async ({ frame, behind }): Promise<Observation> => {
+      observe: async ({ frame, behind, passing }): Promise<Observation> => {
+        if (passing) { passed.push(ops.length); return { images: [`data:image/jpeg;base64,way${passed.length}`] } as unknown as Observation; }
         frames.push(frame);
         behinds.push(Boolean(behind));
         const bounds = over.screen ?? { x: 0, y: 0, width: 1000, height: 500 };
-        return { screen: { id: '1', index: 1, count: 1, label: '', bounds }, view: over.view ?? bounds, image: { width: 1000, height: 500 }, images: ['data:,x'], elements, truncated: false, windows: new Map([['w1', front]]), front, hidden: [] };
+        return { screen: { id: '1', index: 1, count: 1, label: '', bounds }, view: over.view ?? bounds, image: { width: 1000, height: 500 }, images: ['data:,x'], elements: new Map(elements), truncated: false, windows: new Map([['w1', front]]), front, hidden: [] };
       },
     },
     input: {
@@ -101,7 +106,7 @@ function rig(script: Reply[], over: Over = {}) {
     overlay: { send: (e) => overlay.push(e) },
     speech: { say: () => {}, hush: () => {} },
     journal: { write: () => {} },
-    sleep: async (_ms, signal) => { if (signal?.aborted) throw new ModelError('aborted'); },
+    sleep: async (ms, signal) => { if (over.slow) await new Promise((ok) => setTimeout(ok, ms)); if (signal?.aborted) throw new ModelError('aborted'); },
     platform: 'win32',
   });
   const until = async (ok: () => boolean, what: string): Promise<void> => {
@@ -112,7 +117,7 @@ function rig(script: Reply[], over: Over = {}) {
     assert.fail(`never happened: ${what} (phase ${state.phase}, messages ${JSON.stringify(state.messages.map((m) => m.text))})`);
   };
   return {
-    engine, behinds, ops, early, requests, overlay, locks, until, elements, troubles, opened, lessons, frames, statuses,
+    engine, behinds, ops, early, requests, passed, overlay, locks, until, elements, troubles, opened, lessons, frames, statuses,
     get state() { return state; }, get observations() { return frames.length; }, get armed() { return armed; }, get watching() { return watching; }, get rested() { return rested; },
     focus: (e: UiElement | null) => { focused = e; }, title: (t: string) => { front.title = t; }, onPerform: (f: typeof perform) => { perform = f; },
     idle: () => until(() => state.phase === 'idle' && !engine.isRunning, 'idle'),
@@ -127,6 +132,91 @@ test('only a look that Claude asks for takes the panel out of the way', async ()
   r.engine.send('press what is behind the panel');
   await r.idle();
   assert.deepEqual(r.behinds, [false, false, true, false]);
+});
+
+test('several looks in one answer come together, in their order, before the screen as it is now', async () => {
+  const drag: [string, object] = ['drag', { from: { x: 800, y: 500 }, to: { x: 200, y: 500 } }], look: [string, object] = ['look', {}];
+  const r = rig([{ calls: [drag, look, drag, look, drag] }, { calls: [look, look] }, { text: 'Lyon.' }]);
+  r.engine.send('where is this');
+  await r.idle();
+  assert.deepEqual(r.passed, [1, 2, 3], 'each one is taken after the move before it');
+  assert.equal(r.requests.length, 3);
+  assert.match(r.told(1), /way1[\s\S]*way2[\s\S]*The first 2 pictures were taken on the way/);
+  assert.match(r.told(2), /The first picture was taken on the way/);
+  const many = rig([{ calls: Array.from({ length: 24 }, (_, i) => (i % 2 ? look : drag)) }, { text: 'Lyon.' }]);
+  many.engine.send('where is this');
+  await many.idle();
+  assert.equal(many.passed.length, 8, 'and not without end');
+});
+
+test('a click by name waits until the control is there, and only takes the one it means', async () => {
+  const next = (name = 'Next', also: object = {}): [string, object] => ['click', { called: name, why: 'Go on', ...also }];
+  const r = rig([{ calls: [['click', { element: 'e1' }], next()] }, { text: 'Done.' }], { slow: true });
+  r.onPerform(async () => { if (r.ops.length === 1) setTimeout(() => r.elements.set('n', el('Next →', 700)), 5); return { ok: true }; });
+  r.engine.send('guess and go on');
+  await r.idle();
+  assert.deepEqual(r.ops.map((o) => o.kind === 'click' && o.at.x), [140, 740]);
+  assert.equal(r.requests.length, 2);
+  const none = rig([{ calls: [next(), ['press_keys', { keys: 'enter' }]] }, { text: 'Done.' }]);
+  none.engine.send('go on');
+  await none.idle();
+  assert.equal(none.ops.length, 0, 'and nothing after it is done');
+  assert.match(none.told(1), /nothing called .+Next.+ can be clicked here\. These can: File, Send, Body/);
+  const two = rig([{ calls: [next()] }, { text: 'Done.' }]);
+  two.elements.set('a', el('Next', 500)).set('b', el('Next', 700));
+  two.engine.send('go on');
+  await two.idle();
+  assert.equal(two.ops.length, 0);
+  assert.match(two.told(1), /there are 2 things called/);
+  // The page after it has a button in the same place, but Claude has never seen that one.
+  const after = rig([{ calls: [next(), ['click', { x: 740, y: 230 }]] }, { text: 'Done.' }], { drift: 0.3, routines: memory() });
+  after.elements.set('n', el('Next', 300)).delete('e2');
+  after.onPerform(async () => { after.elements.delete('n'); after.elements.set('pay', el('Pay', 700)); return { ok: true }; });
+  after.engine.send('go on');
+  await after.idle();
+  assert.equal(after.ops.length, 1);
+  const grey = rig([{ calls: [next()] }, { text: 'Done.' }]);
+  grey.elements.set('a', el('Next', 500, 'button', { enabled: false }));
+  grey.engine.send('go on');
+  await grey.idle();
+  assert.equal(grey.ops.length, 0, 'one that is greyed out is not there yet');
+});
+
+test('a click by name asks first where any other click would', async () => {
+  const r = rig([{ calls: [['click', { called: 'Send' }]] }, { text: 'Done.' }]);
+  r.engine.send('send it');
+  await r.until(() => r.state.phase === 'approval', 'approval');
+  assert.equal(r.ops.length, 0);
+  r.engine.approve(r.state.approval!.id, false);
+  await r.idle();
+  assert.equal(r.ops.length, 0);
+});
+
+test('names are compared by their words', () => {
+  const box = (x: number, width: number) => ({ bounds: { x, y: 100, width, height: 30 } });
+  const list = (...e: UiElement[]) => new Map(e.map((x, i) => [`e${i}`, x]));
+  const ids = (m: Map<string, UiElement>, name: string) => called(m, name).map(([id]) => id);
+  assert.deepEqual(ids(list(el('NEXT', 1), el('Next round', 200)), 'next'), ['e0']);
+  assert.deepEqual(ids(list(el('Next', 1), el('Next...', 200)), 'Next'), ['e0'], 'the exact one of two');
+  assert.deepEqual(ids(list(el('Next', 1, 'button', box(1, 100)), el('Next', 10, 'link', box(10, 40))), 'Next'), ['e0'], 'a link inside its button is no second one');
+  assert.deepEqual(ids(list(el('Next', 1, 'button', box(1, 100)), el('Next', 1, 'button', box(1, 100))), 'Next'), ['e0']);
+  assert.deepEqual(ids(list(el('+', 1), el('-', 200)), '-'), ['e1']);
+  assert.deepEqual(ids(list(el('Next', 1, 'other'), el('Next', 200, 'textbox', { secret: true })), 'Next'), []);
+});
+
+test('the wait for a screen at rest', () => {
+  const o = { since: 1000, quietMs: 100, maxMs: 900 }, none = { change: 0, big: 0 };
+  assert.equal(atRest(o, 1000, 1150, none), null);
+  assert.equal(atRest(o, 1000, 1230, none), false, 'nothing has reacted');
+  assert.equal(atRest(o, 1000, 1150, { change: 1100, big: 0 }), null);
+  assert.equal(atRest(o, 1000, 1210, { change: 1100, big: 0 }), true);
+  assert.equal(atRest(o, 1000, 1900, { change: 1890, big: 1890 }), true, 'a video never rests');
+  assert.equal(atRest(o, 1000, 1500, { change: 1490, big: 1200 }), true, 'a loading circle goes on turning');
+  const big = { ...o, quietMs: 400, maxMs: 2000, big: true };
+  assert.equal(atRest(big, 1000, 1350, { change: 1100, big: 0 }), null, 'a button that lights up is not the next page');
+  assert.equal(atRest(big, 1000, 1700, { change: 1250, big: 1250 }), true);
+  assert.equal(atRest(big, 1000, 1700, { change: 1690, big: 1250 }), null, 'something still turns there');
+  assert.equal(atRest(big, 1000, 2600, { change: 2590, big: 1250 }), true, 'but that may go on for ever');
 });
 
 test('a plain task: look, click, look again, answer, then lock up', async () => {
@@ -868,10 +958,11 @@ test('memory: what means something else tomorrow, or is a secret, has no name to
 
 test('the keys of a keypad are pressed one after the other, anything else is looked at again when its place has changed', async () => {
   const at = (x: number): [string, object] => ['click', { x, y: 230 }];
-  for (const [width, made] of [[80, 2], [200, 1]] as const) {
+  // A button that is still the same one may look different. A file may be another one.
+  for (const [width, role, made] of [[80, 'button', 2], [200, 'button', 2], [200, 'listitem', 1]] as const) {
     const r = rig([{ calls: [at(140), at(340)] }, { text: 'Done.' }], { routines: memory(), drift: 0.3 });
     r.elements.set('e1', el('One', 100));
-    r.elements.set('e2', el('Two', 300, 'button', { bounds: { x: 300, y: 100, width, height: 30 } }));
+    r.elements.set('e2', el('Two', 300, role, { bounds: { x: 300, y: 100, width, height: 30 } }));
     r.engine.send('press one and two');
     await r.idle();
     assert.equal(r.ops.length, made);

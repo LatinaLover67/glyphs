@@ -10,11 +10,14 @@ import type { UiElement, UiSnapshot } from '../ui-tree/types.ts';
 import type { UiTreeService } from '../ui-tree/service.ts';
 import { isHiddenApp, OWN } from './hidden.ts';
 import type { CaptureCalls, GrabResult } from './protocol.ts';
-import { viewOf } from './view.ts';
+import type { Settling } from './rest.ts';
+import { isCoarse, viewOf } from './view.ts';
 
 const MAX_ELEMENTS = 110;
 /** Squeezed harder, small print would blur, and that is what Claude reads. */
 const QUALITY = 0.92;
+/** So long Claude waits for the names of the controls, where it may not be able to read them in the picture. */
+const NAMES_MS = 150;
 /** So long after a glance the task has to begin, or the picture is closed again. */
 const GLANCE_MS = 30_000;
 
@@ -183,7 +186,7 @@ export class PerceptionService implements Perception {
     return worker;
   }
 
-  async observe(o: { frame: { width: number; height: number }; screen?: number; behind?: boolean }, signal: AbortSignal): Promise<Observation> {
+  async observe(o: { frame: { width: number; height: number }; screen?: number; behind?: boolean; passing?: boolean }, signal: AbortSignal): Promise<Observation> {
     const settings = this.d.settings();
     const displays = this.d.desktop.displays();
     if (o.screen && settings.capture.display === 'auto') {
@@ -205,9 +208,20 @@ export class PerceptionService implements Perception {
     // When something has the keyboard that is not in the list, such as an open menu of the system, it could be anywhere.
     const around = front && !front.loose && windows.some((w) => w.focused) ? this.d.desktop.rectFromNative(front.bounds) : null;
     const view = viewOf(b, around, o.frame);
-    const [full, tree] = await Promise.all([worker.grab({ quality: QUALITY, hide, frame: o.frame, region: fraction(view, b) }).finally(() => lower?.()), this.tree(front)]);
+    const nothing = { elements: [], truncated: false }, reading = o.passing ? null : this.tree(front).catch(() => nothing);
+    const full = await worker.grab({ quality: QUALITY, hide, frame: o.frame, region: fraction(view, b), passing: o.passing }).finally(() => lower?.());
     signal.throwIfAborted();
-    return { ...this.scene(tree, all, front, display, MAX_ELEMENTS), view, image: { width: full.width, height: full.height }, images: [dataUrl(full)], hidden: names };
+    const seen: Observation = { ...this.scene(nothing, all, front, display, MAX_ELEMENTS), view, image: { width: full.width, height: full.height }, images: [dataUrl(full)], hidden: names };
+    if (!reading) return seen;
+    // A large page takes a fifth of a second to read. They are needed for the first click, and that takes Claude longer.
+    seen.ready = reading.then((tree) => {
+      const { elements, truncated } = this.scene(tree, all, front, display, MAX_ELEMENTS);
+      for (const [id, e] of elements) seen.elements.set(id, e);
+      seen.truncated = truncated;
+    });
+    if (isCoarse(view, seen.image)) await Promise.race([seen.ready, new Promise((r) => setTimeout(r, NAMES_MS))]);
+    signal.throwIfAborted();
+    return seen;
   }
 
   async controls(signal: AbortSignal): Promise<Observation> {
@@ -261,7 +275,7 @@ export class PerceptionService implements Perception {
     return { hide, names: [...names] };
   }
 
-  async settle(o: { since: number; quietMs: number; maxMs: number }, signal: AbortSignal): Promise<boolean> {
+  async settle(o: Settling, signal: AbortSignal): Promise<boolean> {
     // Something was opened before the first look.
     const worker = this.display ? await this.d.worker() : await this.watch(this.pick(await this.frontWindow(), this.d.desktop.displays()));
     if (signal.aborted) return false;

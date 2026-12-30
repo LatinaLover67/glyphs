@@ -1,5 +1,6 @@
 import type { ScreenSource } from '../input/driver.ts';
 import type { Rect } from '../input/protocol.ts';
+import type { Settling } from './rest.ts';
 
 /** Region and mask rectangles are fractions of the display, 0 to 1. */
 export interface GrabOptions {
@@ -8,6 +9,8 @@ export interface GrabOptions {
   /** Exact size of the picture. The region has the same shape, and what lies outside the screen stays black. */
   frame: { width: number; height: number };
   hide: Rect[];
+  /** Taken on the way. What the next clicks are compared with stays the picture before. */
+  passing?: boolean;
 }
 
 export interface GrabResult {
@@ -24,7 +27,7 @@ export interface CaptureCalls {
   stop(): Promise<void>;
   grab(o: GrabOptions): Promise<GrabResult>;
   /** `since` is a time of day, because the action happened in another process. */
-  settle(o: { since: number; quietMs: number; maxMs: number }): Promise<boolean>;
+  settle(o: Settling): Promise<boolean>;
   drift(o: { fx: number; fy: number }): Promise<number>;
 }
 
@@ -32,6 +35,6 @@ export interface CaptureCalls {
 export type EyesRequest = { id: number } & (
   | { t: 'start'; area?: Rect; source?: ScreenSource }
   | { t: 'stop' }
-  | { t: 'grab'; region: Rect; hide: Rect[]; own: number[]; covers?: Rect[] }
-  | { t: 'settle'; since: number; quietMs: number; maxMs: number; covers?: Rect[] }
+  | { t: 'grab'; region: Rect; hide: Rect[]; own: number[]; covers?: Rect[]; passing?: boolean }
+  | { t: 'settle'; covers?: Rect[] } & Settling
   | { t: 'drift'; fx: number; fy: number; covers?: Rect[] });
