@@ -1,4 +1,4 @@
-//! The panel on Windows: a window whose glass is blurred by the system, with our picture on a second one inside of it.
+//! The panel on Windows: a window whose glass is blurred by the system, and right above it a second one with our picture.
 //!
 //! It talks in lines of JSON. In: {"state":…}, {"look":{"dark":true,"ink":"#8b3dff"}}, {"shown":true}, {"level":0.4}.
 //! Out: {"do":"agent:send","with":["Open YouTube"]}, the same names the app's own windows use.
@@ -88,7 +88,6 @@ impl Glass {
             let compositor = Compositor::new()?;
             let on = 1i32;
             DwmSetWindowAttribute(win, DWMWA_USE_HOSTBACKDROPBRUSH, (&raw const on).cast(), 4)?;
-            // Behind the child window that carries our picture.
             let _target = compositor.cast::<ICompositorDesktopInterop>()?.CreateDesktopWindowTarget(win, false)?;
             let visual = compositor.CreateSpriteVisual()?;
             visual.SetBrush(&compositor.CreateHostBackdropBrush()?)?;
@@ -147,7 +146,8 @@ impl Drop for Sheet {
 
 struct App {
     win: HWND,
-    child: HWND,
+    /// Lies on top and only shows. Whatever happens on it reaches the one below.
+    picture: HWND,
     panel: Panel,
     glass: Option<Glass>,
     sheet: Option<Sheet>,
@@ -180,7 +180,7 @@ impl App {
         self.drawn = now;
         if self.panel.left(now) && self.visible {
             self.visible = false;
-            unsafe { _ = ShowWindow(self.win, SW_HIDE) };
+            unsafe { _ = (ShowWindow(self.picture, SW_HIDE), ShowWindow(self.win, SW_HIDE)) };
         }
         if !self.visible {
             self.moving = false;
@@ -201,7 +201,7 @@ impl App {
             *t = [f[2], f[1], f[0], f[3]];
         }
         let blend = BLENDFUNCTION { BlendOp: AC_SRC_OVER as u8, BlendFlags: 0, SourceConstantAlpha: 255, AlphaFormat: AC_SRC_ALPHA as u8 };
-        unsafe { UpdateLayeredWindow(self.child, None, None, Some(&sheet.size), Some(sheet.dc), Some(&POINT::default()), COLORREF(0), Some(&blend), ULW_ALPHA)? };
+        unsafe { UpdateLayeredWindow(self.picture, None, None, Some(&sheet.size), Some(sheet.dc), Some(&POINT::default()), COLORREF(0), Some(&blend), ULW_ALPHA)? };
         if s != self.shown {
             self.shown = s;
             if let Some(g) = &self.glass {
@@ -219,7 +219,7 @@ impl App {
         self.panel.arrive(now);
         self.visible = true;
         self.moving = true;
-        unsafe { _ = ShowWindow(self.win, SW_SHOWNOACTIVATE) };
+        unsafe { _ = (ShowWindow(self.win, SW_SHOWNOACTIVATE), ShowWindow(self.picture, SW_SHOWNOACTIVATE)) };
     }
 
     fn news(&mut self, n: News) {
@@ -239,6 +239,15 @@ impl App {
             self.show(on);
         }
         self.moving = true;
+    }
+
+    /// Both windows in one go, so that neither lags behind.
+    fn go(&self, x: i32, y: i32) -> Result<()> {
+        unsafe {
+            let how = SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE;
+            let both = DeferWindowPos(BeginDeferWindowPos(2)?, self.win, None, x, y, 0, 0, how)?;
+            EndDeferWindowPos(DeferWindowPos(both, self.picture, None, x, y, 0, 0, how)?)
+        }
     }
 
     /// Takes clicks where the panel is, and lets them through elsewhere.
@@ -338,7 +347,7 @@ impl App {
             // A click is never perfectly still.
             *moved |= dx * dx + dy * dy >= 16;
             if *moved {
-                let _ = unsafe { SetWindowPos(self.win, None, r.left + dx, r.top + dy, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE) };
+                let _ = self.go(r.left + dx, r.top + dy);
             }
         } else {
             let h = self.panel.hit(x, y);
@@ -498,7 +507,7 @@ extern "system" fn heard(win: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT
             // Safety: Windows passes the place it suggests.
             let r = unsafe { *(lp.0 as *const RECT) };
             let _ = unsafe { SetWindowPos(win, None, r.left, r.top, r.right - r.left, r.bottom - r.top, SWP_NOZORDER | SWP_NOACTIVATE) };
-            with(|a| a.moving = true);
+            with(|a| (a.go(r.left, r.top).ok(), a.moving = true));
         }
         WM_CLOSE => say("panel:hide", serde_json::json!([])),
         WM_DESTROY => unsafe { PostQuitMessage(0) },
@@ -507,33 +516,30 @@ extern "system" fn heard(win: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT
     LRESULT(0)
 }
 
-/// The picture lies on top, but whatever happens on it is for the window below.
-extern "system" fn pictured(win: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
-    if msg == WM_NCHITTEST { LRESULT(HTTRANSPARENT as isize) } else { unsafe { DefWindowProcW(win, msg, wp, lp) } }
-}
-
 pub fn run() -> Result<()> {
     unsafe {
         let me = GetModuleHandleW(None)?.into();
-        for (name, f) in [(w!("GlyphsPanel"), heard as unsafe extern "system" fn(HWND, u32, WPARAM, LPARAM) -> LRESULT), (w!("GlyphsPicture"), pictured)] {
+        for (name, f) in [(w!("GlyphsPanel"), heard as unsafe extern "system" fn(HWND, u32, WPARAM, LPARAM) -> LRESULT), (w!("GlyphsPicture"), DefWindowProcW)] {
             RegisterClassW(&WNDCLASSW { lpfnWndProc: Some(f), hInstance: me, lpszClassName: name, ..Default::default() });
         }
         let wide = |s: &str| s.encode_utf16().chain([0]).collect::<Vec<u16>>();
         let title = wide("Glyphs");
-        let ex = WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_NOREDIRECTIONBITMAP;
-        let win = CreateWindowExW(ex, w!("GlyphsPanel"), PCWSTR(title.as_ptr()), WS_POPUP, 0, 0, 10, 10, None, None, Some(me), None)?;
+        let ex = WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_LAYERED | WS_EX_TRANSPARENT;
+        let win = CreateWindowExW(ex | WS_EX_NOREDIRECTIONBITMAP, w!("GlyphsPanel"), PCWSTR(title.as_ptr()), WS_POPUP, 0, 0, 10, 10, None, None, Some(me), None)?;
         SetLayeredWindowAttributes(win, COLORREF(0), 255, LWA_ALPHA)?;
         let k = GetDpiForWindow(win) as f32 / 96.0;
         let mut area = RECT::default();
         SystemParametersInfoW(SPI_GETWORKAREA, 0, Some((&raw mut area).cast()), SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0))?;
         let (width, height) = ((WINDOW.0 * k).ceil() as i32, (WINDOW.1 * k).ceil() as i32);
         let y = area.bottom - height + ((ROOM - 46.0) * k) as i32;
-        SetWindowPos(win, Some(HWND_TOPMOST), (area.left + area.right - width) / 2, y, width, height, SWP_NOACTIVATE)?;
-        let child = CreateWindowExW(WS_EX_LAYERED | WS_EX_NOACTIVATE, w!("GlyphsPicture"), PCWSTR::null(), WS_CHILD | WS_VISIBLE, 0, 0, width, height, Some(win), None, Some(me), None)?;
+        let x = (area.left + area.right - width) / 2;
+        SetWindowPos(win, Some(HWND_TOPMOST), x, y, width, height, SWP_NOACTIVATE)?;
+        // Belongs to the first one, so it is always right above it.
+        let picture = CreateWindowExW(ex, w!("GlyphsPicture"), PCWSTR::null(), WS_POPUP, x, y, width, height, Some(win), None, Some(me), None)?;
         let glass = Glass::new(win).inspect_err(|e| eprintln!("glass: {e}")).ok();
         let panel = Panel::new(k, false, Rgba::hex(0x8b3dff), 0.0);
         APP.set(Some(App {
-            win, child, panel, glass, sheet: None, start: Instant::now(), shown: Shown::default(), visible: false, moving: false, drawn: 0.0, through: true, drag: None, pick: false, high: 0,
+            win, picture, panel, glass, sheet: None, start: Instant::now(), shown: Shown::default(), visible: false, moving: false, drawn: 0.0, through: true, drag: None, pick: false, high: 0,
         }));
 
         let to = win.0 as isize;

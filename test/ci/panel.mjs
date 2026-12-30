@@ -55,7 +55,7 @@ if (what === 'pictures') {
   await wait(600);
   shot('real-gone');
   console.log('out of sight:', use());
-  ps(`Add-Type -A System.Drawing; $n='rest','typed','works','asks','gone'; $all=New-Object Drawing.Bitmap 1500,360; $g=[Drawing.Graphics]::FromImage($all); $g.InterpolationMode='HighQualityBicubic'; for($i=0;$i -lt 5;$i++){ $b=[Drawing.Image]::FromFile("$PWD\\shots\\real-$($n[$i]).png"); $g.DrawImage($b,$i*300,0,300,360) }; $c=[Drawing.Imaging.ImageCodecInfo]::GetImageEncoders()|?{$_.MimeType -eq 'image/jpeg'}; $e=New-Object Drawing.Imaging.EncoderParameters 1; $e.Param[0]=New-Object Drawing.Imaging.EncoderParameter ([Drawing.Imaging.Encoder]::Quality),([long]62); $all.Save("$PWD\\shots\\real.jpg",$c,$e); $b=[Drawing.Image]::FromFile("$PWD\\shots\\real-works.png"); $b.Save("$PWD\\shots\\works.jpg",$c,$e)`);
+  ps(`Add-Type -A System.Drawing; $n='typed','works','asks'; $all=New-Object Drawing.Bitmap 1200,480; $g=[Drawing.Graphics]::FromImage($all); $g.InterpolationMode='HighQualityBicubic'; for($i=0;$i -lt 3;$i++){ $b=[Drawing.Image]::FromFile("$PWD\\shots\\real-$($n[$i]).png"); $g.DrawImage($b,$i*400,0,400,480) }; $c=[Drawing.Imaging.ImageCodecInfo]::GetImageEncoders()|?{$_.MimeType -eq 'image/jpeg'}; $e=New-Object Drawing.Imaging.EncoderParameters 1; $e.Param[0]=New-Object Drawing.Imaging.EncoderParameter ([Drawing.Imaging.Encoder]::Quality),([long]60); $all.Save("$PWD\\shots\\real.jpg",$c,$e)`);
   p.stdin.end();
   await wait(700);
   console.log('said', JSON.stringify(said));
