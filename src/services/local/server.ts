@@ -8,10 +8,8 @@ import { ModelError } from './errors.ts';
 export interface ServerOptions {
   /** The program and what it is started with. Throws when it is not here yet. */
   command: () => { exe: string; args: string[] };
-  /** How long the model stays in memory after the last answer. */
+  /** How long the model stays in memory after the last answer. It takes more than all the rest of Glyphs, and is ready again while somebody is still speaking. */
   idleMs?: number;
-  /** Asked after that time. True when it has seen to it that the model stays. */
-  stay?: () => boolean;
   startMs?: number;
 }
 
@@ -44,7 +42,7 @@ export class LocalServer {
   private idle: NodeJS.Timeout | undefined;
 
   constructor(o: ServerOptions) {
-    this.o = { idleMs: 10 * 60_000, startMs: 180_000, stay: () => false, ...o };
+    this.o = { idleMs: 2 * 60_000, startMs: 180_000, ...o };
   }
 
   get running(): boolean {
@@ -61,7 +59,7 @@ export class LocalServer {
       throw this.explain(err);
     } finally {
       if (!--this.busy && this.child) {
-        this.idle = setTimeout(() => { if (!this.o.stay()) this.stop(); }, this.o.idleMs);
+        this.idle = setTimeout(() => this.stop(), this.o.idleMs);
         this.idle.unref();
       }
     }
@@ -121,7 +119,7 @@ export class LocalServer {
         child.kill();
         throw new ModelError('timeout');
       }
-      await new Promise((r) => setTimeout(r, 120));
+      await new Promise((r) => setTimeout(r, 30));
     }
     return new ModelClient({ key, baseUrl: `${base}/v1` });
   }

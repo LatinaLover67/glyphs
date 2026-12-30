@@ -155,21 +155,6 @@ test('running: starts with the first recording, in the chosen language or in whi
   assert.ok(HEARING_ARGS.join(' ').includes('--n-gpu-layers 0'), 'games keep the graphics card');
 });
 
-test('running: while it waits for its name, it stays', async () => {
-  let asked = 0;
-  const s: LocalServer = new LocalServer({ command: () => ({ exe: process.execPath, args: [fake] }), idleMs: 40, stay: () => {
-    if (++asked > 3) return false;
-    void s.use((c) => c.transcribe(Buffer.from(silence(0.3)), 'en'));
-    return true;
-  } });
-  await s.use((c) => c.transcribe(wav, 'en'));
-  await until('it to be asked again', () => asked > 1);
-  assert.equal(s.running, true);
-  await until('it to stop', () => !s.running);
-  assert.equal(asked, 4);
-  assert.ok(isQuiet(silence(0.3)) && silence(1).length === 32_044);
-});
-
 test('running: a crash and a full memory are told apart, and it starts again', async () => {
   const s = new LocalServer({ command: () => ({ exe: process.execPath, args: [fake] }) });
   try {

@@ -113,8 +113,8 @@ The accent colour, a colour for its cursor, light or dark, and animations are un
 | Model | Job | Uses |
 |---|---|---|
 | Claude, by Anthropic: Opus with low effort at first, or any other model your plan includes | Looks at the screen and decides what to do | Your Claude plan, and about 100 MB of memory all the time |
-| Kokoro, 82 million parameters | Reads the answers aloud, in English | The processor for a moment, and about 0.6 GB of memory until ten minutes after its last words |
-| Cohere Transcribe 2.0 Nano | Writes down what you say, in 14 languages | The processor and about 0.6 GB of memory, all the time while it waits for "Hey Glyphs" |
+| Kokoro, 82 million parameters | Reads the answers aloud, in English | The processor for a moment, and about 0.6 GB of memory until two minutes after its last words |
+| Cohere Transcribe 2.0 Nano | Writes down what you say, in 14 languages | The processor and about 0.6 GB of memory, from the moment somebody speaks until two minutes later |
 
 - **An answer takes about a second**, and Glyphs begins to act while the rest of it is still arriving. It plans several steps ahead, looks at several places in one go, and presses what it expects next as soon as it appears. On the practice desktop most tasks took 2 to 5 seconds. What needs no thinking, such as "scroll down" or "close this window", is done at once. When the model and effort you chose keep you waiting, Glyphs says so once and offers a quicker choice.
 - **Model and effort are yours to choose.** The model is next to the gear on the panel; all of them, older ones too, and the effort are under Settings, Claude. Opus with low effort is the start: here it answered sooner than Sonnet and Haiku, which think first. It also uses up your limit sooner than they do. More effort can help with tricky tasks. Fable shows up on Max, Ultra and Enterprise plans. On Pro it would be paid for with usage credits, so Glyphs leaves it out there. It also leaves it out on Team plans, where it cannot tell whether your seat includes it.
@@ -122,7 +122,7 @@ The accent colour, a colour for its cursor, light or dark, and animations are un
 - **It counts towards the limit of your plan**, the same one you use in the Claude app. 33 short tasks with Sonnet took about 3% of the five-hour limit of a Pro plan; Opus takes more. At the limit Glyphs says until when, and stops thinking until then. What needs no thinking, such as opening a website, still works. It never starts use that costs extra.
 - **It is meant for your own plan on your own computer.** Anthropic does not allow offering its sign-in in a product for other people.
 
-**Claude cannot do the listening.** Its models take text and pictures, not sound. So the small speech model stays on this computer. While "Hey Glyphs" is on, it stays in the memory, so that it understands you at once even after hours. Otherwise, and on computers with less than 8 GB of memory, it leaves ten minutes after its last use.
+**Claude cannot do the listening.** Its models take text and pictures, not sound. So the small speech model stays on this computer. It is loaded when somebody begins to speak, which takes about a second, and leaves the memory after two minutes without a sound.
 
 **The answers are read by a natural voice.** It is made on this computer, too, and nothing of what it says goes anywhere. It begins after about a second. Settings, Voice has nine of them, and the one of Windows, which speaks at once but sounds like a machine. The natural ones know only English; an answer in another language is read by the one of Windows. *Speak aloud* there turns it off.
 

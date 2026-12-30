@@ -128,7 +128,6 @@ export async function startApp(options: AppOptions) {
   const roomy = totalmem() > 7.5e9;
   const local = new LocalModel({
     dir: join(heavy, 'models'),
-    stay: () => roomy && settings.get().voice.wake,
     fetch: systemFetch,
     onState: (s) => {
       const { hears } = store.get().local;
