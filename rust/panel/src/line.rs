@@ -45,8 +45,8 @@ const E_NOTFOUND: HRESULT = HRESULT(0x8007_0490_u32 as i32);
 /// The part of it that says how it is connected.
 const PLUGGED: PROPERTYKEY = PROPERTYKEY { fmtid: GUID::from_u128(0xb3f8fa53_0004_438e_9003_51a46e139bfc), pid: 2 };
 /// What the computer plays is not what somebody says, and opening a Bluetooth microphone would spoil the music in it.
-const NO_SPARE: [&str; 13] = [
-    "stereo mix", "stereomix", "what u hear", "wave out", "waveout", "loopback", "virtual", "vb-audio", "cable out", "cable in", "streaming microphone", "bluetooth", "hands-free",
+const NO_SPARE: [&str; 14] = [
+    "stereo mix", "stereomix", "what u hear", "wave out", "waveout", "loopback", "virtual", "vb-audio", "cable out", "cable in", "streaming microphone", "bluetooth", "hands-free", "handsfree",
 ];
 
 pub fn com() {
