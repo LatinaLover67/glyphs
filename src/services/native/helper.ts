@@ -88,7 +88,19 @@ export function startHelper(j: Job): Helper {
     };
   };
 
-  to = j.path && process.platform === 'win32' && process.env.GLYPHS_HELPER !== 'node' && !failed.has(j.job) && existsSync(j.path) ? blood(j.path) : node();
+  const start = (): typeof to => {
+    if (!j.path || process.platform !== 'win32' || process.env.GLYPHS_HELPER === 'node' || failed.has(j.job) || !existsSync(j.path)) return node();
+    try {
+      return blood(j.path);
+    } catch (err) {
+      // A damaged file, or one that a scanner holds, is refused on the spot.
+      failed.add(j.job);
+      console.error(`helper: ${j.job} ended before it was ready:`, err instanceof Error ? err.message : err);
+      return node();
+    }
+  };
+
+  to = start();
   return {
     post: (m) => to.post(m),
     kill: () => {
