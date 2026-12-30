@@ -125,6 +125,11 @@ jobs:
           node test/ci/report.mjs "E2E ${{ matrix.panel }}" e2e.txt
           Get-Process electron, glyphs-panel -ErrorAction Ignore | Stop-Process -Force
           exit $code
+      - name: What the panel looked like
+        if: always()
+        run: |
+          powershell -NoProfile -File test/ci/looks.ps1
+          node test/ci/report.mjs "Looks ${{ matrix.panel }}" looks.jpg 20
       - name: In the finished app
         if: always()
         run: |
