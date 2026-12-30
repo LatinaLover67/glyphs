@@ -42,7 +42,7 @@ jobs:
               python llama.cpp/convert_hf_to_gguf.py src-$n --outtype bf16 --mmproj --outfile ears-$n.gguf --model-name $n 2>&1 | tail -1
               F=$(ls *ears-$n.gguf | head -1)
               for k in Q8_0 Q4_K_M Q3_K_M Q2_K; do LD_LIBRARY_PATH=$(dirname $Q) $Q $n.gguf made/$n-$k.gguf $k 2>&1 | grep 'quant size'; done
-              for k in Q8_0 Q4_0 Q3_K Q2_K; do LD_LIBRARY_PATH=$(dirname $Q) python test/ci/speech/shrink.py $F made/ears-$n-$k.gguf $k $(ls $(dirname $Q)/libggml-base.so* | head -1); done
+              for k in Q8_0 Q4_0 Q3_K Q2_K; do LD_LIBRARY_PATH=$(dirname $Q) python scripts/speech/shrink.py $F made/ears-$n-$k.gguf $k $(ls $(dirname $Q)/libggml-base.so* | head -1); done
               rm -f made/kirinki-Q8_0.gguf made/ears-kirinki-Q8_0.gguf made/*cohere-Q2_K.gguf
               rm -rf src-$n $n.gguf $F
             done
