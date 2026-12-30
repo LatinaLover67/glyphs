@@ -1,7 +1,7 @@
 # Puts what the end-to-end test saw of the panel next to each other, to compare the panel in Rust with the page.
 Add-Type -A System.Drawing
 $dir = 'test\e2e\output'
-$names = 'panel-first-run', 'panel-approval', 'panel-listening', 'panel-working', 'light-panel-empty', 'light-panel-approval'
+$names = 'panel-first-run', 'panel-approval', 'panel-listening', 'panel-working', 'panel-files', 'light-panel-approval'
 $all = New-Object Drawing.Bitmap 1260, 1160; $g = [Drawing.Graphics]::FromImage($all)
 $g.Clear([Drawing.Color]::FromArgb(125, 147, 173)); $g.InterpolationMode = 'HighQualityBicubic'
 for ($i = 0; $i -lt 6; $i++) {

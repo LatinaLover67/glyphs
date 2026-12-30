@@ -589,9 +589,8 @@ export async function startApp(options: AppOptions) {
     return (api[channel as keyof Api] as (...a: unknown[]) => unknown)(...(Array.isArray(args) ? args as unknown[] : []));
   }
   ipcMain.handle('call', async (e, channel: string, args: unknown[]) => {
-    // A page that is just being closed has no frame anymore, and nobody waits for the answer.
-    if (!e.senderFrame) return;
-    const fromUs = e.senderFrame.url.startsWith(`${ORIGIN}/`) && e.senderFrame === e.sender.mainFrame;
+    const fromUs = e.senderFrame?.url.startsWith(`${ORIGIN}/`) && e.senderFrame === e.sender.mainFrame;
+    if (process.env.GLYPHS_TRACE && !(fromUs && roles.of(e.sender.id))) console.error('refused', channel, { url: e.senderFrame?.url, main: e.senderFrame === e.sender.mainFrame, role: roles.of(e.sender.id), gone: e.sender.isDestroyed() });
     return call(fromUs ? roles.of(e.sender.id) : undefined, channel, args);
   });
   ipcMain.on('worker:event', (e, event: VoiceEvent) => {

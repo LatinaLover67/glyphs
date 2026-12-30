@@ -334,8 +334,12 @@ async function main(): Promise<void> {
     await idle();
     assert.equal(lastText(), 'The message is ready.');
     assert.equal(bench.last('to')?.data, 'dana@example.com');
+    // The window says what it has after every letter, and is slower at that than Glyphs types. A letter that got lost never comes.
+    const t = Date.now();
+    await until('the whole message', () => bench.last('body')?.data === message, 3000).catch(() => {});
     assert.equal(bench.last('body')?.data, message);
     assert.equal(mock.chats.length - before, 2);
+    return Date.now() - t > 20 ? `the window was ${Date.now() - t} ms behind` : undefined;
   });
 
   await check('presses what has a name, and takes a picture on the way', async () => {
@@ -613,6 +617,31 @@ async function main(): Promise<void> {
   }
 
   if (f.panel.program) {
+    await check('a text and a picture given to the panel are read in a page of their own', async () => {
+      const say = (what: string, ...args: unknown[]): void => (f.panel.program as unknown as { hear: (line: string) => void }).hear(JSON.stringify({ do: what, with: args }));
+      const picture = nativeImage.createFromPath(join(shots, 'light-panel-empty.png'));
+      assert.ok(!picture.isEmpty());
+      const t = Date.now();
+      say('files:raw', 'Shopping.txt', 'here', Buffer.from('Milk and bread').toString('base64'));
+      say('files:raw', 'Panel.png', 'here', picture.toPNG().toString('base64'));
+      say('files:raw', 'Film.mp4', 'big');
+      say('files:end', 3);
+      await until('both files', () => f.store.get().files.length === 2);
+      const ms = Date.now() - t, { files } = f.store.get();
+      assert.deepEqual(files.map((x) => x.name), ['Shopping.txt', 'Panel.png']);
+      assert.match(files[1]!.thumb ?? '', /^data:image\/jpeg/);
+      assert.match(lastText(), /“Film.mp4” is too big/);
+      await sleep(500);
+      await savePanel('panel-files');
+      let seen: unknown;
+      await task('What is in it?', (s) => { seen = s; return { text: 'Milk and bread.' }; });
+      await idle();
+      assert.equal(lastText(), 'Milk and bread.');
+      assert.ok(seen);
+      assert.equal(f.store.get().files.length, 0, 'they went along with the request');
+      return `${ms} ms`;
+    });
+
     await check('a panel that hangs or ends comes back, and a page takes over from one that keeps ending', async () => {
       const program = f.panel.program!, back = async (was: number | undefined): Promise<number> => {
         await until('the next one', () => program.pid !== was && f.panel.visible && f.panel.rects.length, 6000);
@@ -657,10 +686,12 @@ async function main(): Promise<void> {
   // ---- Report ----------------------------------------------------------------------------------------------
   bench.close();
   const failed = results.filter((r) => !r.ok);
+  console.error('the checks are over');
   const latency = `reactions ${reactions.join(', ')} ms`;
   console.log(`\n${results.length - failed.length} of ${results.length} passed; ${latency}`);
   for (const r of failed) console.log(`failed: ${r.name}: ${r.error?.split('\n').slice(0, 4).join(' ').slice(0, 300)}`);
   writeFileSync(join(shots, 'results.json'), JSON.stringify({ at: new Date().toISOString(), results }, null, 2));
+  console.error('now it ends');
   app.exit(failed.length ? 1 : 0);
 }
 
