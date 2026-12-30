@@ -40,6 +40,10 @@ trait Source {
     /// A piece of the last picture, or of the one that was kept.
     fn read(&mut self, part: Box2, kept: bool) -> Result<Vec<u8>>;
     fn keep(&mut self) -> Result<()>;
+    /// Since when it has not been able to look at all.
+    fn blind(&self) -> Option<Instant> {
+        None
+    }
 }
 
 // ---- The graphics card -----------------------------------------------------------------------------
@@ -54,6 +58,7 @@ struct Card {
     now: Option<Shown>,
     kept: Option<ID3D11Texture2D>,
     tried: Instant,
+    blind: Option<Instant>,
 }
 struct Shown {
     all: ID3D11Texture2D,
@@ -90,6 +95,7 @@ impl Card {
                         now: None,
                         kept: None,
                         tried: Instant::now(),
+                        blind: None,
                     };
                     card.join()?;
                     return Ok(card);
@@ -106,6 +112,7 @@ impl Card {
             self.turned = twin.GetDesc().Rotation;
             self.twin = Some(twin);
         }
+        self.blind = None;
         Ok(())
     }
 
@@ -227,6 +234,7 @@ impl Source for Card {
             // Another size, a game that takes the whole screen, a question from Windows: it has to be opened anew.
             Err(_) => {
                 self.twin = None;
+                self.blind = Some(Instant::now());
                 return Ok(false);
             }
         }
@@ -267,6 +275,10 @@ impl Source for Card {
             unsafe { self.context.CopySubresourceRegion(to, 0, 0, 0, 0, &n.all, 0, None) };
         }
         Ok(())
+    }
+
+    fn blind(&self) -> Option<Instant> {
+        self.blind
     }
 }
 
@@ -344,6 +356,7 @@ impl Source for Plain {
 // ---- What is asked ------------------------------------------------------------------------------------
 
 struct Eyes {
+    area: Box2,
     from: Box<dyn Source>,
     squares: Vec<u8>,
     /// Times of day.
@@ -363,7 +376,7 @@ impl Eyes {
             }
             let from: Result<Box<dyn Source>> = if slow { Plain::open(area).map(|p| Box::new(p) as _) } else { Card::open(area).map(|c| Box::new(c) as _) };
             let mut eyes = match from {
-                Ok(from) => Self { from, squares: Vec::new(), change: 0.0, big: 0.0, remembers: false, slow },
+                Ok(from) => Self { area, from, squares: Vec::new(), change: 0.0, big: 0.0, remembers: false, slow },
                 Err(e) => {
                     why = format!("{why} {}", e.message());
                     continue;
@@ -385,7 +398,14 @@ impl Eyes {
 
     fn look(&mut self) {
         if !self.from.look().unwrap_or(false) {
-            return;
+            // An old picture must not be taken for the screen of now. The card may have let go of it for good.
+            let gone = self.from.blind().is_some_and(|t| t.elapsed() > Duration::from_millis(1500));
+            let Some(mut other) = gone.then(|| Plain::open(self.area).ok()).flatten().filter(|_| !self.slow) else { return };
+            if !other.look().unwrap_or(false) || other.all().iter().all(|&b| b == 0) {
+                return;
+            }
+            eprintln!("see: from now on without the graphics card");
+            (self.from, self.slow, self.remembers) = (Box::new(other), true, false);
         }
         let Ok((data, w, h)) = self.from.glance() else { return };
         let (next, now) = (still::squares(&data, w, h), day());
