@@ -221,10 +221,12 @@ export async function startApp(options: AppOptions) {
   });
 
   const isLinux = process.platform === 'linux';
+  /** Programs cannot be started from inside the archive. */
+  const helperPath = join(dist, 'helper.exe').replace('app.asar', 'app.asar.unpacked');
   const input: InputController = new InputController({
     settings: settings.get,
     desktop,
-    hostPath: join(dist, 'input-host.cjs'),
+    hostPath: join(dist, 'input-host.cjs'), helperPath,
     ownPid: process.pid,
     ...(isLinux && isWayland() && { token: { get: () => wayland!.token.get(), set: (t: string) => wayland!.token.set(t) }, clipboard: createPaste(), over: () => asking() }),
     onGlide: (to, ms, label) => overlays.send({ t: 'cursor', ...to, ms, label }),
@@ -277,7 +279,7 @@ export async function startApp(options: AppOptions) {
     return calls;
   }
 
-  const uiTree = new UiTreeService(join(dist, 'ui-host.cjs'));
+  const uiTree = new UiTreeService(join(dist, 'ui-host.cjs'), helperPath);
   let lifted = false;
   const covers = (): Rect[] => (lifted || input.covered || settings.get().privacy.visibleInRecordings ? [] : panel.rects.map((r) => desktop.rectToNative(r)));
   const eyes = process.platform === 'linux' ? new LinuxCapture({ path: join(dist, 'eyes-host.cjs'), own: () => (settings.get().privacy.visibleInRecordings ? [] : [panel.win, ...overlays.all].filter((w) => w.isVisible()).map(xid)), covers, onGone: () => perception.gone(), ...(wayland && { source: () => input.screen(perception.working), closed: () => input.blind() }) }) : null;

@@ -1,4 +1,4 @@
-import { utilityProcess, type UtilityProcess } from 'electron';
+import { startHelper, type Helper } from '../native/helper.ts';
 import type { UiElement, UiSnapshot, WindowRef } from './types.ts';
 import type { UiRequest } from './host.ts';
 
@@ -12,24 +12,27 @@ const refOf = ({ id, pid, title, bounds, loose }: WindowRef): WindowRef => ({ id
  */
 export class UiTreeService {
   /** Each process with its own open questions: one that was replaced may end long after the next has started. */
-  private host: { process: UtilityProcess; waiting: Map<number, (v: unknown) => void> } | null = null;
+  private host: { process: Helper; waiting: Map<number, (v: unknown) => void> } | null = null;
   private seq = 0;
   private readonly hostPath: string;
+  private readonly helperPath?: string;
 
-  constructor(hostPath: string) {
+  constructor(hostPath: string, helperPath?: string) {
     this.hostPath = hostPath;
+    this.helperPath = helperPath;
   }
 
   start(): void {
     if (this.host) return;
     const waiting = new Map<number, (v: unknown) => void>();
-    const host = { process: utilityProcess.fork(this.hostPath, [String(process.pid)], { serviceName: 'Accessibility reader', stdio: 'inherit' }), waiting };
+    const host = { process: startHelper({ job: 'read', path: this.helperPath, hostPath: this.hostPath, args: [String(process.pid)], serviceName: 'Accessibility reader' }), waiting };
     this.host = host;
-    host.process.on('message', (m: { id: number; value?: unknown }) => {
+    host.process.onMessage((message) => {
+      const m = message as { id: number; value?: unknown };
       waiting.get(m.id)?.(m.value ?? null);
       waiting.delete(m.id);
     });
-    host.process.once('exit', () => {
+    host.process.onExit(() => {
       if (this.host === host) this.host = null;
       for (const resolve of waiting.values()) resolve(null);
       waiting.clear();
@@ -52,7 +55,7 @@ export class UiTreeService {
         clearTimeout(timer);
         resolve(v as T | null);
       });
-      host.process.postMessage({ ...req, id });
+      host.process.post({ ...req, id });
     });
   }
 

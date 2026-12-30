@@ -1,4 +1,4 @@
-import { utilityProcess, type UtilityProcess } from 'electron';
+import { startHelper, type Helper } from '../native/helper.ts';
 import { portions } from './portions.ts';
 import { EventEmitter } from 'node:events';
 import type { DesktopOp, InputPort, OpResult } from '../agent/ports.ts';
@@ -30,6 +30,8 @@ export interface ControllerDeps {
   settings: () => Settings;
   desktop: Desktop;
   hostPath: string;
+  /** The same in Blood, where there is one. */
+  helperPath?: string;
   onGlide: (to: Point, ms: number, label: string) => void;
   onPress: (at: Point, count: number, button: MouseButton) => void;
   /** Which of our windows the question of the desktop belongs to. Without one it may end up behind them. */
@@ -56,7 +58,7 @@ const NO_MS = 4000;
 
 /** Main-process side of the input host: pacing, coordinates and lifecycle. */
 export class InputController extends EventEmitter<Events> implements InputPort {
-  private host: UtilityProcess | null = null;
+  private host: Helper | null = null;
   private ready: Promise<void> | null = null;
   private seq = 0;
   private readonly waiting = new Map<number, { resolve: (m: Extract<HostMessage, { t: 'result' }>) => void }>();
@@ -81,14 +83,15 @@ export class InputController extends EventEmitter<Events> implements InputPort {
 
   private start(): Promise<void> {
     if (this.ready) return this.ready;
-    const host = utilityProcess.fork(this.d.hostPath, [String(this.d.ownPid)], { serviceName: 'Input control', stdio: 'inherit' });
+    const host = startHelper({ job: 'act', path: this.d.helperPath, hostPath: this.d.hostPath, args: [String(this.d.ownPid)], serviceName: 'Input control' });
     this.host = host;
     this.ready = new Promise<void>((resolve, reject) => {
-      host.on('message', (m: HostMessage) => {
+      host.onMessage((message) => {
+        const m = message as HostMessage;
         if (m.t === 'ready') resolve();
         this.onMessage(m);
       });
-      host.once('exit', (code) => {
+      host.onExit((code) => {
         this.host = null;
         this.ready = null;
         for (const w of this.waiting.values()) w.resolve({ t: 'result', id: 0, ok: false, code: 'failed', message: 'Input control stopped.' });
@@ -124,7 +127,7 @@ export class InputController extends EventEmitter<Events> implements InputPort {
   }
 
   private post(m: HostRequest): void {
-    this.host?.postMessage(m);
+    this.host?.post(m);
   }
 
   private async ask<T>(m: Extract<HostRequest, { id: number }> extends infer R ? (R extends { id: number } ? Omit<R, 'id'> : never) : never, timeoutMs: number): Promise<{ ok: true; value: T } | { ok: false; code: FailureCode; message: string; typed?: number }> {

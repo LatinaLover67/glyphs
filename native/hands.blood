@@ -1,0 +1,569 @@
+/// Moves the mouse and presses keys, and holds the emergency stop.
+///
+/// The stop lives on the same thread as what presses. When the user acts, `armed` is off before the
+/// next event can be sent. Nothing has to reach the app first, so it works even if the app hangs.
+namespace helper
+
+const MS: i64 = 1_000_000
+const NUDGE_PX: i64 = 10
+const NUDGE_WINDOW: i64 = 250 * MS
+const DOUBLE_ESC: i64 = 500 * MS
+/// So soon after the user moved nothing is done, for the app may not know of it yet.
+const HOT: i64 = 120 * MS
+const LONG_AGO: i64 = -3_600_000_000_000
+
+/// Why something was not done.
+@derive(std.Clone)
+struct Stop { code: str, message: str, typed: Option<u64> = .None }
+
+@derive(Copy)
+struct Zone { x: f64, y: f64, width: f64, height: f64 }
+
+@derive(Copy)
+struct Spot { x: f64, y: f64 }
+
+struct Hands {
+    armed: bool = false
+    running: bool = false
+    stop: Option<Stop> = .None
+    button: Option<u32> = .None
+    keys: Vec<Key> = []
+    zones: Vec<Zone> = []
+    own_focus: bool = false
+    talk_key: i64 = -1
+    nudge_x: i64 = 0
+    nudge_y: i64 = 0
+    nudge_at: i64 = LONG_AGO
+    nudged: bool = false
+    escape_at: i64 = LONG_AGO
+    user_at: i64 = LONG_AGO
+    mouse_hook: u64 = 0
+    key_hook: u64 = 0
+    known: Map<u32, Program>
+    input: std.bytes.Bytes
+    pipe: i64
+    gone: bool = false
+}
+
+fn now() -> i64 needs { std.sys.Clock } { std.sys.Clock.now().to_i64() }
+
+fn not_allowed() -> Stop { Stop { code: "disarmed", message: "The agent is not allowed to act right now." } }
+fn user_moved() -> Stop { Stop { code: "user", message: "Paused because the user moved." } }
+
+// ---- What we send
+
+fn mouse_event(mut to: std.bytes.Bytes, flags: u32, x: i32, y: i32, data: i32) {
+    to.push_u64_le(0)
+    to.push_u32_le(x.to_u32())
+    to.push_u32_le(y.to_u32())
+    to.push_u32_le(data.to_u32())
+    to.push_u32_le(flags)
+    to.push_u64_le(0)
+    to.push_u64_le(MAGIC.to_u64())
+}
+
+fn key_event(mut to: std.bytes.Bytes, code: u16, scan: u16, flags: u32) {
+    to.push_u64_le(1)
+    to.push_u16_le(code)
+    to.push_u16_le(scan)
+    to.push_u32_le(flags)
+    to.push_u64_le(0)
+    to.push_u64_le(MAGIC.to_u64())
+    to.push_u64_le(0)
+}
+
+/// Aims at the middle of the pixel; plain division lands one short.
+fn absolute(at: f64, from: i32, size: i32) -> i32 {
+    let whole = if size > 0 { size.to_i64() } else { 1 }
+    let n = (round(at) - from.to_i64()) * 65536 + 32768
+    let q = n / whole
+    (if n < 0 && q * whole != n { q - 1 } else { q }).to_i32()
+}
+
+fn move_event(mut to: std.bytes.Bytes, at: Spot) needs { Win } {
+    mouse_event(mut to, 0xc001, absolute(at.x, Win.metric(76), Win.metric(78)), absolute(at.y, Win.metric(77), Win.metric(79)), 0)
+}
+
+fn send(events: std.bytes.Bytes) needs { Win } fails { Stop } {
+    let count = (events.len() / 40).to_u32()
+    if Win.send_input(count, events.view_of(), 40) != count {
+        fail Stop { code: "blocked", message: "Windows blocked the input. The target may be running as administrator or be a secure screen." }
+    }
+}
+
+fn move_to(at: Spot) needs { Win } fails { Stop } {
+    let events = std.bytes.Bytes.new()
+    move_event(mut events, at)
+    send(events)?
+}
+
+/// `flag` presses, twice that lets go.
+fn send_button(flag: u32, down: bool, at: Spot) needs { Win } fails { Stop } {
+    let events = std.bytes.Bytes.new()
+    move_event(mut events, at)
+    mouse_event(mut events, if down { flag } else { flag * 2 }, 0, 0, 0)
+    send(events)?
+}
+
+fn send_wheel(dx: f64, dy: f64, at: Spot) needs { Win } fails { Stop } {
+    let events = std.bytes.Bytes.new()
+    move_event(mut events, at)
+    if dy != 0.0 { mouse_event(mut events, 0x0800, 0, 0, round(-dy * 120.0).to_i32()) }
+    if dx != 0.0 { mouse_event(mut events, 0x1000, 0, 0, round(dx * 120.0).to_i32()) }
+    send(events)?
+}
+
+fn send_key(key: Key, down: bool) needs { Win } fails { Stop } {
+    let events = std.bytes.Bytes.new()
+    let flags: u32 = (if down { 0u32 } else { 2u32 }) | (if key.extended { 1u32 } else { 0u32 })
+    key_event(mut events, key.code.to_u16(), Win.map_key(key.code, 0).to_u16(), flags)
+    send(events)?
+}
+
+/// One letter, whatever keyboard the user has.
+fn send_letter(letter: u32) needs { Win } fails { Stop } {
+    let events = std.bytes.Bytes.new()
+    if letter > 0xffff {
+        let rest = letter - 0x10000
+        let high = (0xd800 + (rest >> 10)).to_u16()
+        let low = (0xdc00 + (rest & 0x3ff)).to_u16()
+        for unit in [high, low] {
+            key_event(mut events, 0, unit, 4)
+            key_event(mut events, 0, unit, 6)
+        }
+    } else {
+        key_event(mut events, 0, letter.to_u16(), 4)
+        key_event(mut events, 0, letter.to_u16(), 6)
+    }
+    send(events)?
+}
+
+fn key_of(name: str) -> Key fails { Stop } {
+    let .Some(key) = key_named(name) else {
+        fail Stop { code: "blocked", message: "Unsupported key: $name" }
+    }
+    key
+}
+
+fn tap(name: str) needs { Win } fails { Stop } {
+    let key = key_of(name)?
+    send_key(key, true)?
+    send_key(key, false)?
+}
+
+// ---- The emergency stop
+
+/// Never leaves a button or a key stuck down.
+fn Hands.release(mut h: Hands) needs { Win } {
+    if h.button is .Some(flag) {
+        h.button = .None
+        let p = Point {}
+        let _ = Win.cursor(mut p)
+        let _ = try send_button(flag, false, Spot { x: p.x.to_f64(), y: p.y.to_f64() })
+    }
+    for key in h.keys { let _ = try send_key(key, false) }
+    h.keys.clear()
+}
+
+fn Hands.disarm(mut h: Hands, why: Stop) needs { Win } {
+    h.armed = false
+    if h.running { h.stop = .Some(why.clone()) }
+    h.release()
+}
+
+fn Hands.watching(h: Hands) -> bool { h.mouse_hook != 0 && h.key_hook != 0 }
+
+fn Hands.unhook(mut h: Hands) needs { Win } {
+    if h.mouse_hook != 0 { let _ = Win.hook_end(h.mouse_hook) }
+    if h.key_hook != 0 { let _ = Win.hook_end(h.key_hook) }
+    if h.mouse_hook != 0 || h.key_hook != 0 { let _ = Win.clock_coarse(1) }
+    h.mouse_hook = 0
+    h.key_hook = 0
+}
+
+fn Hands.arm(mut h: Hands) needs { Win, Hooks } fails { Stop } {
+    if !h.watching() {
+        let _ = Win.clock_fine(1)
+        h.mouse_hook = Win.hook_set(14, Hooks.mouse(), Win.module(0), 0)
+        h.key_hook = Win.hook_set(13, Hooks.key(), Win.module(0), 0)
+        if !h.watching() {
+            h.unhook()
+            fail Stop { code: "failed", message: "Could not watch for your input, so the agent will not act." }
+        }
+    }
+    h.stop = .None
+    h.armed = true
+}
+
+fn Hands.sleep(mut h: Hands) needs { Win } {
+    h.disarm(not_allowed())
+    h.unhook()
+}
+
+fn Hands.in_zone(h: Hands, x: f64, y: f64) -> bool {
+    for z in h.zones {
+        if x >= z.x && y >= z.y && x < z.x + z.width && y < z.y + z.height { return true }
+    }
+    false
+}
+
+/// The user did something.
+fn Hands.on_user(mut h: Hands, what: u32, a: i32, b: i32) needs { Win, std.sys.Clock, std.sys.Stdio } {
+    let t = now()
+    let escape = what == ON_KEY && a == 0x1b
+    if what == ON_KEY && a.to_i64() == h.talk_key { return }
+    if escape {
+        if t - h.escape_at < DOUBLE_ESC {
+            h.disarm(Stop { code: "user", message: "Stopped with Esc Esc." })
+            h.escape_at = LONG_AGO
+            say_text("{\"t\":\"panic\"}")
+            return
+        }
+        h.escape_at = t
+    }
+    if !h.armed { return }
+
+    let ours = if what == ON_KEY { h.own_focus } else { h.in_zone(a.to_f64(), b.to_f64()) }
+    // One Esc alone only makes the agent give way; the second one stops it.
+    if (what == ON_BUTTON || (what == ON_KEY && !escape)) && !ours {
+        h.disarm(Stop { code: "user", message: "The user took over." })
+        say_text(if what == ON_BUTTON { "{\"t\":\"takeover\",\"by\":\"mouse\"}" } else { "{\"t\":\"takeover\",\"by\":\"keyboard\"}" })
+        return
+    }
+
+    if what == ON_MOVE {
+        let x = a.to_i64()
+        let y = b.to_i64()
+        if t - h.nudge_at > NUDGE_WINDOW {
+            h.nudge_x = x
+            h.nudge_y = y
+            h.nudge_at = t
+            h.nudged = false
+        }
+        let far = (x - h.nudge_x) * (x - h.nudge_x) + (y - h.nudge_y) * (y - h.nudge_y) >= NUDGE_PX * NUDGE_PX
+        // Jitter from a bumped desk is not a request.
+        if !far && !h.nudged { return }
+        h.nudge_x = x
+        h.nudge_y = y
+        h.nudge_at = t
+        h.nudged = true
+    }
+    h.user_at = t
+    if h.running { h.stop = .Some(user_moved()) }
+    h.release()
+    say_text(if what == ON_WHEEL { "{\"t\":\"yield\",\"scrolled\":true}" } else { "{\"t\":\"yield\"}" })
+}
+
+/// Waits up to `ms` for something to happen and deals with all of it.
+fn Hands.pump(mut h: Hands, ms: u32) needs { Win, std.sys.Clock, std.sys.Stdio } {
+    if ms > 0 { let _ = Win.message_wait(0, 0, ms, 0x04ff, 4) }
+    let m = Msg {}
+    while Win.message_take(mut m, 0, 0, 0, 1) != 0 {
+        if m.window == 0 && m.message >= ON_MOVE && m.message <= ON_KEY {
+            h.on_user(m.message, m.w.to_i32(), m.l.to_i32())
+        }
+    }
+}
+
+/// Waits while the user and the app can still be heard, then looks at the emergency stop.
+fn Hands.pause(mut h: Hands, ms: f64) needs { std.Unsafe, Win, Hooks, std.sys.Clock, std.sys.Stdio } fails { Stop } {
+    let end = now() + (ms * 1000000.0).to_i64()
+    loop {
+        let left = (end - now()) / MS
+        h.pump(if left > 4 { 4u32 } else if left > 0 { left.to_u32() } else { 0u32 })
+        h.hear()
+        if h.stop is .Some(why) { fail why.clone() }
+        if now() >= end { break }
+    }
+}
+
+// ---- What the app asks for
+
+fn spot(c: std.json.Cursor) -> Spot fails { std.json.Bad } {
+    Spot { x: c.field("x")?.as_f64()?, y: c.field("y")?.as_f64()? }
+}
+
+fn Hands.hold(mut h: Hands, names: std.json.Cursor) needs { Win } fails { Stop, std.json.Bad } {
+    let list = names
+    while list.next_elem()? is .Some(name) {
+        let key = key_of(name.as_str()?)?
+        h.keys.push(key)
+        send_key(key, true)?
+    }
+}
+
+fn Hands.press(mut h: Hands, flag: u32, at: Spot) needs { Win } fails { Stop } {
+    h.button = .Some(flag)
+    send_button(flag, true, at)?
+}
+
+fn Hands.lift(mut h: Hands, at: Spot) needs { Win } fails { Stop } {
+    let .Some(flag) = h.button else { return }
+    h.button = .None
+    send_button(flag, false, at)?
+}
+
+fn Hands.click(mut h: Hands, op: std.json.Cursor) needs { std.Unsafe, Win, Hooks, std.sys.Clock, std.sys.Stdio } fails { Stop, std.json.Bad } {
+    let at = spot(op.field("at")?)?
+    let count = op.field("count")?.as_u64()?
+    let flag: u32 = match op.field("button")?.as_str()? {
+        "right" => 0x0008
+        "middle" => 0x0020
+        _ => 0x0002
+    }
+    h.hold(op.field("modifiers")?)?
+    move_to(at)?
+    // Lets hover states and hit-testing catch up.
+    h.pause(25.0)?
+    for i in 0..count {
+        h.press(flag, at)?
+        h.pause(22.0)?
+        h.lift(at)?
+        if i + 1 < count { h.pause(45.0)? }
+    }
+}
+
+fn Hands.drag(mut h: Hands, op: std.json.Cursor) needs { std.Unsafe, Win, Hooks, std.sys.Clock, std.sys.Stdio } fails { Stop, std.json.Bad } {
+    let from = spot(op.field("from")?)?
+    let to = spot(op.field("to")?)?
+    move_to(from)?
+    h.pause(40.0)?
+    h.press(0x0002, from)?
+    h.pause(60.0)?
+    let asked = round(op.field("durationMs")?.as_f64()? / 12.0)
+    let steps = if asked > 8 { asked } else { 8 }
+    for i in 1..steps + 1 {
+        let t = i.to_f64() / steps.to_f64()
+        let left = 2.0 - 2.0 * t
+        let e = if t < 0.5 { 2.0 * t * t } else { 1.0 - left * left / 2.0 }
+        move_to(Spot { x: from.x + (to.x - from.x) * e, y: from.y + (to.y - from.y) * e })?
+        h.pause(12.0)?
+    }
+    h.pause(60.0)?
+    h.lift(to)?
+}
+
+fn Hands.scroll(mut h: Hands, op: std.json.Cursor) needs { std.Unsafe, Win, Hooks, std.sys.Clock, std.sys.Stdio } fails { Stop, std.json.Bad } {
+    let at = spot(op.field("at")?)?
+    let dx = op.field("dx")?.as_f64()?
+    let dy = op.field("dy")?.as_f64()?
+    let wide = if dx < 0.0 { -dx } else { dx }
+    let high = if dy < 0.0 { -dy } else { dy }
+    let most = if wide > high { wide } else { high }
+    let ticks: f64 = 1.0
+    while ticks < most { ticks += 1.0 }
+    let done: f64 = 0.0
+    while done < ticks {
+        send_wheel(dx / ticks, dy / ticks, at)?
+        h.pause(14.0)?
+        done += 1.0
+    }
+}
+
+fn Hands.type_text(mut h: Hands, op: std.json.Cursor) needs { std.Unsafe, Win, Hooks, std.sys.Clock, std.sys.Stdio } fails { Stop, std.json.Bad } {
+    let text = op.field("text")?.as_str()?
+    let wait = op.field("delayMs")?.as_f64()?
+    let typed: u64 = 0
+    let after_return = false
+    for c in text.chars() {
+        let letter: u32 = c
+        // A return and a line feed together are one end of a line.
+        let second = letter == 0x0a && after_return
+        after_return = letter == 0x0d
+        if second { continue }
+        if letter == 0x0a || letter == 0x0d {
+            tap("enter")?
+        } else if letter == 0x09 {
+            tap("tab")?
+        } else {
+            send_letter(letter)?
+        }
+        typed += 1
+        try { h.pause(wait)? } catch { Stop { code, message, .. } => { fail Stop { code: code.clone(), message: message.clone(), typed: .Some(typed) } } }
+    }
+}
+
+fn Hands.press_keys(mut h: Hands, op: std.json.Cursor) needs { std.Unsafe, Win, Hooks, std.sys.Clock, std.sys.Stdio } fails { Stop, std.json.Bad } {
+    let wait = op.field("delayMs")?.as_f64()?
+    let list = op.field("combos")?
+    let first = true
+    while list.next_elem()? is .Some(combo) {
+        if !first { h.pause(wait)? }
+        first = false
+        h.hold(combo.field("modifiers")?)?
+        tap(combo.field("key")?.as_str()?)?
+        h.pause(12.0)?
+        h.release()
+    }
+}
+
+fn Hands.act(mut h: Hands, op: std.json.Cursor) needs { std.Unsafe, Win, Hooks, std.sys.Clock, std.sys.Stdio } fails { Stop, std.json.Bad } {
+    if !h.armed { fail not_allowed() }
+    if h.running { fail Stop { code: "failed", message: "Another action is still running." } }
+    if now() - h.user_at < HOT { fail user_moved() }
+    h.running = true
+    h.stop = .None
+    let kind = op.field("kind")?.as_str()?
+    let end = try {
+        match kind {
+            "move" => {
+                move_to(spot(op.field("at")?)?)?
+                h.pause(15.0)?
+            }
+            "click" => h.click(op)?
+            "drag" => h.drag(op)?
+            "scroll" => h.scroll(op)?
+            "type" => h.type_text(op)?
+            "keys" => h.press_keys(op)?
+            _ => fail Stop { code: "failed", message: "Unknown action: $kind" }
+        }
+    }
+    h.running = false
+    h.release()
+    end?
+}
+
+fn focus(window: u64) -> bool needs { Win } fails { Stop } {
+    if Win.window_iconic(window) != 0 { let _ = Win.window_show(window, 9) }
+    if Win.window_front() == window { return true }
+    if Win.window_to_front(window) != 0 && Win.window_front() == window { return true }
+    // Windows only lets the process that produced the latest input change the window in front. A bare
+    // tap of Alt makes that us; it is a documented rule, not a bypass, and windows with more rights
+    // still refuse.
+    let alt = Key { code: 0x12 }
+    send_key(alt, true)?
+    let _ = Win.window_to_front(window)
+    send_key(alt, false)?
+    Win.window_front() == window
+}
+
+fn begin_result(id: u64, ok: bool) -> std.bytes.Bytes {
+    let out = std.bytes.Bytes.with_capacity(256)
+    out.push_str("{\"t\":\"result\",\"id\":")
+    out.push_u64(id)
+    out.push_str(if ok { ",\"ok\":true" } else { ",\"ok\":false" })
+    out
+}
+
+fn Hands.obey(mut h: Hands, ask: std.json.Cursor, what: str) needs { std.Unsafe, Win, Hooks, std.sys.Clock, std.sys.Stdio } fails { Stop, std.json.Bad, std.Malformed, std.Overflow } {
+    match what {
+        "arm" => {
+            h.arm()?
+            return
+        }
+        "disarm" => {
+            h.disarm(not_allowed())
+            return
+        }
+        "sleep" => {
+            h.sleep()
+            return
+        }
+        "blind" => return
+        "talk-key" => {
+            h.talk_key = ask.field("code")?.as_i64()?
+            return
+        }
+        "zones" => {
+            let zones: Vec<Zone> = []
+            let list = ask.field("rects")?
+            while list.next_elem()? is .Some(r) {
+                zones.push(Zone { x: r.field("x")?.as_f64()?, y: r.field("y")?.as_f64()?, width: r.field("width")?.as_f64()?, height: r.field("height")?.as_f64()? })
+            }
+            h.zones = zones
+            h.own_focus = ask.field("focused")?.as_bool()?
+            return
+        }
+        _ => {}
+    }
+    let out = begin_result(ask.field("id")?.as_u64()?, true)
+    match what {
+        "op" => h.act(ask.field("op")?)?
+        "windows" => {
+            put_key(mut out, "value")
+            put_windows(mut out, mut h.known)
+        }
+        "cursor" => {
+            let p = Point {}
+            let _ = Win.cursor(mut p)
+            put_key(mut out, "value")
+            out.push_byte('{')
+            put_int(mut out, "x", p.x.to_i64())
+            put_int(mut out, "y", p.y.to_i64())
+            out.push_byte('}')
+        }
+        "focus" => put_bool(mut out, "value", focus(std.num.parse_u64(ask.field("window")?.as_str()?)?)?)
+        // The other questions only matter where the system asks the user first.
+        "missing" => out.push_str(",\"value\":[]")
+        "connect" => out.push_str(",\"value\":{\"ok\":true}")
+        _ => {}
+    }
+    out.push_byte('}')
+    say(mut out)
+}
+
+/// One line from the app. Whatever goes wrong with it is told.
+fn Hands.handle(mut h: Hands, line: [u8]) needs { std.Unsafe, Win, Hooks, std.sys.Clock, std.sys.Stdio } {
+    let ask = std.json.Cursor.new(line)
+    let id: Option<u64> = (try ask.opt_u64("id")).ok() ?? .None
+    let what = (try ask.str_or("t", "")).ok() ?? ""
+    let wrong: Option<Stop> = try {
+        h.obey(ask, what)?
+        .None
+    } catch {
+        Stop { code, message, typed } => .Some(Stop { code: code.clone(), message: message.clone(), typed })
+        _ => .Some(Stop { code: "failed", message: "The request could not be read." })
+    }
+    let .Some(why) = wrong else { return }
+    if id is .Some(n) {
+        let out = begin_result(n, false)
+        put_str(mut out, "code", why.code)
+        put_str(mut out, "message", why.message)
+        if why.typed is .Some(count) { put_int(mut out, "typed", count.to_i64()) }
+        out.push_byte('}')
+        say(mut out)
+    } else {
+        let out = std.bytes.Bytes.new()
+        out.push_str("{\"t\":\"fault\"")
+        put_str(mut out, "message", why.message)
+        out.push_byte('}')
+        say(mut out)
+    }
+}
+
+/// Deals with all that has come from the app, without waiting for more.
+fn Hands.hear(mut h: Hands) needs { std.Unsafe, Win, Hooks, std.sys.Clock, std.sys.Stdio } {
+    let waiting: u32 = 0
+    if Win.pipe_peek(h.pipe, 0, 0, 0, mut waiting, 0) == 0 {
+        // The app is gone.
+        h.gone = true
+        h.disarm(not_allowed())
+        return
+    }
+    if waiting > 0 { h.read() }
+}
+
+fn Hands.read(mut h: Hands) needs { std.Unsafe, Win, Hooks, std.sys.Clock, std.sys.Stdio } {
+    if ((try std.sys.Stdio.read_in(mut h.input)).ok() ?? 0) == 0 {
+        h.gone = true
+        h.disarm(not_allowed())
+        return
+    }
+    while take_line(mut h.input) is .Some(line) { h.handle(line.view_of()) }
+}
+
+/// The second job: does what the app asks for until it hangs up.
+fn run_hands() -> u8 needs { std.Unsafe, Win, Hooks, std.sys.Clock, std.sys.Stdio } {
+    let h = Hands { known: Map.new(), input: std.bytes.Bytes.new(), pipe: Win.stream(0) }
+    say_text("{\"t\":\"ready\"}")
+    while !h.gone {
+        if h.watching() {
+            h.pump(4)
+            h.hear()
+        } else {
+            h.read()
+        }
+    }
+    h.sleep()
+    0
+}

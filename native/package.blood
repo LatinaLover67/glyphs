@@ -20,6 +20,10 @@ Package {
             "GetFileVersionInfoSizeW", "GetFileVersionInfoW", "VerQueryValueW", "PeekNamedPipe", "_get_osfhandle",
             "timeBeginPeriod", "timeEndPeriod",
         ]
-        windows: Link { libs: ["user32", "ole32", "oleaut32", "dwmapi", "version", "advapi32", "winmm"] }
+        windows: Link {
+            libs: ["user32", "ole32", "oleaut32", "dwmapi", "version", "advapi32", "winmm"]
+            // Without a console, which would be a second process.
+            ld_flags: ["-Wl,/SUBSYSTEM:WINDOWS"]
+        }
     }
 }

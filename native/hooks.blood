@@ -1,0 +1,60 @@
+/// Tells the user's own input apart from ours.
+///
+/// Windows calls the two functions below on the thread that asked for them, while that thread looks
+/// for messages. They keep nothing themselves: each puts what happened into the queue of the same
+/// thread, and `Hands.pump` takes it out again before it returns, so before anything else is pressed.
+namespace helper
+
+/// Every event we send carries this. Everything without it is the user, including what remote
+/// desktops and accessibility software send, because a person is behind those too.
+const MAGIC: u32 = 0x46524546
+
+const ON_MOVE: u32 = 0x8001
+const ON_WHEEL: u32 = 0x8002
+const ON_BUTTON: u32 = 0x8003
+const ON_KEY: u32 = 0x8004
+
+extern service Hooks {
+    @c_symbol("glyphs_on_mouse")
+    fn mouse() -> std.ffi.CFn<fn(i32, u64, u64) -> i64>
+    @c_symbol("glyphs_on_key")
+    fn key() -> std.ffi.CFn<fn(i32, u64, u64) -> i64>
+}
+
+/// `l` points to where (two numbers), what, flags, when, and the mark of the sender.
+@c_fn("glyphs_on_mouse")
+pub fn on_mouse(code: i32, w: u64, l: u64) -> i64 {
+    provide { std.Unsafe } {
+        provide { Win } {
+            if code == 0 {
+                let at = std.ffi.Ptr.from_raw<u32>(l)
+                if at.read_at(6) != MAGIC {
+                    let what: u32 = match w {
+                        0x200 => ON_MOVE
+                        0x20a => ON_WHEEL
+                        0x20e => ON_WHEEL
+                        _ => ON_BUTTON
+                    }
+                    let _ = Win.message_post(Win.thread(), what, at.read_at(0).to_u64(), at.read_at(1).to_u64())
+                }
+            }
+            Win.hook_next(0, code, w, l)
+        }
+    }
+}
+
+/// `l` points to the key, its place, flags, when, and the mark of the sender.
+@c_fn("glyphs_on_key")
+pub fn on_key(code: i32, w: u64, l: u64) -> i64 {
+    provide { std.Unsafe } {
+        provide { Win } {
+            if code == 0 && (w == 0x100 || w == 0x104) {
+                let at = std.ffi.Ptr.from_raw<u32>(l)
+                if at.read_at(4) != MAGIC {
+                    let _ = Win.message_post(Win.thread(), ON_KEY, at.read_at(0).to_u64(), 0)
+                }
+            }
+            Win.hook_next(0, code, w, l)
+        }
+    }
+}

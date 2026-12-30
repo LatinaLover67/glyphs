@@ -5,8 +5,9 @@ pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Clock } {
     let args = std.os.args()
     let job = if args.len() > 0 { args[0].clone() } else { "" }
     provide { std.Unsafe } {
-        provide { Win, Com } {
+        provide { Win, Com, Hooks } {
             if job == "read" { return run_reader() }
+            if job == "act" { return run_hands() }
         }
     }
     std.sys.Stdio.eprintln("This is a part of Glyphs. It is started by the app.")

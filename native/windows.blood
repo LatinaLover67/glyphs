@@ -1,0 +1,125 @@
+/// Which windows are open, and bringing one to the front.
+namespace helper
+
+@derive(std.Clone)
+struct Program { app: str, name: str, guarded: bool }
+
+/// Up to the first zero.
+fn text_of(units: [u16]) -> str {
+    let end: u64 = 0
+    while end < units.len() && units[end] != 0 { end += 1 }
+    std.utf16.utf16_to_utf8_lossy(units[0..end])
+}
+
+fn same_word(a: str, b: str) -> bool { a.to_lower() == b.to_lower() }
+
+/// The description a program carries in its file, e.g. "Google Chrome" for chrome.exe.
+fn friendly_name(path: [u16]) -> str needs { std.Unsafe, Win } {
+    let size = Win.version_size(path, 0)
+    if size == 0 { return "" }
+    let data: Vec<u8> = std.Vec.filled(size.to_u64(), 0)
+    if Win.version_read(path, 0, size, mut data) == 0 { return "" }
+    let at: u64 = 0
+    let len: u32 = 0
+    if Win.version_find(data, std.sys.utf8_to_utf16_nul("\\VarFileInfo\\Translation"), mut at, mut len) == 0 || len < 4 { return "" }
+    let which = units_at(at, 2)
+    let block = std.bytes.Bytes.new()
+    block.push_str("\\StringFileInfo\\")
+    block.push_hex(which[0].to_u64(), 4, .Lower)
+    block.push_hex(which[1].to_u64(), 4, .Lower)
+    block.push_str("\\FileDescription")
+    let asked = std.text.from_utf8_lossy(block.view_of())
+    if Win.version_find(data, std.sys.utf8_to_utf16_nul(asked), mut at, mut len) == 0 || len < 2 { return "" }
+    text_of(units_at(at, len.to_u64() - 1).view_of()).trim()
+}
+
+fn program(pid: u32) -> Program needs { std.Unsafe, Win } {
+    let out = Program { app: "", name: "", guarded: false }
+    let process = Win.process_open(0x1000, 0, pid)
+    if process == 0 { return out }
+    let path: Vec<u16> = std.Vec.filled(521, 0)
+    let size: u32 = 520
+    if Win.process_path(process, 0, mut path, mut size) != 0 {
+        let whole = text_of(path.view_of())
+        let from = match whole.rfind("\\") {
+            .Ok(i) => i + 1
+            .Err(_) => 0
+        }
+        out.app = whole[from..].to_str()
+        out.name = friendly_name(path.view_of())
+    }
+    let token: u64 = 0
+    if Win.process_token(process, 0x0008, mut token) != 0 {
+        let raised: u32 = 0
+        let used: u32 = 0
+        if Win.token_info(token, 20, mut raised, 4, mut used) != 0 { out.guarded = raised != 0 }
+        let _ = Win.close(token)
+    } else {
+        // Not even allowed to ask: it runs with more rights than we do.
+        out.guarded = true
+    }
+    let _ = Win.close(process)
+    if out.name.is_empty() {
+        let n = out.app.len()
+        out.name = if n > 4 && same_word(out.app[n - 4..].to_str(), ".exe") { out.app[0..n - 4].to_str() } else { out.app.clone() }
+    }
+    out
+}
+
+/// What stands after the last dash with blanks around it.
+fn last_part(title: str) -> str {
+    let from: u64 = 0
+    for dash in [" - ", " – ", " — "] {
+        if title.rfind(dash) is .Ok(i) && i + dash.len() > from { from = i + dash.len() }
+    }
+    title[from..].to_str()
+}
+
+/// The open windows from front to back.
+fn put_windows(mut out: std.bytes.Bytes, mut known: Map<u32, Program>) needs { std.Unsafe, Win } {
+    let front = Win.window_front()
+    let any = false
+    out.push_byte('[')
+    let window = Win.window_top(0)
+    let steps: u64 = 0
+    while window != 0 && steps < 5000 {
+        if put_window(mut out, mut known, window, window == front, any) { any = true }
+        window = Win.window_next(window, 2)
+        steps += 1
+    }
+    out.push_byte(']')
+}
+
+fn put_window(mut out: std.bytes.Bytes, mut known: Map<u32, Program>, window: u64, focused: bool, comma: bool) -> bool needs { std.Unsafe, Win } {
+    if Win.window_visible(window) == 0 { return false }
+    let hidden = Rect {}
+    let _ = Win.dwm_rect(window, 14, mut hidden, 4)
+    if hidden.left != 0 { return false }
+    let style = Win.window_long(window, -20)
+    if (style & 0x80) != 0 && (style & 0x40000) == 0 && !focused { return false }
+    let units: Vec<u16> = std.Vec.filled(400, 0)
+    let _ = Win.window_text(window, mut units, 400)
+    let title = text_of(units.view_of())
+    let bounds = Rect {}
+    if Win.dwm_rect(window, 9, mut bounds, 16) != 0 { let _ = Win.window_rect(window, mut bounds) }
+    if (title.is_empty() && !focused) || bounds.width() < 2 || bounds.height() < 2 { return false }
+    let pid: u32 = 0
+    let _ = Win.window_thread(window, mut pid)
+    if known.len() > 400 { known.clear() }
+    if known.lookup(pid) is .None { known.insert(pid, program(pid)) }
+    let p = known.lookup(pid) ?? Program { app: "", name: "", guarded: false }
+    if comma { out.push_byte(',') }
+    out.push_byte('{')
+    put_str(mut out, "id", "$window")
+    put_str(mut out, "title", title)
+    put_str(mut out, "app", p.app)
+    // Store apps all run inside one program; only the title tells them apart.
+    put_str(mut out, "name", if same_word(p.app, "applicationframehost.exe") { last_part(title) } else { p.name })
+    put_int(mut out, "pid", pid.to_i64())
+    put_bounds(mut out, bounds)
+    put_bool(mut out, "focused", focused)
+    put_bool(mut out, "minimized", Win.window_iconic(window) != 0)
+    put_bool(mut out, "protected", p.guarded)
+    out.push_byte('}')
+    true
+}

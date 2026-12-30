@@ -46,7 +46,7 @@ const [out] = await packager({
   name: productName, appBundleId: 'app.glyphs.desktop', appVersion: version,
   electronVersion: manifest.devDependencies.electron,
   icon: join(stage, 'dist', 'assets', platform === 'win32' ? 'icon.ico' : 'icon.icns'),
-  asar: { unpack: '**/*.node' },
+  asar: { unpack: '**/{*.node,helper.exe}' },
   extraResource: [join(stage, 'THIRD-PARTY-LICENSES.txt')],
   prune: false,
   win32metadata: { CompanyName: productName, FileDescription: productName, ProductName: productName, InternalName: productName },
