@@ -11,10 +11,13 @@ try() { # As somebody who is not root, on a desktop without a screen.
   [ "${PIPESTATUS[0]}" = 0 ] || { echo "FAIL  it does not run"; bad=1; }
 }
 gone() { [ ! -e /opt/Glyphs/Glyphs ] && [ ! -e /usr/bin/glyphs ] && echo 'ok    removed' || { echo 'FAIL  it is still there'; bad=1; }; }
+# The one file that everybody downloads finds out by itself what to do. It is checked where it comes to the same as asked for.
+what=$(sh "$out/Glyphs-linux.run" --what | tail -1); echo "the installer says: $(sh "$out/Glyphs-linux.run" --what | tr '\n' ' ')"
+one() { sh "$out/Glyphs-linux.run" --yes --from="$out"; }
 case $kind in
-  deb) apt-get install -qy "$out/Glyphs-linux-$arch.deb" > /tmp/in.txt 2>&1 || { tail -15 /tmp/in.txt; bad=1; } ;;
-  rpm) if command -v zypper > /dev/null; then zypper -nq install --allow-unsigned-rpm "$out/Glyphs-linux-$arch.rpm"; else dnf install -qy --nogpgcheck "$out/Glyphs-linux-$arch.rpm"; fi > /tmp/in.txt 2>&1 || { tail -15 /tmp/in.txt; bad=1; } ;;
-  pacman) pacman -U --noconfirm "$out/Glyphs-linux-$arch.pkg.tar.zst" > /tmp/in.txt 2>&1 || { tail -15 /tmp/in.txt; bad=1; } ;;
+  deb|rpm|pacman)
+    [ "$what" = "linux-$arch-$kind" ] || { echo "FAIL  it should be linux-$arch-$kind"; bad=1; }
+    one > /tmp/in.txt 2>&1 && tail -2 /tmp/in.txt || { echo 'FAIL  the installer'; tail -15 /tmp/in.txt; bad=1; } ;;
 esac
 case $kind in
   deb|rpm|pacman)
@@ -31,7 +34,12 @@ case $kind in
     gone ;;
   AppImage) cp "$out/Glyphs-linux-$arch.AppImage" /home/tester/Glyphs.AppImage; chown tester /home/tester/Glyphs.AppImage; chmod 755 /home/tester/Glyphs.AppImage
     try /home/tester/Glyphs.AppImage --self-check ;;
-  folder) su tester -c "tar -xzf '$out/Glyphs-linux-$arch.tar.gz' -C /home/tester"; ls /home/tester/Glyphs | head -50 | tr '\n' ' '; echo
+  folder) if [ "$what" = "linux-$arch-folder" ]; then
+      su tester -c "sh '$out/Glyphs-linux.run' --yes --from='$out'" 2>&1 | tail -3
+      try /home/tester/.local/opt/Glyphs/glyphs --self-check
+      exit $bad
+    fi
+    su tester -c "tar -xzf '$out/Glyphs-linux-$arch.tar.gz' -C /home/tester"; ls /home/tester/Glyphs | head -50 | tr '\n' ' '; echo
     try /home/tester/Glyphs/glyphs --self-check ;;
 esac
 exit $bad

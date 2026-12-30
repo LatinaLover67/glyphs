@@ -429,10 +429,19 @@ sealed class Screens
         return Version.TryParse(a, out x) && (!Version.TryParse(b, out y) || x > y);
     }
 
+    /// <summary>Windows 11 still calls itself Windows 10 in the registry. The build number tells them apart.</summary>
+    static string OwnWindows()
+    {
+        const string at = @"HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows NT\CurrentVersion";
+        int build;
+        int.TryParse(Convert.ToString(Registry.GetValue(at, "CurrentBuildNumber", "")), out build);
+        return build >= 22000 ? "Windows 11" : build >= 10240 ? "Windows 10" : "Windows";
+    }
+
     void Welcome()
     {
         string size = (parcel.Size >> 20) + " MB", now = parcel.Version;
-        if (present == null) Show(new Page { Name = "welcome", Title = "Glyphs", Words = "It sees your screen and does things for you, with your own mouse and keyboard." + (job.Startup && !Job.Known ? "\nIt starts with the computer, see Options." : ""), Yes = "Install", OnYes = Install, No = "Options", OnNo = Options, Policy = true, Foot = "Version " + now + ", " + size });
+        if (present == null) Show(new Page { Name = "welcome", Title = "Glyphs", Words = "It sees your screen and does things for you, with your own mouse and keyboard.\nYou're on " + OwnWindows() + "." + (job.Startup && !Job.Known ? " Glyphs starts with it, see Options." : ""), Yes = "Install", OnYes = Install, No = "Options", OnNo = Options, Policy = true, Foot = "Version " + now + ", " + size });
         else if (Newer(now, present)) Show(new Page { Name = "welcome", Title = "Update Glyphs", Words = "This brings you from version " + present + " to " + now + ". Your settings stay as they are.", Yes = "Update", OnYes = Install, No = "Uninstall", OnNo = Removal, Policy = true, Foot = "Updating also repairs broken files." });
         else Show(new Page { Name = "welcome", Title = "Glyphs is installed", Words = present == now ? "Repair checks every file and replaces the broken ones. Your settings stay as they are." : "You have version " + present + ", this installer has " + now + ". Repair goes back to " + now + ". Your settings stay as they are.", Yes = "Repair", OnYes = Fix, No = "Uninstall", OnNo = Removal, Policy = true, Foot = "Version " + present });
     }

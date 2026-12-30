@@ -288,18 +288,12 @@ body::before {
 .get h2 { font-size: clamp(38px, 4.6vw, 68px); }
 .get p { max-width: 29em; }
 .get .small, .start li p { color: var(--muted); }
-.get .also { line-height: 1.75; }
-.get .pick { margin-top: 6px; font-size: 21px; font-weight: 600; letter-spacing: -0.01em; }
-.get .pick + .gets { margin-top: 6px; }
-.gets { display: grid; gap: 14px; margin: 30px 0 26px; font-size: 14.5px; }
-.gets div { scroll-margin-top: 40vh; border-radius: 14px; }
-.gets dt { margin-bottom: 7px; color: var(--muted); }
-.gets .mine dt { color: var(--text); font-weight: 600; }
-.gets dd { display: flex; flex-wrap: wrap; gap: 7px; margin: 0; }
-.gets a { padding: 6px 13px; border: 1px solid var(--line); border-radius: 17px; background: transparent; text-decoration: none; transition: background 0.25s, scale 0.25s; }
-.gets .mine a { background: var(--fill); }
-.gets a:hover { background: var(--fill-strong); scale: 1.03; }
-.gets a:active { scale: 0.97; }
+.get .mine { display: inline-flex; align-items: center; gap: 11px; padding: 9px 18px 9px 15px; border: 1px solid var(--line); border-radius: 21px; background: var(--fill); font-weight: 600; }
+.get .mine::before { content: ''; width: 9px; height: 9px; border-radius: 50%; background: var(--ink); box-shadow: 0 0 0 4px color-mix(in srgb, var(--ink) 28%, transparent); }
+.get [hidden] { display: none; }
+.first { display: grid; gap: 12px; }
+.line code { display: inline-block; max-width: 100%; padding: 9px 15px; border: 1px solid var(--line); border-radius: 13px; background: var(--fill); font-size: 14px; user-select: all; overflow-wrap: anywhere; }
+.others a { margin-left: 9px; }
 .start ol { counter-reset: n; display: grid; align-content: center; }
 .start li { counter-increment: n; position: relative; padding: 0 0 36px 74px; }
 .start li:last-child { padding-bottom: 0; }

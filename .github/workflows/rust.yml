@@ -11,6 +11,8 @@ permissions:
 
 jobs:
   panel:
+    # "[installer]" in the message: only the installer for Linux.
+    if: "!contains(github.event.head_commit.message, '[installer]')"
     strategy:
       fail-fast: false
       matrix:
@@ -131,7 +133,7 @@ jobs:
   # The whole app with it, and with the page that takes over where it does not work.
   app:
     needs: panel
-    if: ${{ !cancelled() }}
+    if: ${{ !cancelled() && needs.panel.result != 'skipped' }}
     strategy:
       fail-fast: false
       matrix:

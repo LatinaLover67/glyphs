@@ -3,8 +3,8 @@
  *
  *   node scripts/pack.mjs [--app=folder] [--out=folder]
  *
- * macOS: a disk image to install from, and a .zip that updates come from.
- * Linux: a .deb (Debian, Ubuntu, Mint), an .rpm (Fedora, openSUSE), a package for Arch, an AppImage, which is one
+ * macOS: a .zip that updates come from. scripts/universal.mjs makes one disk image out of both.
+ * Linux: scripts/linux-installer.mjs makes one installer, which gets one of these: a .deb (Debian, Ubuntu, Mint), an .rpm (Fedora, openSUSE), a package for Arch, an AppImage, which is one
  * file that runs almost everywhere, and a .tar.gz for whatever is left. Needs dpkg-deb, rpmbuild, mksquashfs and zstd.
  * Beside them goes files-<platform>.json with their fingerprints, for latest.json.
  */
@@ -41,13 +41,9 @@ if (platform === 'darwin') {
   // Without a certificate from Apple it is only sealed: that shows damage, but not who made it.
   if (!process.env.APPLE_IDENTITY) run('codesign', ['--force', '--deep', '--sign', '-', bundle]);
   run('codesign', ['--verify', '--deep', '--strict', bundle]);
-  const base = `${name}-mac-${arch}`, disk = join(making, 'disk');
-  for (const ext of ['zip', 'dmg']) rmSync(join(out, `${base}.${ext}`), { force: true });
+  const base = `${name}-mac-${arch}`;
+  rmSync(join(out, `${base}.zip`), { force: true });
   run('ditto', ['-c', '-k', '--sequesterRsrc', '--keepParent', bundle, join(out, `${base}.zip`)]);
-  mkdirSync(disk);
-  run('ditto', [bundle, join(disk, `${name}.app`)]);
-  symlinkSync('/Applications', join(disk, 'Applications'));
-  run('hdiutil', ['create', '-quiet', '-volname', name, '-srcfolder', disk, '-fs', 'HFS+', '-format', 'ULFO', join(out, `${base}.dmg`)]);
   note(`mac-${arch}`, `${base}.zip`);
 } else {
   const icon = join(making, 'icon.png');

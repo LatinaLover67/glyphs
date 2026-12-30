@@ -191,6 +191,12 @@ jobs:
           npm test
           if [ "$(uname)" = Linux ]; then sudo apt-get update -q > /dev/null; sudo apt-get install -qy --no-install-recommends rpm squashfs-tools zstd > /dev/null; fi
           node scripts/pack.mjs
+          if [ "$(uname)" = Linux ]; then
+            node rust/build.mjs install
+            mkdir -p release/publish/installer
+            cp rust/install/target/release/glyphs-install release/publish/installer/${{ matrix.for }}
+            cp rust/install/target/release/LICENSES.txt release/publish/installer/${{ matrix.for }}.txt
+          fi
 
       - name: Pass it on
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -282,11 +288,84 @@ jobs:
     defaults: *bash
     steps: *pack
 
+  # One file for every Linux, which finds out which one it is on and gets the package for it.
+  linux-one:
+    needs: [build, linux]
+    if: ${{ !cancelled() && needs.linux.result == 'success' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    defaults: *bash
+    steps:
+      - &code
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - &node
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: 26
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: release-linux*
+          merge-multiple: true
+          path: parts
+      - run: |
+          node scripts/linux-installer.mjs --x64=parts/installer/linux --arm64=parts/installer/linux-arm64 --licenses=parts/installer/linux.txt
+          sh release/publish/Glyphs-linux.run --what
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-one-linux
+          path: release/publish/Glyphs-linux.run
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 5
+
+  # And one for every Mac, with the app for both kinds of chips in it.
+  mac-one:
+    needs: [build, mac, mac-2, mac-3, mac-4, mac-intel, mac-intel-2]
+    if: ${{ !cancelled() && (needs.mac.result == 'success' || needs.mac-2.result == 'success' || needs.mac-3.result == 'success' || needs.mac-4.result == 'success') && (needs.mac-intel.result == 'success' || needs.mac-intel-2.result == 'success') }}
+    runs-on: macos-15-intel
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    defaults: *bash
+    steps: &both
+      - *code
+      - *node
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: release-mac-*
+          merge-multiple: true
+          path: parts
+      - run: |
+          npm ci --no-audit --no-fund
+          node scripts/universal.mjs --x64=parts/Glyphs-mac-x64.zip --arm64=parts/Glyphs-mac-arm64.zip
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-one-mac
+          path: release/publish/Glyphs-mac.dmg
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 5
+          overwrite: true
+
+  mac-one-2:
+    needs: mac-one
+    if: ${{ !cancelled() && (needs.mac-one.result == 'failure' || needs.mac-one.result == 'cancelled') }}
+    runs-on: macos-15-intel
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    defaults: *bash
+    steps: *both
+
   # The only part that may write, and it runs nothing but GitHub's own tools.
   publish:
-    needs: [build, linux, mac, mac-2, mac-3, mac-4, mac-intel, mac-intel-2]
+    needs: [build, linux, mac, mac-2, mac-3, mac-4, mac-intel, mac-intel-2, linux-one, mac-one, mac-one-2]
     # Only when every system has its files.
-    if: ${{ !cancelled() && needs.build.result == 'success' && needs.build.outputs.new == 'yes' && needs.linux.result == 'success' && (needs.mac.result == 'success' || needs.mac-2.result == 'success' || needs.mac-3.result == 'success' || needs.mac-4.result == 'success') && (needs.mac-intel.result == 'success' || needs.mac-intel-2.result == 'success') }}
+    if: ${{ !cancelled() && needs.build.result == 'success' && needs.build.outputs.new == 'yes' && needs.linux.result == 'success' && needs.linux-one.result == 'success' && (needs.mac-one.result == 'success' || needs.mac-one-2.result == 'success') && (needs.mac.result == 'success' || needs.mac-2.result == 'success' || needs.mac-3.result == 'success' || needs.mac-4.result == 'success') && (needs.mac-intel.result == 'success' || needs.mac-intel-2.result == 'success') }}
     runs-on: windows-latest
     timeout-minutes: 15
     permissions:
@@ -314,6 +393,7 @@ jobs:
             }
           }
           if ($files.Count -ne 11) { throw "There should be 11 files for macOS and Linux, not $($files.Count)." }
+          foreach ($f in 'Glyphs-mac.dmg', 'Glyphs-linux.run') { if (!(Test-Path "release/$f")) { throw "$f is missing." } }
           $latest | Add-Member files $files
           $latest | ConvertTo-Json -Depth 5 | Set-Content release/latest.json
           $sum = (Get-FileHash release/Glyphs.exe).Hash.ToLower()
@@ -323,8 +403,10 @@ jobs:
           @"
           **[Download Glyphs.exe](https://github.com/$env:GH_REPO/releases/download/v$env:VERSION/Glyphs.exe)** for Windows 11. You need your own Claude plan.
 
-          - **Mac:** [with an Apple chip](https://github.com/$env:GH_REPO/releases/download/v$env:VERSION/Glyphs-mac-arm64.dmg), or [with an Intel chip](https://github.com/$env:GH_REPO/releases/download/v$env:VERSION/Glyphs-mac-x64.dmg), which has no voice. macOS 13 or newer. It is not signed with an Apple certificate, so macOS asks you to allow it under System Settings, Privacy & Security.
-          - **Linux, with Wayland or X11:** [.deb](https://github.com/$env:GH_REPO/releases/download/v$env:VERSION/Glyphs-linux-x64.deb) for Ubuntu, Debian and Mint, [.rpm](https://github.com/$env:GH_REPO/releases/download/v$env:VERSION/Glyphs-linux-x64.rpm) for Fedora and openSUSE, [.pkg.tar.zst](https://github.com/$env:GH_REPO/releases/download/v$env:VERSION/Glyphs-linux-x64.pkg.tar.zst) for Arch, and for all others the [AppImage](https://github.com/$env:GH_REPO/releases/download/v$env:VERSION/Glyphs-linux-x64.AppImage) or the [.tar.gz](https://github.com/$env:GH_REPO/releases/download/v$env:VERSION/Glyphs-linux-x64.tar.gz). For computers with an ARM chip, take the ones with ``arm64`` in the name.
+          - **[Glyphs-mac.dmg](https://github.com/$env:GH_REPO/releases/download/v$env:VERSION/Glyphs-mac.dmg)** for every Mac with macOS 13 or newer. It is not signed with an Apple certificate, so macOS asks you to allow it under System Settings, Privacy & Security. With an Intel chip there is no voice.
+          - **[Glyphs-linux.run](https://github.com/$env:GH_REPO/releases/download/v$env:VERSION/Glyphs-linux.run)** for every Linux from about 2022 on. It finds out which one you have and gets the right package. Run it with ``sh Glyphs-linux.run``.
+
+          You do not need the other files below: the installer for Linux and the updates take what they need from there.
 
           $trust It was built by GitHub from this code. Its SHA-256 is ``$sum``.
 
@@ -332,5 +414,5 @@ jobs:
 
           [Code signing policy]($env:SITE/code-signing) (SignPath Foundation) · [Privacy policy]($env:SITE/privacy)
           "@ | Set-Content notes.md
-          gh release create "v$env:VERSION" release/Glyphs.exe (Get-ChildItem release/Glyphs-mac-*, release/Glyphs-linux-*).FullName release/latest.json --title "Glyphs $env:VERSION" --notes-file notes.md --target $env:GITHUB_SHA
+          gh release create "v$env:VERSION" release/Glyphs.exe release/Glyphs-mac.dmg release/Glyphs-linux.run (Get-ChildItem release/Glyphs-mac-*, release/Glyphs-linux-*).FullName release/latest.json --title "Glyphs $env:VERSION" --notes-file notes.md --target $env:GITHUB_SHA
           if ($LASTEXITCODE) { exit 1 }

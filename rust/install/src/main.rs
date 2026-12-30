@@ -7,6 +7,12 @@ mod paint;
 #[path = "../../panel/src/text.rs"]
 mod text;
 
+/// The tests of the shared parts look for the icons there.
+#[cfg(test)]
+mod panel {
+    pub use crate::view::ICONS;
+}
+
 mod get;
 mod put;
 mod system;

@@ -4,32 +4,35 @@
   const root = document.documentElement;
   let light = null; // the moving picture, once it runs
 
-  // ---- The download for this computer. Phones get the one for Windows, as before. ---------------
-  const system = /Android|iPhone|iPad|CrOS/.test(navigator.userAgent) || (/Mac/.test(navigator.userAgent) && navigator.maxTouchPoints > 1) ? '' : /Macintosh/.test(navigator.userAgent) ? 'mac' : /Linux/.test(navigator.userAgent) ? 'linux' : '';
+  // ---- The installer for this computer. Phones get the one for Windows, and are not told that they are one. ----
+  const ua = navigator.userAgent, phone = /Android|iPhone|iPad|CrOS/.test(ua) || (/Mac/.test(ua) && navigator.maxTouchPoints > 1);
+  const system = phone ? '' : /Macintosh/.test(ua) ? 'mac' : /Linux/.test(ua) ? 'linux' : /Windows/.test(ua) ? 'win' : '';
+  const names = { win: 'Windows', mac: 'Mac', linux: 'Linux' };
   const offer = (which) => {
-    const mine = document.querySelector(`[data-for="${which}"]`);
-    if (mine) for (const el of document.querySelectorAll('[data-get]')) {
-      el.href = mine.href;
-      if (!el.classList.contains('small')) el.textContent = 'Download for Mac';
+    const file = document.querySelector(`[data-for="${which}"]`);
+    if (!file) return;
+    for (const el of document.querySelectorAll('[data-get]')) {
+      el.href = file.href;
+      if (!el.classList.contains('small')) el.textContent = `Install for ${names[which]}`;
     }
+    for (const el of document.querySelectorAll('[data-first]')) el.hidden = el.dataset.first !== which;
+    for (const el of document.querySelectorAll('[data-for]')) el.hidden = el.dataset.for === which;
   };
-  if (system === 'mac') offer(system);
-  // No browser tells which Linux it is, so there the button leads to the choice.
-  if (system === 'linux' && $('linux')) for (const el of document.querySelectorAll('[data-get]')) {
-    // Right above the choice it would lead nowhere.
-    if (el.closest('.get')) {
-      const pick = document.createElement('p');
-      pick.className = 'pick';
-      pick.textContent = 'Choose your Linux below';
-      el.replaceWith(pick);
-      continue;
-    }
-    el.href = '#linux';
-    if (!el.classList.contains('small')) el.textContent = 'Download for Linux';
+  const say = (name) => { const el = document.querySelector('[data-mine]'); if (el) { el.textContent = name; el.hidden = false; } };
+  offer(system || 'win');
+  if (system) {
+    say(`You’re on ${names[system] === 'Mac' ? 'a Mac' : names[system]}`);
+    // Windows 11 calls itself Windows 10. Chrome and Edge tell the truth when asked, Firefox does not.
+    if (system === 'win') navigator.userAgentData?.getHighEntropyValues?.(['platformVersion']).then((it) => {
+      const version = parseInt(it.platformVersion, 10);
+      if (version >= 13) say('You’re on Windows 11');
+      else if (version > 0) say('You’re on Windows 10. Glyphs needs Windows 11');
+    }, () => {});
   }
-  for (const el of document.querySelectorAll('[data-system]')) el.classList.toggle('mine', el.dataset.system === (system || 'win'));
-  // Every Mac calls itself Intel. Chrome and Edge tell the truth when asked, Safari and Firefox do not.
-  if (system === 'mac') navigator.userAgentData?.getHighEntropyValues?.(['architecture']).then((it) => { if (it.architecture === 'x86') offer('mac-intel'); }, () => {});
+  // Another system was chosen: its first steps are shown with the download.
+  for (const el of document.querySelectorAll('[data-for]')) el.addEventListener('click', () => {
+    for (const f of document.querySelectorAll('[data-first]')) f.hidden = f.dataset.first !== el.dataset.for;
+  });
 
   // ---- The accent colour, for the whole page --------------------------------------------------
   const INKS = [

@@ -28,7 +28,7 @@ jobs:
           node-version: 26
       - name: Make them
         run: |
-          { npm ci --no-audit --no-fund && npm run check && npm test && sudo apt-get update -q && sudo apt-get install -qy --no-install-recommends rpm squashfs-tools zstd && node scripts/pack.mjs; } > /tmp/make.txt 2>&1 || touch bad.txt
+          { npm ci --no-audit --no-fund && npm run check && npm test && sudo apt-get update -q && sudo apt-get install -qy --no-install-recommends rpm squashfs-tools zstd && node scripts/pack.mjs && node rust/build.mjs install && mkdir release/publish/installer && cp rust/install/target/release/glyphs-install release/publish/installer/${{ matrix.arch }}; } > /tmp/make.txt 2>&1 || touch bad.txt
           tail -40 /tmp/make.txt > /tmp/make-end.txt
           node test/ci/report.mjs "Make ${{ matrix.arch }}" /tmp/make-end.txt
           test ! -e bad.txt
@@ -39,8 +39,103 @@ jobs:
           compression-level: 0
           retention-days: 1
 
-  install:
+  # The one file for every Linux, and the list that it reads.
+  one:
     needs: make
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: linux-*
+          merge-multiple: true
+          path: parts
+      - run: |
+          node scripts/linux-installer.mjs --x64=parts/installer/x64 --arm64=parts/installer/arm64
+          node -e 'const fs = require("fs"), read = (a) => JSON.parse(fs.readFileSync(`parts/files-linux-${a}.json`)); fs.writeFileSync("release/publish/latest.json", JSON.stringify({ version: require("./package.json").version, files: { ...read("x64"), ...read("arm64") } }))'
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: one
+          path: release/publish
+          compression-level: 0
+          retention-days: 1
+
+  # The app for both kinds of Macs in one, opened on both.
+  mac-make:
+    if: contains(github.event.head_commit.message, '[packages]')
+    strategy:
+      fail-fast: false
+      matrix:
+        include: [{ os: macos-26, arch: arm64 }, { os: macos-15-intel, arch: x64 }]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: 26
+      - run: npm ci --no-audit --no-fund && node scripts/pack.mjs
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: mac-${{ matrix.arch }}
+          path: release/publish
+          compression-level: 0
+          retention-days: 1
+
+  mac-one:
+    needs: mac-make
+    runs-on: macos-15-intel
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: 26
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: mac-*
+          merge-multiple: true
+          path: parts
+      - run: |
+          { npm ci --no-audit --no-fund && node scripts/universal.mjs --x64=parts/Glyphs-mac-x64.zip --arm64=parts/Glyphs-mac-arm64.zip; } > said.txt 2>&1 || touch bad.txt
+          node test/ci/report.mjs 'Both Macs in one' said.txt
+          test ! -e bad.txt
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: both-macs
+          path: release/publish
+          compression-level: 0
+          retention-days: 1
+
+  mac-open:
+    needs: mac-one
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-26, macos-15-intel]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: both-macs
+      - run: |
+          { hdiutil attach -quiet -nobrowse -mountpoint /tmp/disk Glyphs-mac.dmg && ls /tmp/disk && ditto /tmp/disk/Glyphs.app /Applications/Glyphs.app && hdiutil detach -quiet /tmp/disk &&
+            codesign --verify --deep --strict /Applications/Glyphs.app && lipo -archs /Applications/Glyphs.app/Contents/MacOS/Glyphs && uname -m && /Applications/Glyphs.app/Contents/MacOS/Glyphs --self-check; } > said.txt 2>&1 || touch bad.txt
+          node test/ci/report.mjs 'Opens on ${{ matrix.os }}' said.txt
+          test ! -e bad.txt
+
+  install:
+    needs: [make, one]
     strategy:
       fail-fast: false
       matrix:
@@ -67,6 +162,10 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: linux-${{ matrix.arch }}
+          path: release/publish
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: one
           path: release/publish
       - name: Install it
         run: |

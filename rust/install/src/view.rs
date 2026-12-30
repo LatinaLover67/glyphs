@@ -12,6 +12,8 @@ const CARD: Rect = Rect { x: 14.0, y: 14.0, w: W - 28.0, h: H - 28.0 };
 const MAIN: Rect = Rect { x: W / 2.0 - 92.0, y: 392.0, w: 184.0, h: 46.0 };
 const CLOSE: Rect = Rect { x: W - 64.0, y: 26.0, w: 36.0, h: 36.0 };
 const LEAST: Rect = Rect { x: W - 106.0, y: 26.0, w: 36.0, h: 36.0 };
+/// Close, minimise and the tick.
+pub const ICONS: [&str; 3] = ["M5.5 5.5l9 9M14.5 5.5l-9 9", "M5 10.5h10", "M5 10.5l3.4 3.4L15 6.8"];
 
 #[derive(Clone, PartialEq, Debug)]
 pub enum Page {
@@ -233,8 +235,10 @@ impl View {
         self.letters.tidy();
         let near = |v: &mut f32, to: f32, speed: f32| *v += (to - *v) * (1.0 - (-step * speed).exp());
         for (i, p) in [Part::Main, Part::Close, Part::Least].into_iter().enumerate() {
-            near(&mut self.over[i], (self.mouse == Some(p) && self.can(p)) as u8 as f32, 16.0);
-            near(&mut self.down[i], (self.pressed == Some(p) && self.mouse == Some(p) && self.can(p)) as u8 as f32, 24.0);
+            let over = self.mouse == Some(p) && self.can(p);
+            let down = over && self.pressed == Some(p);
+            near(&mut self.over[i], over as u8 as f32, 16.0);
+            near(&mut self.down[i], down as u8 as f32, 24.0);
         }
         let (age, t) = ((now - self.since) as f32, now as f32);
         self.backdrop(t);
@@ -249,7 +253,7 @@ impl View {
         to.rim(CARD, 28.0, 1.0, &self.look.rim);
 
         // ---- Close and minimise
-        for (i, r, d, p) in [(1, CLOSE, "M5.5 5.5l9 9M14.5 5.5l-9 9", Part::Close), (2, LEAST, "M5 10.5h10", Part::Least)] {
+        for (i, r, d, p) in [(1, CLOSE, ICONS[0], Part::Close), (2, LEAST, ICONS[1], Part::Least)] {
             let r = r.inset(self.down[i] * 1.6);
             to.round(r, r.w / 2.0, fill.fade(0.6 + self.over[i]));
             to.icon(d, r.x + r.w / 2.0 - 9.0, r.y + r.h / 2.0 - 9.0, 18.0, text.fade(if self.can(p) { 1.0 } else { 0.35 }));
@@ -270,7 +274,7 @@ impl View {
             if pop > 0.0 {
                 let (x, y) = (cx + 38.0, cy + 36.0);
                 to.dot(x, y, 17.0 * pop, Rgba::hex(0x35c98f));
-                to.icon("M5 10.5l3.4 3.4L15 6.8", x - 11.0 * pop, y - 11.0 * pop, 22.0 * pop, Rgba::hex(0x06281b));
+                to.icon(ICONS[2], x - 11.0 * pop, y - 11.0 * pop, 22.0 * pop, Rgba::hex(0x06281b));
             }
         }
 
