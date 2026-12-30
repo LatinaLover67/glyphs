@@ -62,12 +62,16 @@ const steps = {
   },
 };
 
+/** The other places it is written in. */
+const also = asIs ? [] : ['package-lock.json', 'native/package.blood'].map((f) => join(root, f)).map((f) => [f, readFileSync(f, 'utf8')]);
 if (!asIs) writeFileSync(manifest, before.replace(`"version": "${old}"`, `"version": "${version}"`));
+for (const [f, text] of also) writeFileSync(f, text.replace(/("?version"?: ")[\d.]+(?=")/, `$1${version}`).replace(/("": \{\s+"name": "glyphs",\s+"version": ")[\d.]+/, `$1${version}`));
 try {
   for (const name of only ? [only] : Object.keys(steps)) await steps[name]();
 } catch (err) {
   // The number is only used up when there is something with it.
   if (!asIs) writeFileSync(manifest, before);
+  for (const [f, text] of also) writeFileSync(f, text);
   throw err;
 }
 if (!asIs) console.log(`\nCommit and push it, and GitHub builds and publishes it for everybody:\nhttps://github.com/${repo}/actions\n`);
