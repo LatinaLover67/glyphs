@@ -1,0 +1,67 @@
+# The parts of Glyphs written in Rust: tests, pictures of the panel, and the panel at work on Windows.
+name: Rust
+
+on:
+  push:
+    branches: [rust]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  panel:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2025]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: 26
+      - name: Build and test
+        env:
+          RUSTFLAGS: -D warnings
+          CARGO_TERM_COLOR: never
+        run: |
+          bash rust/font.sh
+          cd rust/panel
+          { cargo test --release && cargo clippy --release -- -D warnings && cargo build --release; } > ../../build.txt 2>&1 || BAD=1
+          grep -vE '^ *(Compiling|Downloaded|Downloading|Updating|Locking|Adding|Checking) ' ../../build.txt > ../../short.txt || true
+          ls -l target/release/glyphs-panel* >> ../../short.txt 2>/dev/null || true
+          cd ../.. && node test/ci/report.mjs "Build ${{ runner.os }}" short.txt
+          test -z "$BAD"
+      - name: Pictures
+        if: runner.os == 'Linux'
+        run: |
+          node test/ci/panel.mjs rust/panel/target/release/glyphs-panel pictures > pictures.txt 2>&1 || BAD=1
+          node test/ci/report.mjs Pictures pictures.txt
+          cd shots
+          convert \( rest-light.png works-light.png asks-light.png +append \) \( hears-dark.png works-dark.png says-dark.png +append \) -append -background '#7d93ad' -flatten all.png
+          cd .. && node test/ci/report.mjs All shots/all.png 40
+          test -z "$BAD"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: runner.os == 'Linux'
+        with: { name: lock, path: rust/panel/Cargo.lock, retention-days: 3 }
+      - name: The lock file
+        if: runner.os == 'Linux'
+        run: base64 -w0 <(xz -9e < rust/panel/Cargo.lock) > lock.txt; fold -w 500 lock.txt > lock-lines.txt; node test/ci/report.mjs Lock lock-lines.txt
+      - name: For real
+        if: runner.os == 'Windows'
+        run: |
+          powershell -NoProfile -Command 'try { Set-DisplayResolution -Width 1920 -Height 1080 -Force | Out-Null } catch {}'
+          powershell -NoProfile -Command '(New-Object -ComObject Shell.Application).MinimizeAll()'
+          node test/ci/panel.mjs rust/panel/target/release/glyphs-panel.exe real > real.txt 2>&1 || BAD=1
+          node test/ci/report.mjs Real real.txt
+          export PATH="$PATH:/c/Program Files/ImageMagick"
+          magick shots/real-rest.png shots/real-typed.png shots/real-works.png shots/real-asks.png shots/real-gone.png +append shots/real.png || true
+          node test/ci/report.mjs Real shots/real.png 24 || true
+          test -z "$BAD"

@@ -1,0 +1,43 @@
+//! Glyphs' panel without a browser: `glyphs-panel` shows it (Windows), `glyphs-panel picture` draws it into a file.
+#![cfg_attr(windows, windows_subsystem = "windows")]
+mod field;
+mod paint;
+mod panel;
+mod state;
+mod text;
+#[cfg(windows)]
+mod window;
+
+use std::process::ExitCode;
+
+fn picture(args: &[String]) -> Result<(), String> {
+    let [state, out, scale, dark, ink, at] = args else { return Err("picture <state.json> <out.png> <scale> <dark|light> <#colour> <seconds>".into()) };
+    let text = std::fs::read_to_string(state).map_err(|e| e.to_string())?;
+    let ink = paint::Rgba::parse(ink).ok_or("that is no colour")?;
+    let mut p = panel::Panel::new(scale.parse().map_err(|_| "that is no scale")?, dark == "dark", ink, 0.0);
+    p.show(serde_json::from_str(&text).map_err(|e| e.to_string())?, 0.0);
+    let end: f64 = at.parse().map_err(|_| "those are no seconds")?;
+    let frames = (end * 60.0) as u32;
+    let start = std::time::Instant::now();
+    let shown = (0..=frames).map(|i| p.frame(i as f64 / 60.0)).last();
+    println!("{:.2} ms a frame, {shown:?}", start.elapsed().as_secs_f64() * 1000.0 / (frames + 1) as f64);
+    p.picture().save_png(out).map_err(|e| e.to_string())
+}
+
+fn main() -> ExitCode {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let done = match args.first().map(String::as_str) {
+        Some("picture") => picture(&args[1..]),
+        #[cfg(windows)]
+        _ => window::run().map_err(|e| e.to_string()),
+        #[cfg(not(windows))]
+        _ => Err("for now, the window is there on Windows only".into()),
+    };
+    match done {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(e) => {
+            eprintln!("{e}");
+            ExitCode::FAILURE
+        }
+    }
+}
