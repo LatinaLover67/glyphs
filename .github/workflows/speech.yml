@@ -41,8 +41,9 @@ jobs:
               python llama.cpp/convert_hf_to_gguf.py src-$n --outtype bf16 --outfile $n.gguf --model-name $n 2>&1 | tail -1
               python llama.cpp/convert_hf_to_gguf.py src-$n --outtype bf16 --mmproj --outfile ears-$n.gguf --model-name $n 2>&1 | tail -1
               F=$(ls *ears-$n.gguf | head -1)
-              for k in Q8_0 Q4_K_M; do LD_LIBRARY_PATH=$(dirname $Q) $Q $n.gguf made/$n-$k.gguf $k 2>&1 | grep 'quant size'; done
-              for k in Q8_0 Q5_0 Q4_0; do python test/ci/speech/shrink.py $F made/ears-$n-$k.gguf $k; done
+              for k in Q8_0 Q4_K_M Q3_K_M Q2_K; do LD_LIBRARY_PATH=$(dirname $Q) $Q $n.gguf made/$n-$k.gguf $k 2>&1 | grep 'quant size'; done
+              for k in Q8_0 Q4_0 Q3_K Q2_K; do LD_LIBRARY_PATH=$(dirname $Q) python test/ci/speech/shrink.py $F made/ears-$n-$k.gguf $k $(ls $(dirname $Q)/libggml-base.so* | head -1); done
+              rm -f made/kirinki-Q8_0.gguf made/ears-kirinki-Q8_0.gguf made/*cohere-Q2_K.gguf
               rm -rf src-$n $n.gguf $F
             done
             ls -l made
@@ -74,7 +75,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        what: ['cohere-Q8_0 cohere-Q8_0', 'cohere-Q4_K_M cohere-Q4_0', 'kirinki-Q8_0 kirinki-Q8_0', 'kirinki-Q4_K_M kirinki-Q5_0', 'kirinki-Q4_K_M kirinki-Q4_0', tiny]
+        what: ['cohere-Q8_0 cohere-Q8_0', 'cohere-Q4_K_M cohere-Q4_0', 'cohere-Q4_K_M cohere-Q3_K', 'kirinki-Q4_K_M kirinki-Q4_0', 'kirinki-Q4_K_M kirinki-Q3_K', 'kirinki-Q3_K_M kirinki-Q2_K']
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
@@ -108,7 +109,7 @@ jobs:
       - name: Listen
         run: |
           pip install -q psutil jiwer whisper-normalizer
-          for w in 'cohere-Q8_0 cohere-Q8_0' 'cohere-Q4_K_M cohere-Q4_0' 'kirinki-Q4_K_M kirinki-Q5_0' 'kirinki-Q4_K_M kirinki-Q4_0' tiny; do
+          for w in 'cohere-Q8_0 cohere-Q8_0' 'cohere-Q4_K_M cohere-Q4_0' 'cohere-Q4_K_M cohere-Q3_K' 'kirinki-Q4_K_M kirinki-Q3_K' 'kirinki-Q3_K_M kirinki-Q2_K'; do
             bash test/ci/speech/one.sh "$w" windows > heard.txt 2>&1 || BAD=1
             node test/ci/report.mjs "Windows $w" heard.txt
           done

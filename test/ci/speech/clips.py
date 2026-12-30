@@ -25,6 +25,7 @@ for lang, n in (('en_us', 140), ('de_de', 50), ('es_419', 50)):
             name = m.name.split('/')[-1]
             if name not in text: continue
             x = load(t.extractfile(m).read())
+            if len(x) > 28 * 16000: continue # Glyphs cuts those into parts
             x = x / max(1e-3, np.abs(x).max()) * 0.5
             save(f'{lang}-{name}', x); sounds[f'{lang}-{name}'] = x
             got.append({'file': f'{lang}-{name}', 'text': text[name], 'lang': lang[:2]})
