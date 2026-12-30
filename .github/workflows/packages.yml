@@ -130,7 +130,10 @@ jobs:
           name: both-macs
       - run: |
           { hdiutil attach -quiet -nobrowse -mountpoint /tmp/disk Glyphs-mac.dmg && ls /tmp/disk && ditto /tmp/disk/Glyphs.app /Applications/Glyphs.app && hdiutil detach -quiet /tmp/disk &&
-            codesign --verify --deep --strict /Applications/Glyphs.app && lipo -archs /Applications/Glyphs.app/Contents/MacOS/Glyphs && uname -m && /Applications/Glyphs.app/Contents/MacOS/Glyphs --self-check; } > said.txt 2>&1 || touch bad.txt
+            codesign --verify --deep --strict /Applications/Glyphs.app && lipo -archs /Applications/Glyphs.app/Contents/MacOS/Glyphs && uname -m; } > said.txt 2>&1 || touch bad.txt
+          /Applications/Glyphs.app/Contents/MacOS/Glyphs --self-check >> said.txt 2>&1 || touch amiss.txt
+          # There is no speech for Intel chips. Everything else has to work there, too.
+          if [ -e amiss.txt ] && ! { [ "$(uname -m)" = x86_64 ] && [ "$(grep -c FAILED said.txt)" = 1 ] && grep -q '"speech": "FAILED: there is no version' said.txt; }; then touch bad.txt; fi
           node test/ci/report.mjs 'Opens on ${{ matrix.os }}' said.txt
           test ! -e bad.txt
 
