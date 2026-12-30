@@ -381,7 +381,8 @@ async function main(): Promise<void> {
       () => ({ text: 'Done.' }));
     await idle();
     assert.ok((bench.last('scrolled')?.data ?? 0) > 5, `the list only scrolled by ${bench.last('scrolled')?.data ?? 0}`);
-    assert.equal(bench.last('to')?.data, '');
+    // A slow computer is still busy with the keys when Glyphs is done.
+    await until('the field to be empty', () => bench.last('to')?.data === '', 3000);
   });
 
   await check('a nudge of the mouse makes it wait, then it carries on', async () => {
