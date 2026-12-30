@@ -1,7 +1,7 @@
-import { CUT, LIMITS, type Given } from '../../shared/files.ts';
+import { CUT, LIMITS, notOpened, tooBig, type Given } from '../../shared/files.ts';
 
 /**
- * Reads what the user hands over. This happens in the panel's page, which is
+ * Reads what the user hands over. This happens in a page that is
  * locked away from the rest of the computer, because a file can come from anywhere.
  */
 
@@ -157,10 +157,10 @@ const base64 = (file: File): Promise<string> => new Promise((resolve, reject) =>
 
 export async function readGiven(file: File): Promise<Given> {
   const { name } = file;
-  if (file.size > LIMITS.bytes) throw new Error(`“${name}” is too big. ${LIMITS.bytes / 1e6} MB is the most.`);
+  if (file.size > LIMITS.bytes) throw new Error(tooBig(name));
   if (file.type.startsWith('image/') && file.type !== 'image/svg+xml') return readPicture(file);
   const bytes = new Uint8Array(await file.arrayBuffer().catch(() => {
-    throw new Error(`“${name}” could not be opened. If it is a folder, give Glyphs the files in it.`);
+    throw new Error(notOpened(name));
   }));
   if (!bytes.length) throw new Error(`“${name}” is empty.`);
   if (String.fromCharCode(...bytes.subarray(0, 5)) !== '%PDF-') return { name, kind: 'text', text: await readWords(name, bytes) };

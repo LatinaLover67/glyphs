@@ -23,7 +23,11 @@ export async function selfCheck(dist: string): Promise<boolean> {
   const f = await startApp({ dist, dataDir: app.getPath('userData'), registerShortcut: false, hidden: true });
   await step('interface', async () => {
     for (let i = 0; i < 100; i++) {
-      if (await f.panel.win.webContents.executeJavaScript(`!!document.querySelector('textarea')`).catch(() => false)) return 'ready';
+      const { page, program } = f.panel;
+      if (program) {
+        await Promise.race([f.panel.ready, new Promise((r) => setTimeout(r, 10_000))]);
+        if (f.panel.program && (await f.panel.program.ask<{ buttons: string[] } | undefined>('seen'))?.buttons) return 'ready, in Rust';
+      } else if (await page!.webContents.executeJavaScript(`!!document.querySelector('textarea')`).catch(() => false)) return 'ready';
       await new Promise((r) => setTimeout(r, 50));
     }
     throw new Error('the panel did not appear');

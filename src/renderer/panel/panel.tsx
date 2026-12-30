@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
-import { LIMITS, type Chip, type Given } from '../../shared/files.ts';
+import { LIMITS, tooMany, type Chip, type Given } from '../../shared/files.ts';
 import { clock, type AppState, type ChatMessage, type UpdateState } from '../../shared/state.ts';
 import { APP_NAME } from '../../shared/brand.ts';
 import { talkKey, talkKeyName } from '../../shared/talk.ts';
@@ -172,7 +172,7 @@ function Panel({ s, held, setModel }: { s: AppState; held: string; setModel: (mo
   const give = useCallback(async (files: File[]): Promise<void> => {
     if (!files.length) return;
     const given: Given[] = [];
-    const problems = files.length > LIMITS.files ? [`Glyphs takes ${LIMITS.files} files at a time. The others were left out.`] : [];
+    const problems = files.length > LIMITS.files ? [tooMany] : [];
     for (const f of files.slice(0, LIMITS.files)) {
       try {
         given.push(await readGiven(f));

@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { CUT, LIMITS, type Chip, type Given } from '../shared/files.ts';
+import { CUT, LIMITS, tooMany, type Chip, type Given } from '../shared/files.ts';
 
 const jpeg = z.string().max(12_000_000).startsWith('data:image/jpeg;base64,');
 // Names end up between quotation marks in what the model reads.
@@ -32,7 +32,7 @@ export class Attachments {
     const room = LIMITS.files - this.files.size;
     for (const f of files.slice(0, room)) this.files.set(`f${this.count++}`, f);
     if (files.length) this.show();
-    return files.length > room ? `Glyphs takes ${LIMITS.files} files at a time. The others were left out.` : '';
+    return files.length > room ? tooMany : '';
   }
 
   remove(id: string): void {

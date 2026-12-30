@@ -145,7 +145,7 @@ async function main(): Promise<void> {
   const js = <T>(win: BrowserWindow, code: string): Promise<T> => win.webContents.executeJavaScript(code) as Promise<T>;
   const save = async (win: BrowserWindow, name: string): Promise<void> => {
     // Content protection works: even Electron's own page capture is refused until it is lifted.
-    const hidden = win === f.panel.win && !f.settings.get().privacy.visibleInRecordings;
+    const hidden = win === f.panel.page && !f.settings.get().privacy.visibleInRecordings;
     if (hidden) win.setContentProtection(false);
     try {
       writeFileSync(join(shots, `${name}.png`), (await win.webContents.capturePage()).toPNG());
@@ -154,6 +154,10 @@ async function main(): Promise<void> {
     } finally {
       if (hidden) win.setContentProtection(true);
     }
+  };
+  const savePanel = async (name: string): Promise<void> => {
+    if (f.panel.page) return save(f.panel.page, name);
+    if (!await f.panel.program!.ask('picture', join(shots, `${name}.png`))) console.log(`      (no picture of ${name})`);
   };
   const idle = (): Promise<unknown> => until('the task to finish', () => !f.engine.isRunning, 20_000);
   const lastText = (): string => f.store.get().messages.at(-1)?.text ?? '';
@@ -169,20 +173,23 @@ async function main(): Promise<void> {
     if (!id) throw new Error(`No ${role} "${name}" in ${[...elements.values()].map((e) => `${e.role} "${e.name}"`).join(', ')}\n${JSON.stringify({ front, truncated, reads: f.settings.get().capture.readControls })}`);
     return id;
   };
-  const clickInPanel = (label: string): Promise<boolean> => until(`the ${label} button`, () =>
-    js<boolean>(f.panel.win,`(() => { const b = [...document.querySelectorAll('button')].find(b => !b.closest('[inert]') && b.textContent.trim() === ${JSON.stringify(label)}); b?.click(); return !!b; })()`), 1500);
+  const clickInPanel = (label: string): Promise<boolean> => until(`the ${label} button`, () => (f.panel.page
+    ? js<boolean>(f.panel.page, `(() => { const b = [...document.querySelectorAll('button')].find(b => !b.closest('[inert]') && b.textContent.trim() === ${JSON.stringify(label)}); b?.click(); return !!b; })()`)
+    : f.panel.program!.ask<boolean>('press', label)), 1500);
+  console.log(`the panel: ${f.panel.page ? 'a page' : 'in Rust'}`);
+  if (process.env.E2E_PANEL) assert.equal(f.panel.page ? 'page' : 'rust', process.env.E2E_PANEL);
 
   // ---- Setup without the agent ----------------------------------------------------------
-  await until('the panel', () => !f.panel.win.webContents.isLoading() && f.panel.win.isVisible());
+  await until('the panel', () => f.panel.visible && f.panel.rects.length, 15_000);
   await sleep(400);
 
   await check('first run: it asks for Claude, and opens things even before that', async () => {
-    const hint = await js<string>(f.panel.win, `document.querySelector('textarea').placeholder`);
+    const hint = f.panel.page ? await js<string>(f.panel.page, `document.querySelector('textarea').placeholder`) : (await f.panel.program!.ask<{ hint: string }>('seen')).hint;
     assert.match(hint, /Connect Claude to start/);
     assert.equal(f.store.get().claude.status, 'absent');
     assert.equal(f.store.get().local.status, 'absent');
     if (!linux) assert.ok(f.store.get().glass, 'the system blur behind the panel did not start');
-    await save(f.panel.win, 'panel-first-run');
+    await savePanel('panel-first-run');
     f.engine.send('open google docs in my browser');
     await idle();
     assert.deepEqual(opened, ['https://docs.google.com/document/']);
@@ -217,23 +224,35 @@ async function main(): Promise<void> {
     f.engine.send('When I say music, open Spotify in my browser');
     await idle();
     assert.equal(f.settings.get().lessons.length, 2);
-    await save(f.panel.win, 'panel-taught');
+    await savePanel('panel-taught');
     await f.engine.newConversation();
   });
 
   await check('windows can only make the calls meant for them', async () => {
     const attempt = (win: BrowserWindow, channel: string, args = '[]'): Promise<string> => js(win, `window.bridge.call(${JSON.stringify(channel)}, ...${args}).then(() => 'allowed', e => e.message)`);
-    assert.match(await attempt(f.panel.win, 'local:remove'), /Not allowed/);
-    assert.match(await attempt(f.panel.win, 'constructor'), /Not allowed/);
+    const { page, program } = f.panel;
+    if (page) {
+      assert.match(await attempt(page, 'local:remove'), /Not allowed/);
+      assert.match(await attempt(page, 'constructor'), /Not allowed/);
+      assert.equal(await js(page, `typeof require + typeof process`), 'undefinedundefined');
+    } else {
+      const said: string[] = [], was = console.error;
+      console.error = (...a: unknown[]) => { said.push(a.join(' ')); };
+      await program!.ask('say', 'local:remove');
+      await program!.ask('say', 'constructor');
+      await until('both to be refused', () => said.length === 2, 1500).finally(() => { console.error = was; });
+      assert.deepEqual(said, ['panel: Not allowed: local:remove', 'panel: Not allowed: constructor']);
+    }
     assert.match(await attempt(f.getSettingsWindow()!, 'agent:approve', '["1",true]'), /Not allowed/);
-    assert.equal(await js(f.panel.win, `typeof require + typeof process`), 'undefinedundefined');
+    assert.equal(await js(f.getSettingsWindow()!, `typeof require + typeof process`), 'undefinedundefined');
   });
 
   await check('closing the panel (Alt+F4) only puts it away', async () => {
-    f.panel.win.close();
-    await until('it to be gone', () => !f.panel.win.isVisible());
+    if (f.panel.page) f.panel.page.close();
+    else await f.panel.program!.ask('close');
+    await until('it to be gone', () => !f.panel.visible && !f.panel.page?.isVisible());
     f.panel.show(false);
-    await until('it to be back', () => f.panel.win.isVisible());
+    await until('it to be back', () => f.panel.visible && f.panel.rects.length);
     await sleep(300);
   });
 
@@ -334,7 +353,7 @@ async function main(): Promise<void> {
     await task('Send it', () => ({ calls: [['click', { element: find('button', 'Send message'), why: 'Send the message' }]] }), () => ({ text: 'Sent.' }));
     await until('approval', () => phase() === 'approval');
     await sleep(350);
-    await save(f.panel.win, 'panel-approval');
+    await savePanel('panel-approval');
     const forced = await f.input.perform({ kind: 'click', at: dotDip, button: 'left', count: 1, modifiers: [] }, 'forced', new AbortController().signal);
     assert.equal(forced.ok, false, 'input was not locked');
     assert.equal(bench.count('button', 'Send message'), 0);
@@ -425,7 +444,7 @@ async function main(): Promise<void> {
     const at = bench.count('body');
     await sleep(350);
     assert.ok(bench.count('body') - at <= 2, `${bench.count('body') - at} more characters arrived`);
-    await save(f.panel.win, 'panel-you-have-control');
+    await savePanel('panel-you-have-control');
     assert.ok(await clickInPanel('Hand back'));
     await idle();
     f.settings.set({ control: { typingDelayMs: 6 } });
@@ -521,7 +540,7 @@ async function main(): Promise<void> {
       throw new Error(`${err.message}\n${JSON.stringify({ voice: f.store.get().voice, allowed, said: f.store.get().messages.slice(-2).map((m) => m.text) })}`);
     });
     await sleep(4000);
-    await save(f.panel.win, 'panel-listening');
+    await savePanel('panel-listening');
     f.voice.toggle();
     await until('the click', () => bench.count('dot') > before, 14_000);
     await idle();
@@ -554,10 +573,10 @@ async function main(): Promise<void> {
       const { jpeg } = await worker.grab({ region: { x: 0, y: 0, width: 1, height: 1 }, frame: screen.getPrimaryDisplay().size, quality: 0.92, hide: [] });
       writeFileSync(join(shots, 'desktop-teaching.jpg'), jpeg);
     }
-    await save(f.panel.win, 'panel-working');
+    await savePanel('panel-working');
     await idle();
     await sleep(300);
-    await save(f.panel.win, 'panel-finished');
+    await savePanel('panel-finished');
   });
 
   await check('light appearance', async () => {
@@ -569,12 +588,12 @@ async function main(): Promise<void> {
     await sleep(900);
     assert.equal(await js(win, `document.querySelector('nav [aria-current]').textContent`), 'App');
     await save(win, 'light-settings');
-    await save(f.panel.win, 'light-panel-empty');
+    await savePanel('light-panel-empty');
     win.close();
     await task('Send it', () => ({ text: 'Send the message.', calls: [['click', { element: find('button', 'Send message') }]] }));
     await until('approval', () => phase() === 'approval');
     await sleep(400);
-    await save(f.panel.win, 'light-panel-approval');
+    await savePanel('light-panel-approval');
     f.engine.stop();
     await idle();
     assert.equal(bench.count('button', 'Send message'), only ? 0 : 1);

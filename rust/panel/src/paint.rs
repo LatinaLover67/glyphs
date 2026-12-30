@@ -243,7 +243,7 @@ impl Layer {
     }
 
     /// Part of a circle, from the top and clockwise. Both ends are turns.
-    pub fn arc(&mut self, x: f32, y: f32, radius: f32, width: f32, from: f32, till: f32, c: Rgba) {
+    pub fn arc(&mut self, (x, y): (f32, f32), radius: f32, width: f32, (from, till): (f32, f32), c: Rgba) {
         let steps = ((till - from).abs() * 48.0).ceil().max(1.0) as usize;
         let mut p = PathBuilder::new();
         for i in 0..=steps {

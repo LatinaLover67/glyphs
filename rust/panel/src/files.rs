@@ -5,7 +5,6 @@
 use crate::window::{offered, say};
 use serde_json::json;
 use std::{
-    cell::Cell,
     io::Read,
     path::PathBuf,
     process::{Command, Stdio},
@@ -207,23 +206,24 @@ pub fn give(all: Vec<Given>) {
 
 #[implement(IDropTarget)]
 pub struct Target {
-    fits: Cell<bool>,
+    fits: AtomicBool,
 }
 
 impl Target {
     pub fn new() -> IDropTarget {
-        Self { fits: Cell::new(false) }.into()
+        Self { fits: AtomicBool::new(false) }.into()
     }
     fn say(&self, effect: *mut DROPEFFECT) {
         // Safety: the system hands over a place for the answer.
-        unsafe { *effect = if self.fits.get() { DROPEFFECT_COPY } else { DROPEFFECT_NONE } };
+        unsafe { *effect = if self.fits.load(Ordering::Relaxed) { DROPEFFECT_COPY } else { DROPEFFECT_NONE } };
     }
 }
 
 impl IDropTarget_Impl for Target_Impl {
     fn DragEnter(&self, data: Ref<IDataObject>, _: MODIFIERKEYS_FLAGS, _: &POINTL, effect: *mut DROPEFFECT) -> Result<()> {
-        self.fits.set(data.as_ref().is_some_and(holds));
-        offered(self.fits.get());
+        let fits = data.as_ref().is_some_and(holds);
+        self.fits.store(fits, Ordering::Relaxed);
+        offered(fits);
         self.say(effect);
         Ok(())
     }
@@ -238,7 +238,7 @@ impl IDropTarget_Impl for Target_Impl {
     fn Drop(&self, data: Ref<IDataObject>, _: MODIFIERKEYS_FLAGS, _: &POINTL, effect: *mut DROPEFFECT) -> Result<()> {
         offered(false);
         self.say(effect);
-        if self.fits.get() && let Some(d) = data.as_ref() {
+        if self.fits.load(Ordering::Relaxed) && let Some(d) = data.as_ref() {
             give(take(d));
         }
         Ok(())

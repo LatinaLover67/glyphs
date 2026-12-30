@@ -68,6 +68,9 @@ jobs:
           # Part of what goes into the app. Without it the app would run too, but it is meant to be there.
           pwsh -NoProfile -File native/build.ps1
           if ($LASTEXITCODE) { exit 1 }
+          # The panel in Rust. Without it the panel would be a page, which takes more memory.
+          node rust/build.mjs
+          if ($LASTEXITCODE) { exit 1 }
           node scripts/release.mjs --as-is --step=programs
           if ($LASTEXITCODE) { exit 1 }
 

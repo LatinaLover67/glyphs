@@ -426,6 +426,16 @@ impl App {
                 self.written();
                 json!(true)
             }
+            ["close"] => json!(unsafe { PostMessageW(Some(self.win), WM_CLOSE, WPARAM(0), LPARAM(0)) }.is_ok()),
+            ["say", what] => {
+                say(what, json!([]));
+                json!(true)
+            }
+            ["move", x, y] => {
+                let (r, by) = (self.frame(), |v: &str| (v.parse::<f32>().unwrap_or(0.0) * self.k()).round() as i32);
+                let (x, y) = (r.left + by(x), r.top + by(y));
+                json!(self.go(x, y).is_ok())
+            }
             ["send"] => {
                 self.send();
                 json!(true)

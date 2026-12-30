@@ -15,7 +15,9 @@ import { placeInSway } from './wayland/sway.ts';
 
 export const ORIGIN = 'app://glyphs';
 
-export type Role = 'panel' | 'overlay' | 'settings' | 'capture' | 'voice';
+export type Role = 'panel' | 'overlay' | 'settings' | 'capture' | 'voice' | 'reader';
+/** Hidden pages that do one job for the app. */
+export type WorkerRole = 'capture' | 'voice' | 'reader';
 
 export interface WindowPaths {
   uiPreload: string;
@@ -38,7 +40,7 @@ export class Roles {
 }
 
 function create(paths: WindowPaths, roles: Roles, role: Role, options: Electron.BrowserWindowConstructorOptions, hash = ''): BrowserWindow {
-  const worker = role === 'capture' || role === 'voice';
+  const worker = role === 'capture' || role === 'voice' || role === 'reader';
   const win = new BrowserWindow({
     show: false,
     ...options,
@@ -59,7 +61,7 @@ function create(paths: WindowPaths, roles: Roles, role: Role, options: Electron.
   return win;
 }
 
-export function createWorkerWindow(paths: WindowPaths, roles: Roles, role: 'capture' | 'voice'): BrowserWindow {
+export function createWorkerWindow(paths: WindowPaths, roles: Roles, role: WorkerRole): BrowserWindow {
   return create(paths, roles, role, { width: 320, height: 200, skipTaskbar: true });
 }
 
@@ -134,6 +136,7 @@ export class PanelWindow {
     this.win.setAlwaysOnTop(true, 'screen-saver', 2);
     this.win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
     this.win.setContentProtection(!settings.privacy.visibleInRecordings);
+    this.ready = new Promise((r) => { this.win.once('ready-to-show', () => r()); });
     this.byShape = clicksOnly(this.win, []);
     this.win.setIgnoreMouseEvents(!this.byShape && !bare());
     this.glass = createGlass(this.win);
@@ -151,6 +154,8 @@ export class PanelWindow {
     });
   }
 
+  /** It can be shown now. */
+  readonly ready: Promise<void>;
   /** The user wants to see it now. */
   onFront: (() => void) | null = null;
 

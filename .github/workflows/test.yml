@@ -151,8 +151,11 @@ jobs:
       - run: |
           npm ci --no-audit --no-fund
           node node_modules/electron/install.js
+          node rust/build.mjs
+          if ($LASTEXITCODE) { exit 1 }
       - name: End to end
         run: |
+          $env:E2E_PANEL = 'rust'
           try { Set-DisplayResolution -Width 1920 -Height 1080 -Force | Out-Null } catch { "resolution: $_" | Out-File e2e.txt -Encoding utf8 }
           # A server has the microphone switched off. The pretend one counts as one, too.
           foreach ($root in 'HKLM:', 'HKCU:') { foreach ($sub in '', '\NonPackaged') {

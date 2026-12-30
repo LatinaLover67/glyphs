@@ -29,12 +29,12 @@ jobs:
           node-version: 26
       - name: Build and test
         env:
-          RUSTFLAGS: -D warnings
+          RUSTFLAGS: ${{ runner.os == 'Windows' && '-D warnings -C target-feature=+crt-static' || '-D warnings' }}
           CARGO_TERM_COLOR: never
         run: |
-          bash rust/font.sh
+          node rust/build.mjs --only-font
           cd rust/panel
-          { cargo test --release --locked && cargo build --release; RAN=$?; cargo clippy --release -- -D warnings; test $RAN = 0; } > ../../build.txt 2>&1 || BAD=1
+          { cargo test --release --locked && node ../build.mjs; RAN=$?; cargo clippy --release -- -D warnings; test $RAN = 0; } > ../../build.txt 2>&1 || BAD=1
           grep -vE '^ *(Compiling|Downloaded|Downloading|Updating|Locking|Adding|Checking) ' ../../build.txt > ../../short.txt || true
           ls -l target/release/glyphs-panel* >> ../../short.txt 2>/dev/null || true
           cd ../.. && node test/ci/report.mjs "Build ${{ runner.os }}" short.txt
@@ -66,6 +66,71 @@ jobs:
       - name: What it looked like
         if: always() && runner.os == 'Windows'
         run: node test/ci/report.mjs Real shots/real.jpg 20
+
+      - name: Pass it on
+        if: always() && runner.os == 'Windows'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: panel
+          path: |
+            rust/panel/target/release/glyphs-panel.exe
+            rust/panel/target/release/LICENSES.txt
+          if-no-files-found: error
+          retention-days: 1
+
+  # The whole app with it, and with the page that takes over where it does not work.
+  app:
+    needs: panel
+    if: ${{ !cancelled() }}
+    strategy:
+      fail-fast: false
+      matrix:
+        panel: [rust, page]
+    runs-on: windows-2025
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      GLYPHS_PANEL: ${{ matrix.panel }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: 26
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: panel
+          path: rust/panel/target/release
+      - run: |
+          npm ci --no-audit --no-fund
+          node node_modules/electron/install.js
+      - name: End to end
+        run: |
+          try { Set-DisplayResolution -Width 1920 -Height 1080 -Force | Out-Null } catch { "resolution: $_" | Out-File e2e.txt -Encoding utf8 }
+          # A server has the microphone switched off. The pretend one counts as one, too.
+          foreach ($root in 'HKLM:', 'HKCU:') { foreach ($sub in '', '\NonPackaged') {
+            $key = "$root\SOFTWARE\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\microphone$sub"
+            New-Item $key -Force | Out-Null
+            Set-ItemProperty $key Value Allow
+          } }
+          $env:E2E_AS_ADMINISTRATOR = 'yes'
+          $env:GLYPHS_TRACE = '1'
+          $env:E2E_PANEL = '${{ matrix.panel }}'
+          powershell -NoProfile -ExecutionPolicy Bypass -File test/e2e/run.ps1 | Out-File e2e.txt -Append -Encoding utf8
+          $code = $LASTEXITCODE
+          Get-Content test/e2e/output/run.err.log -Tail 30 -ErrorAction Ignore | Out-File e2e.txt -Append -Encoding utf8
+          node test/ci/report.mjs "E2E ${{ matrix.panel }}" e2e.txt
+          Get-Process electron, glyphs-panel -ErrorAction Ignore | Stop-Process -Force
+          exit $code
+      - name: In the finished app
+        if: always()
+        run: |
+          node scripts/package.mjs *>&1 | Out-String | Set-Content app.txt
+          powershell -NoProfile -File test/ci/memory.ps1 *>&1 | Out-String | Add-Content app.txt
+          node test/ci/report.mjs "Memory ${{ matrix.panel }}" app.txt
 
   speech:
     if: contains(github.event.head_commit.message, 'speech')

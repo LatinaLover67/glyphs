@@ -12,6 +12,8 @@ import { learn } from '../services/agent/lessons.ts';
 import { openRoutines, sayRoutines } from './routines.ts';
 import { windowsSystem } from './system.ts';
 import { unixSystem } from './unix-system.ts';
+import { Intake } from './intake.ts';
+import { Panel } from './panel.ts';
 import { ownCommand, xid } from './linux.ts';
 import { LinuxCapture } from '../services/capture/linux.ts';
 import { TimerDesk } from './timers.ts';
@@ -33,6 +35,7 @@ import { listPermissions, missingForControl, requestPermission } from '../servic
 import { UiTreeService } from '../services/ui-tree/service.ts';
 import { Updater, type UpdaterOptions } from '../services/update/updater.ts';
 import { VoiceService, type VoiceCalls, type VoiceEvent } from '../services/voice/service.ts';
+import type { ReaderCalls } from '../renderer/reader/reader.ts';
 import { Attachments } from './attachments.ts';
 import { Desktop } from './desktop.ts';
 import { createRpc } from './rpc.ts';
@@ -40,7 +43,7 @@ import { Setup } from './setup.ts';
 import { SettingsStore } from './settings-store.ts';
 import { Store } from './store.ts';
 import { keyNumber, systemKeys, TalkKey } from './talk-key.ts';
-import { createSettingsWindow, createWorkerWindow, ORIGIN, Overlays, PanelWindow, Roles, titleBar, type Role } from './windows.ts';
+import { createSettingsWindow, createWorkerWindow, ORIGIN, Overlays, PanelWindow, Roles, titleBar, type Role, type WorkerRole } from './windows.ts';
 
 export interface AppOptions {
   /** Folder that holds the built files. */
@@ -72,6 +75,7 @@ const ALLOWED: Record<Role, RegExp> = {
   overlay: /^settings:get$/,
   capture: /^$/,
   voice: /^$/,
+  reader: /^$/,
 };
 
 export function registerScheme(): void {
@@ -189,7 +193,7 @@ export async function startApp(options: AppOptions) {
   const store = new Store((s) => {
     const now = s.voice.waiting ? `${APP_NAME}. Say “Hey ${APP_NAME}”` : APP_NAME;
     if (tray && tip !== now) tray.setToolTip(tip = now);
-    push(panel.win, 'state', s);
+    panel.push('state', s);
     push(settingsWindow, 'state', s);
     setup?.tell();
   });
@@ -226,7 +230,7 @@ export async function startApp(options: AppOptions) {
     settings: settings.get,
     desktop,
     hostPath: join(dist, 'input-host.cjs'), helperPath,
-    ownPid: process.pid,
+    ownPid: process.pid, panelPid: () => panel.pid,
     ...(isLinux && isWayland() && { token: { get: () => wayland!.token.get(), set: (t: string) => wayland!.token.set(t) }, clipboard: createPaste(), over: () => asking() }),
     onGlide: (to, ms, label) => overlays.send({ t: 'cursor', ...to, ms, label }),
     onPress: (at, count, button) => overlays.send({ t: 'press', ...at, count, button }),
@@ -239,17 +243,26 @@ export async function startApp(options: AppOptions) {
     if (settingsWindow && !settingsWindow.isDestroyed() && settingsWindow.isVisible()) return `x11:${xid(settingsWindow).toString(16)}`;
     // Where nothing is asked, nobody should lose the window they are in.
     if (wayland!.asks) panel.show(true);
-    return `x11:${xid(panel.win).toString(16)}`;
+    return `x11:${xid(panel.page!).toString(16)}`;
   };
   const missingHere = (): string | null => wayland?.missing() ?? missingForControl();
   const permissions = (): PermissionInfo[] | Promise<PermissionInfo[]> => wayland?.list() ?? listPermissions();
   const overlays = new Overlays(paths, roles, settings.get, desktop);
-  const panel = new PanelWindow(paths, roles, settings.get(), (rects, focused) => input.setZones(rects, focused));
+  const onLayout = (rects: Rect[], focused: boolean): void => input.setZones(rects, focused);
+  const panel: Panel = new Panel({
+    program: join(dist, 'glyphs-panel.exe').replace('app.asar', 'app.asar.unpacked'),
+    page: () => new PanelWindow(paths, roles, settings.get(), onLayout),
+    state: store.get, settings: settings.get, onLayout,
+    call: (channel, args) => void Promise.resolve().then(() => call('panel', channel, args)).catch((err: Error) => console.error('panel:', err.message)),
+    onFile: (name, kind, data) => intake.file(name, kind, data),
+    onFiles: (count) => void intake.end(count),
+    onGlass: (glass) => store.update({ glass }),
+  });
   store.update({ glass: panel.hasGlass, local: local.state, speaker: speaker.state, claude: claude.state, update: updater.state, installed: Boolean(options.uninstall) });
 
   /** Hidden windows start on first use. The microphone is opened by the voice window and by nothing else: while the key is held or the microphone button is on, and in the tray to wait for "Hey Glyphs". */
-  const workers = new Map<Role, { win: BrowserWindow; calls: Promise<unknown> }>();
-  function worker<T extends object>(role: 'capture' | 'voice'): Promise<T> {
+  const workers = new Map<WorkerRole, { win: BrowserWindow; calls: Promise<unknown> }>();
+  function worker<T extends object>(role: WorkerRole): Promise<T> {
     const existing = workers.get(role);
     if (existing && !existing.win.isDestroyed()) return existing.calls as Promise<T>;
     const win = createWorkerWindow(paths, roles, role);
@@ -258,7 +271,7 @@ export async function startApp(options: AppOptions) {
         if (e.sender !== win.webContents) return;
         ipcMain.off('worker:ready', onReady);
         clearTimeout(timer);
-        resolve(createRpc<T>(win.webContents, 'rpc') as unknown as T);
+        resolve(createRpc<T>(win.webContents, 'rpc', role === 'reader' ? 60_000 : undefined) as unknown as T);
       };
       const timer = setTimeout(() => {
         ipcMain.off('worker:ready', onReady);
@@ -272,16 +285,33 @@ export async function startApp(options: AppOptions) {
       // Whoever still waits for an answer hears that there will be none.
       void calls.then((c) => (c as { dispose?: () => void }).dispose?.(), () => {});
       if (role === 'voice') voice.gone();
-      else perception.gone();
+      else if (role === 'capture') perception.gone();
     });
     workers.set(role, { win, calls });
     return calls;
   }
 
+  /** It is only there while files are being read. */
+  let shut: NodeJS.Timeout | undefined;
+  const intake = new Intake({
+    read: async (name, data) => {
+      clearTimeout(shut);
+      return (await worker<ReaderCalls>('reader')).read(name, data);
+    },
+    done: (given, problems) => {
+      if (given.length || problems.length) api['files:add'](given, problems);
+      clearTimeout(shut);
+      shut = setTimeout(() => {
+        workers.get('reader')?.win.destroy();
+        workers.delete('reader');
+      }, 10_000);
+    },
+  });
+
   const uiTree = new UiTreeService(join(dist, 'ui-host.cjs'), helperPath);
   let lifted = false;
   const covers = (): Rect[] => (lifted || input.covered || settings.get().privacy.visibleInRecordings ? [] : panel.rects.map((r) => desktop.rectToNative(r)));
-  const eyes = process.platform === 'linux' ? new LinuxCapture({ path: join(dist, 'eyes-host.cjs'), own: () => (settings.get().privacy.visibleInRecordings ? [] : [panel.win, ...overlays.all].filter((w) => w.isVisible()).map(xid)), covers, onGone: () => perception.gone(), ...(wayland && { source: () => input.screen(perception.working), closed: () => input.blind() }) }) : null;
+  const eyes = process.platform === 'linux' ? new LinuxCapture({ path: join(dist, 'eyes-host.cjs'), own: () => (settings.get().privacy.visibleInRecordings ? [] : [panel.page!, ...overlays.all].filter((w) => w.isVisible()).map(xid)), covers, onGone: () => perception.gone(), ...(wayland && { source: () => input.screen(perception.working), closed: () => input.blind() }) }) : null;
   const perception: PerceptionService = new PerceptionService({
     settings: settings.get, desktop, input, uiTree, ownPid: process.pid,
     worker: () => (eyes ? Promise.resolve(eyes.prepare()) : worker<CaptureCalls>('capture')), direct: eyes !== null, tellWindow: wayland !== null,
@@ -393,7 +423,7 @@ export async function startApp(options: AppOptions) {
     },
     ...options.launch,
   });
-  const reveal = wayland ? createReveal({ win: panel.win, ownPid: process.pid, title: APP_NAME, windows: () => input.windows(), focus: (id) => input.focusWindow(id) }) : undefined;
+  const reveal = wayland ? createReveal({ win: panel.page!, ownPid: process.pid, title: APP_NAME, windows: () => input.windows(), focus: (id) => input.focusWindow(id) }) : undefined;
   if (reveal) panel.onFront = () => void reveal();
   const engine: AgentEngine = new AgentEngine({
     settings: settings.get, state: store.get, update: store.update,
@@ -485,7 +515,7 @@ export async function startApp(options: AppOptions) {
     'panel:typing': (focused) => {
       if (focused) {
         panel.setFocusable(true);
-        panel.win.focus();
+        panel.front();
         // Starting it takes a moment, less than typing a request does.
         wake();
       } else if (engine.isRunning) panel.setFocusable(false);
@@ -554,15 +584,17 @@ export async function startApp(options: AppOptions) {
     },
   };
 
+  function call(role: Role | undefined, channel: string, args: unknown): unknown {
+    if (!role || !ALLOWED[role].test(channel) || !Object.hasOwn(api, channel)) throw new Error(`Not allowed: ${channel}`);
+    return (api[channel as keyof Api] as (...a: unknown[]) => unknown)(...(Array.isArray(args) ? args as unknown[] : []));
+  }
   ipcMain.handle('call', async (e, channel: string, args: unknown[]) => {
-    const role = roles.of(e.sender.id);
     const fromUs = e.senderFrame?.url.startsWith(`${ORIGIN}/`) && e.senderFrame === e.sender.mainFrame;
-    if (!role || !fromUs || !ALLOWED[role].test(channel) || !Object.hasOwn(api, channel)) throw new Error(`Not allowed: ${channel}`);
-    return (api[channel as keyof Api] as (...a: unknown[]) => unknown)(...(Array.isArray(args) ? args : []));
+    return call(fromUs ? roles.of(e.sender.id) : undefined, channel, args);
   });
   ipcMain.on('worker:event', (e, event: VoiceEvent) => {
     if (roles.of(e.sender.id) !== 'voice') return;
-    if (event.t === 'level') push(panel.win, 'level', event.value);
+    if (event.t === 'level') panel.push('level', event.value);
     else voice.onEvent(event);
   });
 
@@ -583,10 +615,11 @@ export async function startApp(options: AppOptions) {
   };
   applyTheme();
   nativeTheme.on('updated', () => {
+    panel.look();
     if (process.platform !== 'darwin' && settingsWindow && !settingsWindow.isDestroyed()) settingsWindow.setTitleBarOverlay(titleBar(nativeTheme.shouldUseDarkColors));
   });
   settings.onChange((now, before) => {
-    push(panel.win, 'settings', now);
+    panel.push('settings', now);
     push(settingsWindow, 'settings', now);
     if (now.theme !== before.theme) applyTheme();
     if (now.claude.model !== before.claude.model || now.claude.effort !== before.claude.effort) claude.changed();
@@ -599,7 +632,7 @@ export async function startApp(options: AppOptions) {
     if (now.voice.key !== before.voice.key) input.setTalkKey(keyNumber(heldKey()));
     if (now.ink !== before.ink || now.cursorInk !== before.cursorInk || now.motion !== before.motion) overlays.send({ t: 'style', ink: now.ink, cursorInk: now.cursorInk, motion: now.motion });
     if (now.privacy.visibleInRecordings !== before.privacy.visibleInRecordings) {
-      panel.win.setContentProtection(!now.privacy.visibleInRecordings);
+      panel.protect(!now.privacy.visibleInRecordings);
       overlays.protect(!now.privacy.visibleInRecordings);
     }
   });
@@ -639,6 +672,7 @@ export async function startApp(options: AppOptions) {
     desk.stop();
     talk.stop();
     engine.stop();
+    panel.stop();
     wayland?.stop();
     input.dispose();
     uiTree.stop();
@@ -670,10 +704,7 @@ export async function startApp(options: AppOptions) {
     openSettings('welcome');
     // Closing it means that it can wait. It comes back the next time.
     settingsWindow!.once('closed', () => panel.show(true));
-  } else if (!options.hidden) {
-    panel.win.once('ready-to-show', () => panel.show(true));
-    if (!panel.win.webContents.isLoading()) panel.show(true);
-  }
+  } else if (!options.hidden) void panel.ready.then(() => panel.show(true));
 
   /** Begins to listen, or ends it, for desktops that start a command when a key is pressed. */
   const talkOnce = (): void => {

@@ -566,7 +566,7 @@ impl Panel {
         self.rect(&Hit::Log).is_some_and(|r| self.texts.iter().any(|t| t.at.holds(x - r.x, y - r.y)))
     }
     pub fn choose_word(&mut self, s: Spot) {
-        let mut f = Field { text: self.state.messages.get(s.0).map(|m| m.text.trim_end().to_owned()).unwrap_or_default(), ..Field::default() };
+        let mut f = Field::of(self.state.messages.get(s.0).map_or("", |m| m.text.trim_end()));
         f.word(s.1);
         self.chosen = Some(((s.0, f.range().0), (s.0, f.range().1)));
         self.parts[P_LOG].stale = true;
@@ -579,7 +579,7 @@ impl Panel {
     fn chosen_in(&self, i: usize, len: usize) -> Option<(usize, usize)> {
         let (a, b) = self.chosen?;
         let (a, b) = (a.min(b), a.max(b));
-        (a != b && a.0 <= i && i <= b.0).then(|| (if a.0 == i { a.1 } else { 0 }, if b.0 == i { b.1 } else { len }))
+        (a != b && a.0 <= i && i <= b.0).then_some((if a.0 == i { a.1 } else { 0 }, if b.0 == i { b.1 } else { len }))
     }
     pub fn chosen_text(&self) -> String {
         let parts: Vec<&str> = self.state.messages.iter().enumerate().filter_map(|(i, m)| {
@@ -1214,7 +1214,7 @@ impl Panel {
             to.ring(cx, cy, 13.0 * grow, 2.0, l.strong.fade(solid));
             let (from, part) = if u.status == "installing" { (if still() { 0.0 } else { (now / 0.9).fract() as f32 }, 0.25) } else { (0.0, u.part()) };
             if part > 0.0 {
-                to.arc(cx, cy, 13.0 * grow, 2.0, from, from + part, self.ink.fade(solid));
+                to.arc((cx, cy), 13.0 * grow, 2.0, (from, from + part), self.ink.fade(solid));
             }
         } else {
             to.dot(cx, cy, 14.0 * grow * (1.0 + 0.1 * warm), if failed { l.strong } else { self.ink }.fade(solid));
@@ -1652,7 +1652,7 @@ impl Panel {
     /// The soft shadow, only outside of the panel: under the glass it would make it dirty.
     fn shade(&mut self, r: Rect, size: (u32, u32), opacity: f32, down: f32) {
         let k = self.letters.k;
-        let (w, h) = (self.sheet.px.width(), self.sheet.px.height());
+        let w = self.sheet.px.width();
         if self.shadow.as_ref().is_none_or(|s| s.0 != size) {
             let ready = shadow(&self.sheet, r, ROUND, &[(-8.0, 12.0, 12.0, 0.38), (0.0, 2.0, 2.5, 0.14), (0.5, 0.0, 0.0, 0.3)]);
             self.shadow = Some((size, ready));

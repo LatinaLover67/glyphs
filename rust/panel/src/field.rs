@@ -20,6 +20,10 @@ pub enum Step {
 }
 
 impl Field {
+    /// One with this in it, for choosing parts of it the same way.
+    pub fn of(text: &str) -> Self {
+        Self { text: text.to_owned(), ..Self::default() }
+    }
     pub fn range(&self) -> (usize, usize) {
         (self.at.min(self.from), self.at.max(self.from))
     }
