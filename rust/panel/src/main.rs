@@ -2,6 +2,8 @@
 #![cfg_attr(windows, windows_subsystem = "windows")]
 #![cfg_attr(not(windows), allow(dead_code))]
 mod field;
+#[cfg(windows)]
+mod files;
 mod paint;
 mod panel;
 mod state;
@@ -17,6 +19,10 @@ fn picture(args: &[String]) -> Result<(), String> {
     let ink = paint::Rgba::parse(ink).ok_or("that is no colour")?;
     let mut p = panel::Panel::new(scale.parse().map_err(|_| "that is no scale")?, dark == "dark", ink, 0.0);
     p.show(serde_json::from_str(&text).map_err(|e| e.to_string())?, 0.0);
+    if out.contains("list") {
+        p.frame(0.0);
+        p.open_menu(0.0);
+    }
     let end: f64 = at.parse().map_err(|_| "those are no seconds")?;
     let frames = (end * 60.0) as u32;
     let start = std::time::Instant::now();
@@ -36,6 +42,8 @@ fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let done = match args.first().map(String::as_str) {
         Some("picture") => picture(&args[1..]),
+        #[cfg(windows)]
+        Some("choose") => files::dialog(args.get(1).and_then(|a| a.parse().ok()).unwrap_or(0)).map_err(|e| e.to_string()),
         #[cfg(windows)]
         _ => window::run().map_err(|e| e.to_string()),
         #[cfg(not(windows))]

@@ -1,8 +1,8 @@
 //! Drawing in the panel's own units. One unit is `k` pixels.
 use kurbo::{BezPath, PathEl};
 use tiny_skia::{
-    Color, FillRule, GradientStop, LineCap, LineJoin, LinearGradient, Paint, Path, PathBuilder, Pixmap, Point, Rect as SkRect, Shader,
-    SpreadMode, Stroke, Transform,
+    Color, FillRule, FilterQuality, GradientStop, LineCap, LineJoin, LinearGradient, Paint, Path, PathBuilder, Pattern, Pixmap, PixmapPaint, Point,
+    Rect as SkRect, Shader, SpreadMode, Stroke, Transform,
 };
 
 /// Red, green, blue and how solid, each from 0 to 1. Not multiplied.
@@ -20,6 +20,11 @@ impl Rgba {
     pub fn parse(s: &str) -> Option<Self> {
         let s = s.strip_prefix('#')?;
         (s.len() == 6).then(|| u32::from_str_radix(s, 16).ok().map(Self::hex))?
+    }
+    /// Dark or light lettering on it, whichever reads better.
+    pub fn lettering(self) -> Self {
+        let bright = 0.2126 * self.0.powf(2.2) + 0.7152 * self.1.powf(2.2) + 0.0722 * self.2.powf(2.2);
+        Self::hex(if bright > 0.18 { 0x1c0b02 } else { 0xffffff })
     }
     pub fn fade(self, by: f32) -> Self {
         Self(self.0, self.1, self.2, self.3 * by)
@@ -217,6 +222,46 @@ impl Layer {
         }
     }
 
+    /// The same, but larger or smaller, around a place given in units.
+    pub fn put_scaled(&mut self, other: &Pixmap, cx: f32, cy: f32, scale: f32, opacity: f32) {
+        let (w, h) = (other.width() as f32, other.height() as f32);
+        let place = Transform::from_translate(-w / 2.0, -h / 2.0).post_scale(scale, scale).post_translate(cx * self.k, cy * self.k);
+        let paint = PixmapPaint { opacity: opacity.clamp(0.0, 1.0), quality: FilterQuality::Bilinear, ..Default::default() };
+        self.px.draw_pixmap(0, 0, other.as_ref(), &paint, place, None);
+    }
+
+    /// A photo that fills a rounded box, cut where it is too long.
+    pub fn photo(&mut self, p: &Pixmap, r: Rect, radius: f32) {
+        let (w, h) = (p.width() as f32, p.height() as f32);
+        let s = (r.w / w).max(r.h / h);
+        let place = Transform::from_scale(s, s).post_translate(r.x + (r.w - w * s) / 2.0, r.y + (r.h - h * s) / 2.0);
+        if let Some(path) = rounded(r, [radius; 4]) {
+            let shader = Pattern::new(p.as_ref(), SpreadMode::Pad, FilterQuality::Bicubic, 1.0, place);
+            let at = self.at();
+            self.px.fill_path(&path, &Paint { shader, anti_alias: true, ..Paint::default() }, FillRule::Winding, at, None);
+        }
+    }
+
+    /// Part of a circle, from the top and clockwise. Both ends are turns.
+    pub fn arc(&mut self, x: f32, y: f32, radius: f32, width: f32, from: f32, till: f32, c: Rgba) {
+        let steps = ((till - from).abs() * 48.0).ceil().max(1.0) as usize;
+        let mut p = PathBuilder::new();
+        for i in 0..=steps {
+            let (sin, cos) = ((from + (till - from) * i as f32 / steps as f32) * std::f32::consts::TAU).sin_cos();
+            if i == 0 { p.move_to(x + sin * radius, y - cos * radius) } else { p.line_to(x + sin * radius, y - cos * radius) }
+        }
+        if let Some(p) = p.finish() {
+            self.line(&p, width, c, Transform::identity());
+        }
+    }
+
+    /// A line around a rounded box.
+    pub fn frame(&mut self, r: Rect, radius: f32, width: f32, c: Rgba) {
+        if let Some(p) = rounded(r, [radius; 4]) {
+            self.line(&p, width, c, Transform::identity());
+        }
+    }
+
     /// Text and the like, given as how much of each pixel is covered.
     pub fn stamp(&mut self, cover: &[u8], w: i32, h: i32, x: i32, y: i32, c: impl Fn(i32) -> Rgba) {
         let (tw, th) = (self.px.width() as i32, self.px.height() as i32);
@@ -279,6 +324,46 @@ impl Layer {
         out.data_mut().copy_from_slice(&data);
         out
     }
+}
+
+/// A small photo from a data URL. None when it is something else.
+pub fn photo(url: &str) -> Option<Pixmap> {
+    let bytes = from_base64(url.strip_prefix("data:image/jpeg;base64,")?)?;
+    let mut d = zune_jpeg::JpegDecoder::new(std::io::Cursor::new(bytes));
+    d.decode_headers().ok()?;
+    let (w, h) = d.dimensions()?;
+    if w > 512 || h > 512 {
+        return None;
+    }
+    let from = d.decode().ok()?;
+    let channels = from.len() / (w * h).max(1);
+    let mut p = Pixmap::new(w as u32, h as u32)?;
+    for (to, f) in p.data_mut().as_chunks_mut::<4>().0.iter_mut().zip(from.chunks_exact(channels.max(1))) {
+        *to = if channels == 3 { [f[0], f[1], f[2], 255] } else { [f[0], f[0], f[0], 255] };
+    }
+    Some(p)
+}
+
+fn from_base64(s: &str) -> Option<Vec<u8>> {
+    let mut out = Vec::with_capacity(s.len() / 4 * 3);
+    let (mut bits, mut n) = (0u32, 0);
+    for c in s.bytes().take_while(|&c| c != b'=') {
+        let v = match c {
+            b'A'..=b'Z' => c - b'A',
+            b'a'..=b'z' => c - b'a' + 26,
+            b'0'..=b'9' => c - b'0' + 52,
+            b'+' => 62,
+            b'/' => 63,
+            _ => return None,
+        };
+        bits = bits << 6 | v as u32;
+        n += 6;
+        if n >= 8 {
+            n -= 8;
+            out.push((bits >> n) as u8);
+        }
+    }
+    Some(out)
 }
 
 pub fn icon(d: &str) -> Option<Path> {
@@ -360,6 +445,19 @@ mod tests {
         assert!((ink.0 - same.0).abs() < 0.01 && (ink.1 - same.1).abs() < 0.01 && (ink.2 - same.2).abs() < 0.01);
         assert!(ink.turn(-48.0, 1.0, 0.0).2 > ink.turn(120.0, 1.0, 0.0).2);
         assert!(Rgba::parse("purple").is_none());
+    }
+
+    #[test]
+    fn base64_is_read() {
+        assert_eq!(from_base64("R2x5cGhz").unwrap(), b"Glyphs");
+        assert_eq!(from_base64("R2x5cGg=").unwrap(), b"Glyph");
+        assert!(from_base64("R2 x").is_none() && photo("data:image/jpeg;base64,R2x5cGhz").is_none() && photo("https://example.com").is_none());
+    }
+
+    #[test]
+    fn letters_on_a_colour_can_be_read() {
+        assert_eq!(Rgba::hex(0x8b3dff).lettering(), Rgba::hex(0xffffff));
+        assert_eq!(Rgba::hex(0xffd400).lettering(), Rgba::hex(0x1c0b02));
     }
 
     #[test]

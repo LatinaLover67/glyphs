@@ -47,10 +47,14 @@ jobs:
           node test/ci/report.mjs Pictures pictures.txt
           cd shots
           montage rest-light.png works-light.png asks-light.png hears-dark.png works-dark.png says-dark.png -tile 3x2 -geometry +0+0 -background '#7d93ad' all.png
+          montage list-light.png absent-light.png update-light.png list-dark.png gets-dark.png update-dark.png -tile 3x2 -geometry +0+0 -background '#7d93ad' new.png
           test -z "$BAD"
       - name: What they look like
         if: always() && runner.os == 'Linux'
         run: node test/ci/report.mjs All shots/all.png 20
+      - name: What the new parts look like
+        if: always() && runner.os == 'Linux'
+        run: node test/ci/report.mjs New shots/new.png 20
       - name: For real
         if: runner.os == 'Windows'
         run: |

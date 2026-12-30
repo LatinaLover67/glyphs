@@ -5,6 +5,11 @@ pub struct Field {
     /// Where the caret is, and where the selection began. Both are bytes.
     pub at: usize,
     pub from: usize,
+    /// What it was before, and what was taken back.
+    before: Vec<(String, usize)>,
+    after: Vec<(String, usize)>,
+    /// The last change was one more letter of a word.
+    word: bool,
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -24,13 +29,40 @@ impl Field {
     }
     pub fn insert(&mut self, s: &str) {
         let (a, b) = self.range();
+        if a == b && s.is_empty() {
+            return;
+        }
+        // A word is taken back in one go.
+        let word = a == b && s.chars().count() == 1 && !s.contains(char::is_whitespace);
+        if !(word && self.word) {
+            self.before.push((self.text.clone(), self.at));
+            if self.before.len() > 200 {
+                self.before.remove(0);
+            }
+        }
+        self.word = word;
+        self.after.clear();
         self.text.replace_range(a..b, s);
         self.at = a + s.len();
         self.from = self.at;
     }
     pub fn take(&mut self) -> String {
-        (self.at, self.from) = (0, 0);
-        std::mem::take(&mut self.text)
+        std::mem::take(self).text
+    }
+    /// Takes back the last change, or with `again` what was taken back.
+    pub fn undo(&mut self, again: bool) {
+        let (from, to) = if again { (&mut self.after, &mut self.before) } else { (&mut self.before, &mut self.after) };
+        if let Some((text, at)) = from.pop() {
+            to.push((std::mem::replace(&mut self.text, text), self.at));
+            (self.at, self.from, self.word) = (at, at, false);
+        }
+    }
+    /// Selects the word at a place.
+    pub fn word(&mut self, at: usize) {
+        self.place(at, false);
+        let same = |c: char| c.is_alphanumeric() || c == '_' || c == '\'';
+        self.from = self.text[..self.at].rfind(|c: char| !same(c)).map_or(0, |i| i + self.text[i..].chars().next().map_or(1, char::len_utf8));
+        self.at += self.text[self.at..].find(|c: char| !same(c)).unwrap_or(self.text.len() - self.at);
     }
     pub fn all(&mut self) {
         (self.from, self.at) = (0, self.text.len());
@@ -110,5 +142,28 @@ mod tests {
         f.delete(true, Step::Letter);
         assert_eq!(f.take(), "open the !");
         assert_eq!((f.text.as_str(), f.at), ("", 0));
+    }
+
+    #[test]
+    fn changes_are_taken_back_word_by_word() {
+        let mut f = Field::default();
+        for c in "open it".chars() {
+            f.insert(c.encode_utf8(&mut [0; 4]));
+        }
+        f.undo(false);
+        assert_eq!(f.text, "open ");
+        f.undo(true);
+        assert_eq!((f.text.as_str(), f.at), ("open it", 7));
+        f.word(2);
+        assert_eq!(f.selected(), "open");
+        f.insert("");
+        assert_eq!(f.text, " it");
+        f.undo(false);
+        assert_eq!(f.text, "open it");
+        f.undo(false);
+        f.undo(false);
+        f.undo(false);
+        f.undo(false);
+        assert_eq!(f.text, "");
     }
 }

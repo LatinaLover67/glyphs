@@ -45,6 +45,18 @@ impl Block {
     pub fn caret(&self, byte: usize) -> (f32, f32) {
         self.stops.iter().rev().find(|s| s.0 <= byte).map_or((0.0, 0.0), |s| (s.1, s.2))
     }
+    /// What lies behind the text from one byte to another: left, top and right of each line.
+    pub fn marks(&self, from: usize, till: usize) -> Vec<(f32, f32, f32)> {
+        let mut rows: Vec<(f32, f32, f32)> = Vec::new();
+        for &(_, x, y) in self.stops.iter().filter(|s| s.0 >= from && s.0 <= till) {
+            match rows.last_mut() {
+                Some(r) if r.1 == y => (r.0, r.2) = (r.0.min(x), r.2.max(x)),
+                _ => rows.push((x, y, x)),
+            }
+        }
+        rows.retain(|r| r.2 - r.0 > 0.4);
+        rows
+    }
     /// The byte nearest to a place.
     pub fn byte(&self, x: f32, y: f32, line: f32) -> usize {
         let row = (y / line).floor().max(0.0) * line;
@@ -212,5 +224,7 @@ mod tests {
         assert_eq!(b.caret(8), (0.0, 20.0));
         assert_eq!(b.byte(b.caret(5).0 + 1.0, 5.0, 20.0), 5);
         assert_eq!(b.byte(500.0, 30.0, 20.0), 13);
+        let m = b.marks(4, 13);
+        assert!(m.len() == 2 && m[0].0 == b.caret(4).0 && m[1].0 == 0.0 && m[1].1 == 20.0, "{m:?}");
     }
 }
