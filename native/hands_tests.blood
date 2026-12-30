@@ -1,0 +1,46 @@
+namespace helper
+
+test "keys have the numbers Windows gives them" {
+    assert (key_named("a") ?? Key { code: 0 }).code == 0x41
+    assert (key_named("9") ?? Key { code: 0 }).code == 0x39
+    assert (key_named("f") ?? Key { code: 0 }).code == 0x46
+    assert (key_named("f1") ?? Key { code: 0 }).code == 0x70
+    assert (key_named("f24") ?? Key { code: 0 }).code == 0x87
+    assert key_named("f25") is .None
+    assert (key_named("\\") ?? Key { code: 0 }).code == 0xdc
+    assert (key_named("left") ?? Key { code: 0 }).extended
+    assert !(key_named("enter") ?? Key { code: 0 }).extended
+    assert key_named("anything") is .None
+}
+
+test "the middle of a pixel, also left of the main screen" {
+    assert absolute(0.0, 0, 1920) == 17
+    assert absolute(1919.0, 0, 1920) == 65518
+    assert absolute(-1920.0, -1920, 3840) == 8
+    assert absolute(-1921.0, -1920, 3840) == -9
+    assert absolute(5.0, 0, 0) == 360448
+}
+
+test "events have the size and the mark Windows expects" {
+    let events = std.bytes.Bytes.new()
+    mouse_event(mut events, 1, -1, 2, -120)
+    key_event(mut events, 0x41, 0x1e, 2)
+    assert events.len() == 80
+    let all = events.view_of()
+    assert all[0] == 0 && all[8] == 0xff && all[12] == 2 && all[16] == 0x88 && all[20] == 1 && all[32] == 0x46
+    assert all[40] == 1 && all[48] == 0x41 && all[50] == 0x1e && all[52] == 2 && all[64] == 0x46 && all[67] == 0x46
+}
+
+test "store apps are named after their title" {
+    assert last_part("Inbox - Mail") == "Mail"
+    assert last_part("a - b – Photos") == "Photos"
+    assert last_part("Calculator") == "Calculator"
+}
+
+test "clicks on our own windows are told apart" {
+    let h = Hands { known: Map.new(), input: std.bytes.Bytes.new(), pipe: 0 }
+    h.zones.push(Zone { x: -10.0, y: 0.0, width: 20.0, height: 5.0 })
+    assert h.in_zone(-10.0, 0.0)
+    assert !h.in_zone(10.0, 0.0)
+    assert !h.in_zone(0.0, 5.0)
+}

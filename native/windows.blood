@@ -10,7 +10,7 @@ fn text_of(units: [u16]) -> str {
     std.utf16.utf16_to_utf8_lossy(units[0..end])
 }
 
-fn same_word(a: str, b: str) -> bool { a.to_lower() == b.to_lower() }
+fn same_word(a: str, b: str) -> bool { a.lower() == b.lower() }
 
 /// The description a program carries in its file, e.g. "Google Chrome" for chrome.exe.
 fn friendly_name(path: [u16]) -> str needs { std.Unsafe, Win } {
@@ -40,11 +40,8 @@ fn program(pid: u32) -> Program needs { std.Unsafe, Win } {
     let size: u32 = 520
     if Win.process_path(process, 0, mut path, mut size) != 0 {
         let whole = text_of(path.view_of())
-        let from = match whole.rfind("\\") {
-            .Ok(i) => i + 1
-            .Err(_) => 0
-        }
-        out.app = whole[from..].to_str()
+        let from: u64 = if (try whole.rfind("\\")).ok() is .Some(i) { i + 1 } else { 0 }
+        out.app = whole[from..].clone()
         out.name = friendly_name(path.view_of())
     }
     let token: u64 = 0
@@ -60,7 +57,7 @@ fn program(pid: u32) -> Program needs { std.Unsafe, Win } {
     let _ = Win.close(process)
     if out.name.is_empty() {
         let n = out.app.len()
-        out.name = if n > 4 && same_word(out.app[n - 4..].to_str(), ".exe") { out.app[0..n - 4].to_str() } else { out.app.clone() }
+        out.name = if n > 4 && same_word(out.app[n - 4..], ".exe") { out.app[0..n - 4].clone() } else { out.app.clone() }
     }
     out
 }
@@ -69,9 +66,9 @@ fn program(pid: u32) -> Program needs { std.Unsafe, Win } {
 fn last_part(title: str) -> str {
     let from: u64 = 0
     for dash in [" - ", " – ", " — "] {
-        if title.rfind(dash) is .Ok(i) && i + dash.len() > from { from = i + dash.len() }
+        if (try title.rfind(dash)).ok() is .Some(i) && i + dash.len() > from { from = i + dash.len() }
     }
-    title[from..].to_str()
+    title[from..].clone()
 }
 
 /// The open windows from front to back.

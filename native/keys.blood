@@ -12,7 +12,7 @@ fn key_named(name: str) -> Option<Key> {
         if c >= '0' && c <= '9' { return .Some(Key { code: 0x30 + (c - '0').to_u32() }) }
     }
     if bytes.len() > 1 && bytes[0] == 'f' {
-        let n = (try std.num.parse_u64(name[1..].to_str())).ok() ?? 0
+        let n = (try std.num.parse_u64(name[1..])).ok() ?? 0
         if n >= 1 && n <= 24 { return .Some(Key { code: 0x6f + n.to_u32() }) }
     }
     let plain: u32 = match name {

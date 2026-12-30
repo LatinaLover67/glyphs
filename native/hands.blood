@@ -47,6 +47,7 @@ struct Hands {
 fn now() -> i64 needs { std.sys.Clock } { std.sys.Clock.now().to_i64() }
 
 fn not_allowed() -> Stop { Stop { code: "disarmed", message: "The agent is not allowed to act right now." } }
+fn unreadable() -> Stop { Stop { code: "failed", message: "The request could not be read." } }
 fn user_moved() -> Stop { Stop { code: "user", message: "Paused because the user moved." } }
 
 // ---- What we send
@@ -396,30 +397,39 @@ fn Hands.press_keys(mut h: Hands, op: std.json.Cursor) needs { std.Unsafe, Win, 
     }
 }
 
-fn Hands.act(mut h: Hands, op: std.json.Cursor) needs { std.Unsafe, Win, Hooks, std.sys.Clock, std.sys.Stdio } fails { Stop, std.json.Bad } {
+fn Hands.perform(mut h: Hands, op: std.json.Cursor) needs { std.Unsafe, Win, Hooks, std.sys.Clock, std.sys.Stdio } fails { Stop, std.json.Bad } {
+    let kind = op.field("kind")?.as_str()?
+    match kind {
+        "move" => {
+            move_to(spot(op.field("at")?)?)?
+            h.pause(15.0)?
+        }
+        "click" => h.click(op)?
+        "drag" => h.drag(op)?
+        "scroll" => h.scroll(op)?
+        "type" => h.type_text(op)?
+        "keys" => h.press_keys(op)?
+        _ => fail Stop { code: "failed", message: "Unknown action: $kind" }
+    }
+}
+
+/// Does one thing, and lets go of everything whatever happens.
+fn Hands.act(mut h: Hands, op: std.json.Cursor) needs { std.Unsafe, Win, Hooks, std.sys.Clock, std.sys.Stdio } fails { Stop } {
     if !h.armed { fail not_allowed() }
     if h.running { fail Stop { code: "failed", message: "Another action is still running." } }
     if now() - h.user_at < HOT { fail user_moved() }
     h.running = true
     h.stop = .None
-    let kind = op.field("kind")?.as_str()?
-    let end = try {
-        match kind {
-            "move" => {
-                move_to(spot(op.field("at")?)?)?
-                h.pause(15.0)?
-            }
-            "click" => h.click(op)?
-            "drag" => h.drag(op)?
-            "scroll" => h.scroll(op)?
-            "type" => h.type_text(op)?
-            "keys" => h.press_keys(op)?
-            _ => fail Stop { code: "failed", message: "Unknown action: $kind" }
-        }
+    let wrong: Option<Stop> = try {
+        h.perform(op)?
+        .None
+    } catch {
+        Stop { code, message, typed } => .Some(Stop { code: code.clone(), message: message.clone(), typed })
+        _ => .Some(unreadable())
     }
     h.running = false
     h.release()
-    end?
+    if wrong is .Some(why) { fail why.clone() }
 }
 
 fn focus(window: u64) -> bool needs { Win } fails { Stop } {
@@ -511,7 +521,7 @@ fn Hands.handle(mut h: Hands, line: [u8]) needs { std.Unsafe, Win, Hooks, std.sy
         .None
     } catch {
         Stop { code, message, typed } => .Some(Stop { code: code.clone(), message: message.clone(), typed })
-        _ => .Some(Stop { code: "failed", message: "The request could not be read." })
+        _ => .Some(unreadable())
     }
     let .Some(why) = wrong else { return }
     if id is .Some(n) {
