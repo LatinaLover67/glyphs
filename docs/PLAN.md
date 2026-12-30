@@ -17,6 +17,14 @@ Version 0.22.0 needs fewer questions to Claude for the same task: several looks 
 
 ## What was tested
 
+**Speed, 0.21.0 and 0.22.0 side by side** (one or two runs each with the real Claude, Opus 5.6 with low effort, on invisible practice pages; both got everything right):
+
+| Task | 0.21.0 | 0.22.0 |
+|---|---|---|
+| A guessing game on a map with 5 rounds | 63 to 65 s, 24 answers | 38 s, 8 answers |
+| An order form of 4 pages | 18 to 24 s, 9 answers | 13 s, 5 answers |
+| Finding names in a long article | 19 s, 10 answers | 7 s, 2 answers |
+
 **Linux with Wayland, 28 December 2026.** In containers at GitHub, with a stand-in for Claude and a second, made-up person at the mouse and the keyboard. On GNOME with the extension of Glyphs.
 
 | Desktop | On | End-to-end test, 23 checks, three times | Mouse, keyboard and windows alone | You have control after |
