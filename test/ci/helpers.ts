@@ -46,7 +46,9 @@ async function open(kind: Kind, job: Job): Promise<Asking> {
   });
   await ask(job === 'read' ? { t: 'focused' } : { t: 'cursor' });
   const started = performance.now() - begun;
-  const pid = kind === 'node' ? app.getAppMetrics().find((p) => p.serviceName === SERVICE[job] || p.name === SERVICE[job])!.pid : Number(shell(`(Get-CimInstance Win32_Process -Filter "ParentProcessId=${process.pid} and Name='helper.exe'" | Sort-Object CreationDate | Select-Object -Last 1).ProcessId`));
+  const pid = kind === 'node' ? app.getAppMetrics().find((p) => p.serviceName === SERVICE[job] || p.name === SERVICE[job])!.pid : Number(shell(`(Get-CimInstance Win32_Process -Filter "ParentProcessId=${process.pid} and Name='helper.exe'" | Where-Object CommandLine -Match '${job}$' | Select-Object -First 1).ProcessId`));
+  // The backup would do the same work and look like a success.
+  if (!pid) throw new Error(`The ${job} helper in Blood did not start.`);
   return { ask, tell: (m) => helper.post(m), helper, started, pid };
 }
 /** Megabytes of its own, all that is in memory, and seconds of the processor. */

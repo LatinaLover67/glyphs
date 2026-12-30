@@ -10,12 +10,6 @@ on:
 permissions:
   contents: read
 
-env:
-  BLOOD_VERSION: 0.0.27
-  BLOOD_SHA256: 38552892462cdf22eb3e1cf50a91ad9946105e298c2b87b2864ae0acc6eb0051
-  # Runs on every PC with 64 bits, not only on those of the last ten years.
-  BLOOD_CPU: x86-64
-
 jobs:
   windows:
     runs-on: windows-2025
@@ -30,47 +24,15 @@ jobs:
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
           node-version: 26
-      - name: Get Blood
-        run: |
-          $zip = "$env:RUNNER_TEMP\blood.zip"
-          curl.exe -fsSL --retry 3 -o $zip "https://github.com/anomalyco/blood/releases/download/v$env:BLOOD_VERSION/blood-$env:BLOOD_VERSION-windows-x86_64.zip"
-          if ((Get-FileHash $zip -Algorithm SHA256).Hash -ne $env:BLOOD_SHA256) { throw 'This is not the Blood that was expected.' }
-          Expand-Archive $zip "$env:RUNNER_TEMP\blood"
-          $exe = Get-ChildItem "$env:RUNNER_TEMP\blood" -Recurse -Filter blood.exe | Select-Object -First 1
-          $exe.DirectoryName | Out-File $env:GITHUB_PATH -Append
-          'C:\Program Files\LLVM\bin' | Out-File $env:GITHUB_PATH -Append
       - name: Build
         run: |
-          $vs = & "C:\Program Files (x86)\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -property installationPath
-          Import-Module "$vs\Common7\Tools\Microsoft.VisualStudio.DevShell.dll"
-          Enter-VsDevShell -VsInstallPath $vs -Arch amd64 -HostArch amd64 -SkipAutomaticLocation | Out-Null
-          # Blood wants the C library as a file next to Windows, which not every PC has. The same library
-          # also comes in a form that goes into the program, so that one is put under the other's name.
-          $own = New-Item -ItemType Directory "$env:RUNNER_TEMP\own"
-          foreach ($pair in @('libcmt', 'msvcrt'), @('libvcruntime', 'vcruntime'), @('libucrt', 'ucrt')) {
-            $from = $env:LIB -split ';' | Where-Object { $_ } | ForEach-Object { Join-Path $_ "$($pair[0]).lib" } | Where-Object { Test-Path $_ } | Select-Object -First 1
-            Copy-Item $from "$own\$($pair[1]).lib"
+          pwsh -NoProfile -File native/build.ps1 *>&1 | Out-String -Width 400 | Set-Content build.txt
+          $code = $LASTEXITCODE
+          if (Test-Path native\helper.exe) {
+            & "$env:ProgramFiles\Windows Defender\MpCmdRun.exe" -Scan -ScanType 3 -File "$PWD\native\helper.exe" -DisableRemediation *>&1 | Out-String | Add-Content build.txt
           }
-          Set-Location native
-          & {
-            blood --version; clang --version | Select-Object -First 1
-            blood check
-            "check: $LASTEXITCODE"
-            if ($LASTEXITCODE -eq 0) {
-              blood lint; "lint: $LASTEXITCODE"
-              blood test; "test: $LASTEXITCODE"
-              $env:LIB = "$own;$env:LIB"
-              blood build helper.main -o helper.exe; "build: $LASTEXITCODE"
-              if (Test-Path helper.exe) {
-                "size: $((Get-Item helper.exe).Length)"
-                "needs: $((llvm-objdump -p helper.exe | Select-String 'DLL Name: (.*)').Matches | ForEach-Object { $_.Groups[1].Value })"
-                & "$env:ProgramFiles\Windows Defender\MpCmdRun.exe" -Scan -ScanType 3 -File "$PWD\helper.exe" -DisableRemediation; "virus scan: $LASTEXITCODE"
-              }
-            }
-          } *>&1 | Out-String -Width 400 | Set-Content ..\build.txt
-          Set-Location ..
           node test/ci/report.mjs Build build.txt
-          if (!(Test-Path native\helper.exe)) { exit 1 }
+          exit $code
       - name: Get the rest
         run: |
           npm ci --no-audit --no-fund
@@ -81,9 +43,11 @@ jobs:
           node scripts/build.mjs --e2e
           $env:GLYPHS_TRACE = '1'
           $p = Start-Process node_modules\electron\dist\electron.exe -ArgumentList 'dist\helpers.cjs' -NoNewWindow -PassThru -RedirectStandardOutput side.txt -RedirectStandardError side-err.txt
+          $handle = $p.Handle # keeps the exit code readable
           if (!$p.WaitForExit(240000)) { $p.Kill(); 'took too long' | Add-Content side.txt }
           Get-Content side-err.txt | Select-Object -Last 12 | Add-Content side.txt
           node test/ci/report.mjs "Side by side" side.txt
+          exit $p.ExitCode
       - name: End to end
         if: ${{ !cancelled() && hashFiles('native/helper.exe') != '' }}
         run: |
@@ -96,7 +60,10 @@ jobs:
           $env:GLYPHS_TRACE = '1'
           powershell -NoProfile -ExecutionPolicy Bypass -File test/e2e/run.ps1 | Out-File e2e.txt -Encoding utf8
           $code = $LASTEXITCODE
-          Get-Content test/e2e/output/run.err.log -ErrorAction Ignore | Select-String 'helper:' | Select-Object -First 8 | Out-File e2e.txt -Append -Encoding utf8
+          # The backup would do the same work and look like a success.
+          $which = Get-Content test/e2e/output/run.err.log -ErrorAction Ignore | Select-String 'helper: '
+          $which | Select-Object -First 8 | Out-File e2e.txt -Append -Encoding utf8
+          if ($which -match 'ended' -or !($which -match 'act in Blood') -or !($which -match 'read in Blood')) { 'NOT ALL OF IT RAN IN BLOOD' | Out-File e2e.txt -Append -Encoding utf8; $code = 1 }
           Get-Content test/e2e/output/run.err.log -Tail 14 -ErrorAction Ignore | Out-File e2e.txt -Append -Encoding utf8
           node test/ci/report.mjs "E2E" e2e.txt
           exit $code

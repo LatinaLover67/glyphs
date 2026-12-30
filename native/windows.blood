@@ -86,7 +86,7 @@ fn put_windows(mut out: std.bytes.Bytes, mut known: Map<u32, Program>) needs { s
     out.push_byte(']')
 }
 
-fn put_window(mut out: std.bytes.Bytes, mut known: Map<u32, Program>, window: u64, focused: bool, comma: bool) -> bool needs { std.Unsafe, Win } {
+priv fn put_window(mut out: std.bytes.Bytes, mut known: Map<u32, Program>, window: u64, focused: bool, comma: bool) -> bool needs { std.Unsafe, Win } {
     if Win.window_visible(window) == 0 { return false }
     let hidden = Rect {}
     let _ = Win.dwm_rect(window, 14, mut hidden, 4)

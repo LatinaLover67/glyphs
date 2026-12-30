@@ -425,7 +425,7 @@ fn Hands.act(mut h: Hands, op: std.json.Cursor) needs { std.Unsafe, Win, Hooks, 
         .None
     } catch {
         Stop { code, message, typed } => .Some(Stop { code: code.clone(), message: message.clone(), typed })
-        _ => .Some(unreadable())
+        std.json.Bad { .. } => .Some(unreadable())
     }
     h.running = false
     h.release()
@@ -521,7 +521,9 @@ fn Hands.handle(mut h: Hands, line: [u8]) needs { std.Unsafe, Win, Hooks, std.sy
         .None
     } catch {
         Stop { code, message, typed } => .Some(Stop { code: code.clone(), message: message.clone(), typed })
-        _ => .Some(unreadable())
+        std.json.Bad { .. } => .Some(unreadable())
+        std.Malformed { .. } => .Some(unreadable())
+        std.Overflow {} => .Some(unreadable())
     }
     let .Some(why) = wrong else { return }
     if id is .Some(n) {
