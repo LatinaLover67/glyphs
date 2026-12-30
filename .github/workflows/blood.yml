@@ -56,6 +56,7 @@ jobs:
           $said = '' | & $exe act | Out-String
           "$exe says $said" | Add-Content app.txt
           node test/ci/report.mjs "In the finished app" app.txt
+          if (!(Select-String release\Glyphs-win32-x64\resources\THIRD-PARTY-LICENSES.txt -Pattern 'Blood 0' -SimpleMatch -Quiet)) { exit 1 }
           if ($said -notmatch 'ready') { exit 1 }
       - name: End to end
         if: ${{ !cancelled() && hashFiles('native/helper.exe') != '' }}

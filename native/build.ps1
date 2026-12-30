@@ -32,6 +32,10 @@ foreach ($pair in @('libcmt', 'msvcrt'), @('libvcruntime', 'vcruntime'), @('libu
   Copy-Item $from "$own\$($pair[1]).lib" -Force
 }
 
+# The version is also in the properties of the file.
+$app = (Get-Content "$PSScriptRoot\..\package.json" -Raw | ConvertFrom-Json).version
+if (!(Select-String -Path "$PSScriptRoot\package.blood" -Pattern "version: `"$app`"" -SimpleMatch -Quiet)) { throw "native/package.blood has to say version $app, as package.json does." }
+
 Push-Location $PSScriptRoot
 try {
   Remove-Item helper.exe -ErrorAction Ignore

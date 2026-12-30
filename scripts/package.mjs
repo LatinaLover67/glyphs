@@ -37,7 +37,7 @@ writeFileSync(join(stage, 'THIRD-PARTY-LICENSES.txt'), shipped.filter((n) => exi
   const p = JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8'));
   const file = readdirSync(dir).find((f) => /^licen[cs]e/i.test(f));
   return `${n} ${p.version} (${p.license})\n${file ? readFileSync(join(dir, file), 'utf8').trim() : `The package comes without a licence file. Its text is published at ${String(p.repository?.url ?? p.repository ?? p.homepage).replace(/^git\+|\.git$/g, '')}`}\n`;
-}).join(`\n${'-'.repeat(72)}\n\n`));
+}).concat(existsSync(join(stage, 'dist', 'helper.exe')) ? readFileSync(join(root, 'native', 'LICENSES.txt'), 'utf8') : []).join(`\n${'-'.repeat(72)}\n\n`));
 
 // ---- Package ------------------------------------------------------------------------------
 const identity = process.env.APPLE_IDENTITY;
