@@ -489,6 +489,12 @@ jobs:
           { tail -5 cable.txt; timeout 100 node test/ci/senses.mjs $P hear cable; } >> hear.txt 2>&1 || BAD=1
           node test/ci/report.mjs See see.txt; node test/ci/report.mjs Hear hear.txt
           test -z "$BAD"
+      - name: What is understood of it
+        if: "!cancelled() && runner.os == 'Windows'"
+        run: |
+          timeout 400 node test/ci/understood.ts rust/panel/target/release/glyphs-panel.exe ../understood > understood.txt 2>&1 || BAD=1
+          node test/ci/report.mjs Understood understood.txt
+          test -z "$BAD"
       - name: What it saw
         if: always() && runner.os == 'Windows'
         run: if [ -e shots/seen.jpg ]; then node test/ci/report.mjs Seen shots/seen.jpg 12; fi
