@@ -25,6 +25,8 @@ Version 0.22.0 needs fewer questions to Claude for the same task: several looks 
 | An order form of 4 pages | 18 to 24 s, 9 answers | 13 s, 5 answers |
 | Finding names in a long article | 19 s, 10 answers | 7 s, 2 answers |
 
+On macOS the end-to-end test found that a large text field was taken for one that cannot be used, because it does not say. Clicks by its name were refused. That is put right.
+
 **Linux with Wayland, 28 December 2026.** In containers at GitHub, with a stand-in for Claude and a second, made-up person at the mouse and the keyboard. On GNOME with the extension of Glyphs.
 
 | Desktop | On | End-to-end test, 23 checks, three times | Mouse, keyboard and windows alone | You have control after |
