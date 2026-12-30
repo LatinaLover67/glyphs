@@ -1,5 +1,5 @@
 import { app, globalShortcut, ipcMain, Menu, nativeImage, nativeTheme, net, powerMonitor, protocol, session, shell, Tray, type BrowserWindow } from 'electron';
-import { mkdirSync } from 'node:fs';
+import { existsSync, mkdirSync } from 'node:fs';
 import { totalmem } from 'node:os';
 import { join, normalize, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -20,6 +20,8 @@ import { TimerDesk } from './timers.ts';
 import { AppLauncher, type LauncherDeps } from '../services/apps/launcher.ts';
 import { PerceptionService } from '../services/capture/perception.ts';
 import type { CaptureCalls } from '../services/capture/protocol.ts';
+import { RustEyes } from '../services/capture/rust-eyes.ts';
+import { RustVoice } from '../services/voice/rust-voice.ts';
 import { Claude, type ClaudeOptions } from '../services/claude/claude.ts';
 import { InputController } from '../services/input/controller.ts';
 import type { Rect } from '../services/input/protocol.ts';
@@ -63,6 +65,8 @@ export interface AppOptions {
   welcome?: boolean;
   /** Only tests pass these. */
   registerShortcut?: boolean;
+  /** A sound file that stands in for the microphone. */
+  sound?: string;
   local?: Partial<LocalModelOptions>;
   claude?: Partial<ClaudeOptions>;
   launch?: Partial<LauncherDeps>;
@@ -71,7 +75,7 @@ export interface AppOptions {
 /** Which window may call what. Anything not listed is refused. */
 const ALLOWED: Record<Role, RegExp> = {
   panel: /^(app:state|agent:|voice:|panel:|files:|settings:(open|get|set)$|claude:(connect|cancel|quicker)$|update:install$)/,
-  settings: /^(app:(state|quit|uninstall|welcomed)$|settings:(get|set)$|local:|voice:sample$|claude:|update:|permissions:|displays:|history:|memory:|timers:)/,
+  settings: /^(app:(state|quit|uninstall|welcomed)$|settings:(get|set)$|local:|voice:(sample|inputs)$|claude:|update:|permissions:|displays:|history:|memory:|timers:)/,
   overlay: /^settings:get$/,
   capture: /^$/,
   voice: /^$/,
@@ -179,7 +183,7 @@ export async function startApp(options: AppOptions) {
     perception.findScreens();
     if (!roomy) return;
     void known.then(() => claude.wake());
-    void worker('capture').catch(() => {});
+    if (!eyes && !sight) void worker('capture').catch(() => {});
   }, 3000).unref();
 
   /** While the installer's window is open. Until it closes, no key and no word brings Glyphs up. */
@@ -249,8 +253,11 @@ export async function startApp(options: AppOptions) {
   const permissions = (): PermissionInfo[] | Promise<PermissionInfo[]> => wayland?.list() ?? listPermissions();
   const overlays = new Overlays(paths, roles, settings.get, desktop);
   const onLayout = (rects: Rect[], focused: boolean): void => input.setZones(rects, focused);
+  /** What is written in Rust: the panel, the eyes, and the ears with the voice. */
+  const program = join(dist, 'glyphs-panel.exe').replace('app.asar', 'app.asar.unpacked');
+  const inRust = process.platform === 'win32' && process.env.GLYPHS_SENSES !== 'page' && existsSync(program);
   const panel: Panel = new Panel({
-    program: join(dist, 'glyphs-panel.exe').replace('app.asar', 'app.asar.unpacked'),
+    program,
     page: () => new PanelWindow(paths, roles, settings.get(), onLayout),
     state: store.get, settings: settings.get, onLayout,
     call: (channel, args) => void Promise.resolve().then(() => call('panel', channel, args)).catch((err: Error) => console.error('panel:', err.message)),
@@ -315,9 +322,15 @@ export async function startApp(options: AppOptions) {
   let lifted = false;
   const covers = (): Rect[] => (lifted || input.covered || settings.get().privacy.visibleInRecordings ? [] : panel.rects.map((r) => desktop.rectToNative(r)));
   const eyes = process.platform === 'linux' ? new LinuxCapture({ path: join(dist, 'eyes-host.cjs'), own: () => (settings.get().privacy.visibleInRecordings ? [] : [panel.page!, ...overlays.all].filter((w) => w.isVisible()).map(xid)), covers, onGone: () => perception.gone(), ...(wayland && { source: () => input.screen(perception.working), closed: () => input.blind() }) }) : null;
+  const sight = inRust ? new RustEyes(program, () => perception.gone()) : null;
+  const look = async (): Promise<CaptureCalls> => {
+    if (eyes) return eyes.prepare();
+    if (sight?.works) try { return await sight.prepare(); } catch { /* The page, then. */ }
+    return worker<CaptureCalls>('capture');
+  };
   const perception: PerceptionService = new PerceptionService({
     settings: settings.get, desktop, input, uiTree, ownPid: process.pid,
-    worker: () => (eyes ? Promise.resolve(eyes.prepare()) : worker<CaptureCalls>('capture')), direct: eyes !== null, tellWindow: wayland !== null,
+    worker: look, direct: () => eyes !== null || sight?.works === true, tellWindow: wayland !== null,
     ...(wayland && { cover: {
       on: (b: Rect) => !input.covered && !settings.get().privacy.visibleInRecordings && panel.rects.some((r) => r.x < b.x + b.width && r.y < b.y + b.height && r.x + r.width > b.x && r.y + r.height > b.y),
       // Nothing is painted over then, because there is nothing.
@@ -341,6 +354,24 @@ export async function startApp(options: AppOptions) {
 
   const files = new Attachments((chips) => store.update({ files: chips }));
 
+  /** Before there was a part in Rust, the page chose the microphone, by a number that means nothing to anybody else. */
+  const asked = new Set<string>();
+  const microphone = async (id: string): Promise<string> => {
+    if (!id || id.startsWith('{') || asked.has(id)) return id.startsWith('{') ? id : '';
+    asked.add(id);
+    const page = await worker<VoiceCalls & { nameOf(o: { id: string }): Promise<string> }>('voice').catch(() => null);
+    const name = (await page?.nameOf({ id }).catch(() => ''))?.replace(/ \((?:[\da-f]{4}:[\da-f]{4}|Bluetooth)\)$/i, ''), same = name && (await hears!.inputs()).find((i) => i.name === name);
+    workers.get('voice')?.win.destroy();
+    workers.delete('voice');
+    if (same && settings.get().voice.microphone === id) settings.set({ voice: { microphone: same.id } });
+    return same ? same.id : '';
+  };
+  const onVoice = (event: VoiceEvent): void => {
+    if (event.t === 'level') panel.push('level', event.value);
+    else voice.onEvent(event);
+  };
+  const hears = inRust ? new RustVoice({ path: program, file: options.sound, onEvent: onVoice, onGone: () => voice.gone(), chosen: microphone, page: () => worker<VoiceCalls>('voice') }) : null;
+
   /** At a start with its panel it is out of sight for a moment, and does not wait to be called. */
   let arrived = options.hidden === true;
   const voice: VoiceService = new VoiceService({
@@ -359,7 +390,7 @@ export async function startApp(options: AppOptions) {
     },
     hidden: () => arrived && !setup && !panel.visible,
     expect: (on) => perception.glance(on && canThink(store.get())),
-    worker: () => worker<VoiceCalls>('voice'),
+    worker: () => (hears?.works ? Promise.resolve(hears) : worker<VoiceCalls>('voice')),
     ensureMicrophone: async () => {
       const status = (): string | undefined => listPermissions().find((p) => p.id === 'microphone')?.status;
       if (process.platform === 'darwin' && status() === 'unknown') await requestPermission('microphone');
@@ -552,6 +583,11 @@ export async function startApp(options: AppOptions) {
       local.remove();
     },
     'voice:sample': () => voice.sample(),
+    'voice:inputs': async () => {
+      if (!hears?.works) return null;
+      await microphone(settings.get().voice.microphone);
+      return hears.inputs().catch(() => null);
+    },
     'claude:connect': () => void claude.connect(),
     'claude:cancel': () => claude.cancel(),
     'claude:quicker': () => {
@@ -596,9 +632,7 @@ export async function startApp(options: AppOptions) {
     return call(fromUs ? roles.of(e.sender.id) : undefined, channel, args);
   });
   ipcMain.on('worker:event', (e, event: VoiceEvent) => {
-    if (roles.of(e.sender.id) !== 'voice') return;
-    if (event.t === 'level') panel.push('level', event.value);
-    else voice.onEvent(event);
+    if (roles.of(e.sender.id) === 'voice') onVoice(event);
   });
 
   // ---- Reacting to settings --------------------------------------------------------------------
@@ -680,6 +714,8 @@ export async function startApp(options: AppOptions) {
     input.dispose();
     uiTree.stop();
     eyes?.dispose();
+    sight?.dispose();
+    hears?.dispose();
     speaker.stop();
     local.stop();
     claude.cancel();
@@ -714,5 +750,5 @@ export async function startApp(options: AppOptions) {
     panel.show(false);
     voice.toggle();
   };
-  return { engine, voice, talk, talkOnce, wayland, input, perception, overlays, panel, settings, store, local, claude, updater, desk, known, desktop, openSettings, toggle, worker, followInstaller, getSettingsWindow: () => settingsWindow };
+  return { engine, voice, talk, talkOnce, wayland, input, perception, overlays, panel, settings, store, local, claude, updater, desk, known, desktop, openSettings, toggle, look, hears, worker, followInstaller, getSettingsWindow: () => settingsWindow };
 }

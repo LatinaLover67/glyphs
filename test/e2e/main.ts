@@ -14,7 +14,6 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { registerScheme, startApp, type RunningApp } from '../../src/main/app.ts';
 import { RustPanel } from '../../src/main/rust-panel.ts';
-import type { CaptureCalls } from '../../src/services/capture/protocol.ts';
 import type { Observation } from '../../src/services/agent/ports.ts';
 import { StandIn, type Seen } from './mock-model.ts';
 import { linux, mac, openTarget, person, photograph, wayland } from './stage.ts';
@@ -129,7 +128,7 @@ async function main(): Promise<void> {
   const note = async (what: string): Promise<void> => { opened.push(what); };
   console.log(`accessibility of what it starts: ${process.env.NO_AT_BRIDGE ? 'switched off by Chromium' : 'on'}`);
   const f: RunningApp = await startApp({
-    dist: __dirname, dataDir: app.getPath('userData'), registerShortcut: false,
+    dist: __dirname, dataDir: app.getPath('userData'), registerShortcut: false, sound: wav,
     launch: { openUrl: note, openFolder: note, start: (_exe, args) => { opened.push(args.join(' ')); } },
   });
   if (process.env.E2E_AS_ADMINISTRATOR) {
@@ -574,7 +573,7 @@ async function main(): Promise<void> {
     await until('the drawing', () => phase() === 'acting' && /Wait|Point/.test(f.store.get().status));
     await sleep(1300);
     if (!photograph(join(shots, 'desktop-teaching.jpg'))) {
-      const worker = await f.worker<CaptureCalls>('capture');
+      const worker = await f.look();
       const { jpeg } = await worker.grab({ region: { x: 0, y: 0, width: 1, height: 1 }, frame: screen.getPrimaryDisplay().size, quality: 0.92, hide: [] });
       writeFileSync(join(shots, 'desktop-teaching.jpg'), jpeg);
     }

@@ -1,5 +1,4 @@
 import { app } from 'electron';
-import type { CaptureCalls } from '../services/capture/protocol.ts';
 import { FRAME } from '../services/claude/talk.ts';
 import { startApp } from './app.ts';
 
@@ -54,11 +53,12 @@ export async function selfCheck(dist: string): Promise<boolean> {
     const t3 = performance.now();
     await f.perception.settle({ since: Date.now(), quietMs: 100, maxMs: 900 }, signal);
     const rest = took(t3);
-    if (process.platform !== 'linux') await (await f.worker<CaptureCalls>('capture')).stop();
+    if (process.platform !== 'linux') await (await f.look()).stop();
     return `ready, ${o.image.width}x${o.image.height}, ${o.elements.size} controls in front, picture after ${picture}, controls after ${controls}, one on the way ${passing}, at rest after ${rest}`;
   });
   await step('voice window', async () => {
-    await f.worker('voice');
+    if (!f.hears) await f.worker('voice');
+    else return `ready, ${(await f.hears.inputs()).length} microphones`;
     return 'ready';
   });
   await step('speech', async () => {

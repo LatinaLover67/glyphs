@@ -258,9 +258,10 @@ const comes = ({ status, done, total, error }: SpeakerState): string =>
     : error || (status === 'downloading' || done ? `${mb(done)} of ${mb(total)} are here. Until then the voice of the system speaks.` : `Comes by itself, ${mb(total)}, once voice is set up. Until then the voice of the system speaks.`);
 
 function Voice({ s, save, local, speaker }: Props & { local: LocalState; speaker: SpeakerState }) {
-  const [mics, setMics] = useState<MediaDeviceInfo[]>([]);
+  const [mics, setMics] = useState<{ id: string; name: string }[]>([]);
   useEffect(() => {
-    void navigator.mediaDevices.enumerateDevices().then((d) => setMics(d.filter((x) => x.kind === 'audioinput' && x.deviceId && !['default', 'communications'].includes(x.deviceId))));
+    void bridge.call('voice:inputs').then(async (all) => setMics(all ?? (await navigator.mediaDevices.enumerateDevices())
+      .filter((x) => x.kind === 'audioinput' && x.deviceId && !['default', 'communications'].includes(x.deviceId)).map((x) => ({ id: x.deviceId, name: x.label }))));
   }, []);
   const v = s.voice;
   const set = (voice: Partial<Settings['voice']>): void => void save({ voice });
@@ -275,7 +276,7 @@ function Voice({ s, save, local, speaker }: Props & { local: LocalState; speaker
           set={(who) => void save({ voice: { who } }).then(() => { if (speaker.status === 'ready' || who === 'system') send('voice:sample'); })} />
       )}
       <Fold title="More">
-        <Pick label="Microphone" value={v.microphone} set={(microphone) => set({ microphone })} options={[['', 'System default'], ...mics.map((m, i) => [m.deviceId, m.label || `Microphone ${i + 1}`] as const)]} />
+        <Pick label="Microphone" value={v.microphone} set={(microphone) => set({ microphone })} options={[['', 'System default'], ...mics.map((m, i) => [m.id, m.name || `Microphone ${i + 1}`] as const)]} />
         <Pick<string> label="Language" hint="Choosing yours avoids mix-ups in short sentences." value={v.language} set={(language) => set({ language })} options={LANGUAGES} />
         <Toggle label="Reduce background noise" hint="Try without it if words go missing." on={v.noise} set={(noise) => set({ noise })} />
         <Toggle label="Captions while I speak" on={v.liveCaptions} set={(liveCaptions) => set({ liveCaptions })} />

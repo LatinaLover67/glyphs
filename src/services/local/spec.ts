@@ -66,4 +66,6 @@ export const HEARING_ARGS = [
   // Should Glyphs ever crash, the memory is freed all the same.
   '--sleep-idle-seconds', '900',
   '--ctx-size', '2048', '--n-gpu-layers', '0', '--no-mmproj-offload', '--device', 'none',
+  // A second copy of it in another order helps ARM chips. On the others it only takes up memory.
+  ...(process.arch === 'x64' ? ['--no-repack'] : []),
 ];

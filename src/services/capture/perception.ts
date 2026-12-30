@@ -33,8 +33,8 @@ export interface PerceptionDeps {
   uiTree: UiTreeService;
   /** Opens (or reuses) the hidden capture window. */
   worker: () => Promise<CaptureCalls>;
-  /** The worker finds the screen by its place, and nothing has to be chosen among the sources that Electron lists. */
-  direct?: boolean;
+  /** Whether the worker finds the screen by its place, so that nothing has to be chosen among the sources that Electron lists. */
+  direct: () => boolean;
   /** The reader of the controls has to be told which window is meant. */
   tellWindow?: boolean;
   onWatching: (w: AppState['watching']) => void;
@@ -99,7 +99,7 @@ export class PerceptionService implements Perception {
 
   /** Holds up the whole app for almost half a second, so this is done while nobody is waiting for anything. */
   findScreens(): void {
-    if (!this.d.direct) void this.screens().catch(() => {});
+    if (!this.d.direct()) void this.screens().catch(() => {});
   }
 
   private screens(): ReturnType<typeof desktopCapturer.getSources> {
@@ -157,11 +157,10 @@ export class PerceptionService implements Perception {
   }
 
   private async open(display: Display): Promise<CaptureCalls> {
-    const { closed } = this;
-    const [worker, sources] = await Promise.all([this.d.worker(), this.d.direct ? [] : this.screens()]);
+    const { closed } = this, worker = await this.d.worker(), direct = this.d.direct(), sources = direct ? [] : await this.screens();
     const all = this.d.desktop.displays();
     const source = sources.find((s) => s.display_id === String(display.id)) ?? (all.length === 1 ? sources[0] : undefined);
-    if (!source && !this.d.direct) {
+    if (!source && !direct) {
       this.sources = null;
       throw new Error('This screen cannot be captured. Allow screen recording for this app in your system settings.');
     }
@@ -174,6 +173,8 @@ export class PerceptionService implements Perception {
       });
     } catch (err) {
       this.sources = null; // Asked again next time, in case it was out of date.
+      // The program for it does not work here. Then the hidden page does it.
+      if (direct && !this.d.direct()) return this.open(display);
       throw err;
     }
     if (closed !== this.closed) {

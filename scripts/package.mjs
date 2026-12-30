@@ -38,7 +38,7 @@ if (existsSync(panel)) {
   const info = Resource.VersionInfo.createEmpty(), [major, minor, patch] = version.split('.').map(Number), lang = { lang: 1033, codepage: 1200 };
   info.setFileVersion(major, minor, patch, 0, lang.lang);
   info.setProductVersion(major, minor, patch, 0, lang.lang);
-  info.setStringValues(lang, { CompanyName: productName, FileDescription: `${productName} panel`, ProductName: productName, OriginalFilename: 'glyphs-panel.exe' });
+  info.setStringValues(lang, { CompanyName: productName, FileDescription: productName, ProductName: productName, OriginalFilename: 'glyphs-panel.exe' });
   info.outputToResourceEntries(res.entries);
   Resource.IconGroupEntry.replaceIconsForResource(res.entries, 1, lang.lang, Data.IconFile.from(readFileSync(join(stage, 'dist', 'assets', 'icon.ico'))).icons.map((i) => i.data));
   res.outputResource(exe);
