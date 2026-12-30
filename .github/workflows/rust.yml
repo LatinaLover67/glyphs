@@ -46,7 +46,7 @@ jobs:
           node test/ci/panel.mjs rust/panel/target/release/glyphs-panel pictures > pictures.txt 2>&1 || BAD=1
           node test/ci/report.mjs Pictures pictures.txt
           cd shots
-          convert \( rest-light.png works-light.png asks-light.png +append \) \( hears-dark.png works-dark.png says-dark.png +append \) -append -background '#7d93ad' -flatten all.png
+          montage rest-light.png works-light.png asks-light.png hears-dark.png works-dark.png says-dark.png -tile 3x2 -geometry +0+0 -background '#7d93ad' all.png
           test -z "$BAD"
       - name: What they look like
         if: always() && runner.os == 'Linux'
