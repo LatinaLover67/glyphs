@@ -22,7 +22,7 @@ Or see the [website](https://getglyphs.vercel.app). You need your own Claude pla
 It sets everything up with you, on Windows in the installer, on [macOS](#on-a-mac) and [Linux](#on-linux) when you open it for the first time:
 
 1. **Your colour**, for the cursor and the light. Purple is chosen already.
-2. **The key you hold to talk.** Click one or press it. *Next* also downloads what writes down your words on this computer, 504 MB, once. A natural voice for the answers follows by itself, 270 MB. *Without voice* leaves both out.
+2. **The key you hold to talk.** Click one or press it. *Next* also downloads what writes down your words on this computer, 290 MB, once. A natural voice for the answers follows by itself, 270 MB. *Without voice* leaves both out.
 3. **Claude.** *Connect* fetches Claude Code once, 169 MB, and opens Anthropic's page, where you sign in with your Claude plan. The rest happens by itself, also finding the models your plan includes.
 
 After that Glyphs is ready. What you skip can be done later in its settings.
@@ -114,7 +114,7 @@ The accent colour, a colour for its cursor, light or dark, and animations are un
 |---|---|---|
 | Claude, by Anthropic: Opus with low effort at first, or any other model your plan includes | Looks at the screen and decides what to do | Your Claude plan, and about 100 MB of memory all the time |
 | Kokoro, 82 million parameters | Reads the answers aloud, in English | The processor for a moment, and about 0.6 GB of memory until two minutes after its last words |
-| Cohere Transcribe 2.0 Nano | Writes down what you say, in 14 languages | The processor and about 0.6 GB of memory, from the moment somebody speaks until two minutes later |
+| Cohere Transcribe 2.0 Nano | Writes down what you say, in 14 languages | The processor and about 0.4 GB of memory, from the moment somebody speaks until two minutes later |
 
 - **An answer takes about a second**, and Glyphs begins to act while the rest of it is still arriving. It plans several steps ahead, looks at several places in one go, and presses what it expects next as soon as it appears. On the practice desktop most tasks took 2 to 5 seconds. What needs no thinking, such as "scroll down" or "close this window", is done at once. When the model and effort you chose keep you waiting, Glyphs says so once and offers a quicker choice.
 - **Model and effort are yours to choose.** The model is next to the gear on the panel; all of them, older ones too, and the effort are under Settings, Claude. Opus with low effort is the start: here it answered sooner than Sonnet and Haiku, which think first. It also uses up your limit sooner than they do. More effort can help with tricky tasks. Fable shows up on Max, Ultra and Enterprise plans. On Pro it would be paid for with usage credits, so Glyphs leaves it out there. It also leaves it out on Team plans, where it cannot tell whether your seat includes it.

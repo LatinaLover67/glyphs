@@ -64,7 +64,7 @@ Besides Claude, Glyphs goes online for these only:
 |---|---|---|
 | Downloading Claude Code | Once, when you press *Connect* | registry.npmjs.org. Checked against a fixed fingerprint before it is used |
 | Finding the models of your plan | At the start, and once a day | Anthropic, through Claude Code. For this one greeting its usage statistics are not switched off, because it fetches the list only then. It runs in an empty folder and is told nothing about you or your requests |
-| Downloading voice | Once, when you press *Download voice* | huggingface.co and github.com. Every file is checked against a fixed fingerprint before it is used |
+| Downloading voice | Once, when you press *Download voice*. If an update of Glyphs brings another speech model, that one comes by itself | huggingface.co and github.com. Every file is checked against a fixed fingerprint before it is used |
 | Downloading the natural voice | Once, by itself, when voice is set up and answers are spoken with it | huggingface.co. Checked the same way |
 | Pages you ask for | "Open Google Docs", "search YouTube for cats" | Your own browser opens them. Words to look for go into the search bar of the website, or into the address for a search of the whole web |
 

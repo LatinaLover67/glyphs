@@ -254,7 +254,7 @@ What the second run showed:
 | For | You need |
 |---|---|
 | Thinking | A Claude plan, and a one-time download of 169 MB |
-| Voice | A one-time download of 504 MB, and 270 MB for the natural voice. No key and no account |
+| Voice | A one-time download of 290 MB, and 270 MB for the natural voice. No key and no account |
 | Running on a Mac | The Screen Recording, Accessibility, Input Monitoring and Microphone permissions |
 | Running on Linux | X11, or a Wayland desktop that lets apps see the screen and use the mouse and the keyboard: GNOME, KDE Plasma, Sway, Hyprland, labwc and their relatives |
 | Giving it to other people | The yes from SignPath Foundation ([SIGNING.md](SIGNING.md)), and an Apple Developer account (paid) if macOS should stop warning and keep its permissions after updates |

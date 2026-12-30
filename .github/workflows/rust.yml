@@ -65,3 +65,27 @@ jobs:
           node test/ci/report.mjs Real shots/real.jpg 24
           node test/ci/report.mjs Works shots/works.jpg 20
           test -z "$BAD"
+
+  speech:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2025, macos-26]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: 26
+      - name: The real speech model
+        run: |
+          npm ci --no-audit --no-fund > /dev/null 2>&1
+          { node test/ci/speech/say.ts real/clips real/models && node test/ci/speech/real.ts real; } > speech.txt 2>&1 || BAD=1
+          node test/ci/report.mjs "Speech ${{ matrix.os }}" speech.txt
+          test -z "$BAD"
