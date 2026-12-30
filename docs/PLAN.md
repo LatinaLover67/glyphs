@@ -66,6 +66,8 @@ What this found and what was changed:
 
 For 0.22.0 the same tests ran again, now 24 in the whole app. 26 of 27 runs passed. In the other one, on GNOME with Debian, six presses of a key in a row were not heard while Glyphs typed. The button to stop works at any time.
 
+For 0.23.0 all 27 runs passed. Most gave control back within 0.3 to 0.8 seconds, one on GNOME took 0.95.
+
 In the one run that did not pass before, on a slow GNOME, Glyphs gave the control back to the user once more right after *Hand back*. When it cannot tell who it was, it takes it for the user.
 
 The packages were installed, opened, updated and removed on Debian, Ubuntu 22.04 and 26.04, Fedora, openSUSE Tumbleweed and Arch, the AppImage was opened on Fedora and Ubuntu, and the folder on Arch, Void and Debian. Four of these 13 were on ARM.
