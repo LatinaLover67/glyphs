@@ -17,7 +17,9 @@ else if (/\.(png|jpe?g)$/.test(file)) {
   const small = join(mkdtempSync(join(tmpdir(), 'pictures-')), 'small.jpg');
   let data = '';
   // As good as it fits.
-  for (const [width, quality] of [[1200, 60], [1200, 40], [1000, 40], [1000, 25], [800, 25], [700, 20], [600, 18]]) {
+  // Windows has nothing at hand to make it smaller, so there it has to be small already.
+  if (process.platform === 'win32') data = readFileSync(file).toString('base64');
+  else for (const [width, quality] of [[1200, 60], [1200, 40], [1000, 40], [1000, 25], [800, 25], [700, 20], [600, 18]]) {
     if (process.platform === 'darwin') execFileSync('sips', ['-s', 'format', 'jpeg', '-s', 'formatOptions', String(quality), '-Z', String(width), file, '--out', small], { stdio: 'ignore' });
     else execFileSync('convert', [file, '-background', '#808080', '-flatten', '-resize', `${width}x${width}>`, '-quality', String(quality), small]);
     data = readFileSync(small).toString('base64');

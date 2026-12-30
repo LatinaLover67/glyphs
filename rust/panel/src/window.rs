@@ -260,8 +260,7 @@ impl App {
                 SetWindowLongPtrW(self.win, GWL_EXSTYLE, if over { style & !bit } else { style | bit });
             }
         }
-        if !over {
-            self.panel.hover(None);
+        if !over && self.panel.hover(None) {
             self.moving = true;
         }
     }

@@ -1,7 +1,7 @@
 //! Drawing in the panel's own units. One unit is `k` pixels.
 use kurbo::{BezPath, PathEl};
 use tiny_skia::{
-    Color, FillRule, GradientStop, LineCap, LineJoin, LinearGradient, Paint, Path, PathBuilder, Pixmap, PixmapPaint, Point, Rect as SkRect, Shader,
+    Color, FillRule, GradientStop, LineCap, LineJoin, LinearGradient, Paint, Path, PathBuilder, Pixmap, Point, Rect as SkRect, Shader,
     SpreadMode, Stroke, Transform,
 };
 
@@ -193,9 +193,27 @@ impl Layer {
 
     /// Lays another one on top. The place is in units and is rounded to whole pixels, so that text stays sharp.
     pub fn put(&mut self, other: &Pixmap, x: f32, y: f32, opacity: f32) {
-        if opacity > 0.003 {
-            let paint = PixmapPaint { opacity: opacity.min(1.0), ..PixmapPaint::default() };
-            self.px.draw_pixmap((x * self.k).round() as i32, (y * self.k).round() as i32, other.as_ref(), &paint, Transform::identity(), None);
+        let much = (opacity.clamp(0.0, 1.0) * 256.0) as u32;
+        let (x, y) = ((x * self.k).round() as i32, (y * self.k).round() as i32);
+        let (tw, th, w, h) = (self.px.width() as i32, self.px.height() as i32, other.width() as i32, other.height() as i32);
+        let (from, till) = ((-x).clamp(0, w), (tw - x).clamp(0, w));
+        if much == 0 || from >= till {
+            return;
+        }
+        let (to, data) = (self.px.data_mut(), other.data());
+        for j in (-y).clamp(0, h)..(th - y).clamp(0, h) {
+            let cut = |stride: i32, row: i32, at: i32| ((row * stride + at) * 4) as usize..((row * stride + at + till - from) * 4) as usize;
+            let into = to[cut(tw, y + j, x + from)].as_chunks_mut::<4>().0;
+            for (t, f) in into.iter_mut().zip(data[cut(w, j, from)].as_chunks::<4>().0) {
+                let a = f[3] as u32 * much / 256;
+                if a == 255 {
+                    *t = *f;
+                } else if a > 0 {
+                    for n in 0..4 {
+                        t[n] = ((f[n] as u32 * much / 256) + (t[n] as u32 * (255 - a) + 127) / 255).min(255) as u8;
+                    }
+                }
+            }
         }
     }
 

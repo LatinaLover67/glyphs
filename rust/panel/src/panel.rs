@@ -225,6 +225,9 @@ pub struct Panel {
     glow: Glide,
     ring: Option<((u32, u32), Vec<Dot>)>,
     shadow: Option<((u32, u32), Vec<u8>)>,
+    clip: Option<((u32, u32), tiny_skia::Mask)>,
+    /// The bare glass, for this size and look.
+    plate: Option<((u32, u32, bool, bool), tiny_skia::Pixmap)>,
     sheet: Layer,
     began: bool,
 }
@@ -261,6 +264,8 @@ impl Panel {
             glow: Glide::still(0.0),
             ring: None,
             shadow: None,
+            clip: None,
+            plate: None,
             sheet: Layer::new(WINDOW.0, WINDOW.1, k),
             began: false,
         }
@@ -271,7 +276,7 @@ impl Panel {
             return;
         }
         self.letters.scale(k);
-        (self.ring, self.shadow) = (None, None);
+        (self.ring, self.shadow, self.clip, self.plate) = (None, None, None, None);
         self.sheet = Layer::new(WINDOW.0, WINDOW.1, k);
         self.refresh();
     }
@@ -329,11 +334,14 @@ impl Panel {
     pub fn hit(&self, x: f32, y: f32) -> Option<Hit> {
         self.hits.iter().rev().find(|(r, _)| r.holds(x, y)).map(|(_, h)| h.clone())
     }
-    pub fn hover(&mut self, h: Option<Hit>) {
-        if h != self.over {
+    /// Whether that changed anything.
+    pub fn hover(&mut self, h: Option<Hit>) -> bool {
+        let new = h != self.over;
+        if new {
             self.over = h;
             self.refresh();
         }
+        new
     }
     pub fn press(&mut self, h: Option<Hit>) {
         self.down = h;
@@ -976,13 +984,21 @@ impl Panel {
         let l = look(self.dark);
         let size = (body.px.width(), body.px.height());
         let all = Rect::new(0.0, 0.0, W, h);
-        let mut card = Layer::new(W, h, k);
-        card.round(all, ROUND, if self.state.glass { l.tint } else { l.opaque });
-        if self.state.glass {
-            card.round_gradient(all, ROUND, (0.0, 0.0), (0.0, 72.0), &[(0.0, l.sheen), (1.0, l.sheen.fade(0.0))]);
+        let kind = (size.0, size.1, self.dark, self.state.glass);
+        if self.plate.as_ref().is_none_or(|p| p.0 != kind) {
+            let mut bare = Layer::new(W, h, k);
+            bare.round(all, ROUND, if self.state.glass { l.tint } else { l.opaque });
+            if self.state.glass {
+                bare.round_gradient(all, ROUND, (0.0, 0.0), (0.0, 72.0), &[(0.0, l.sheen), (1.0, l.sheen.fade(0.0))]);
+            }
+            self.plate = Some((kind, bare.px));
         }
-        let clip = tiny_skia::Mask::from_vec(cover(size.0, size.1, all, ROUND, k), tiny_skia::IntSize::from_wh(size.0, size.1).expect("a size above zero")).expect("the right size");
-        body.px.apply_mask(&clip);
+        if self.clip.as_ref().is_none_or(|c| c.0 != size) {
+            let whole = tiny_skia::IntSize::from_wh(size.0, size.1).expect("a size above zero");
+            self.clip = Some((size, tiny_skia::Mask::from_vec(cover(size.0, size.1, all, ROUND, k), whole).expect("the right size")));
+        }
+        let mut card = Layer { px: self.plate.as_ref().expect("made above").1.clone(), k };
+        body.px.apply_mask(&self.clip.as_ref().expect("made above").1);
         card.put(&body.px, 0.0, 0.0, 1.0);
         let grip = if self.over.is_some() { 0.8 } else { 0.4 };
         card.round(Rect::new(W / 2.0 - 16.0, 5.0, 32.0, 4.0), 2.0, l.muted.fade(grip));
@@ -1004,7 +1020,6 @@ impl Panel {
             moving |= e < 1.0;
             (e, 14.0 * (1.0 - e), 0.97 + 0.03 * e)
         };
-        self.sheet.px.fill(tiny_skia::Color::TRANSPARENT);
         self.shade(rect, size, opacity, down);
         if small == 1.0 {
             self.sheet.put(&card.px, rect.x, rect.y, opacity);
@@ -1039,20 +1054,25 @@ impl Panel {
             blur(&mut near, w as usize, h as usize, 1, 2.5 * k);
             let line = cover(w, h, r.inset(-0.5), ROUND + 0.5, k);
             let inside = cover(w, h, r, ROUND, k);
-            for (i, f) in far.iter_mut().enumerate() {
+            let mut ready = vec![0u8; far.len() * 4];
+            for (i, p) in ready.as_chunks_mut::<4>().0.iter_mut().enumerate() {
                 let c = |v: u8, a: f32| 1.0 - v as f32 / 255.0 * a;
-                let all = 1.0 - c(*f, 0.38) * c(near[i], 0.14) * c(line[i], 0.3);
-                *f = (all * (255 - inside[i]) as f32 + 0.5) as u8;
+                let all = 1.0 - c(far[i], 0.38) * c(near[i], 0.14) * c(line[i], 0.3);
+                let a = all * (255 - inside[i]) as f32;
+                *p = [(a * 0.031) as u8, (a * 0.055) as u8, (a * 0.086) as u8, (a + 0.5) as u8];
             }
-            self.shadow = Some((size, far));
+            self.shadow = Some((size, ready));
         }
         let shadow = &self.shadow.as_ref().expect("made above").1;
-        let rows = (down * k).round() as usize * w as usize;
-        for (p, a) in self.sheet.px.data_mut().as_chunks_mut::<4>().0.iter_mut().skip(rows).zip(shadow) {
-            if *a > 0 {
-                let a = *a as f32 * opacity;
-                (p[0], p[1], p[2], p[3]) = ((a * 0.031) as u8, (a * 0.055) as u8, (a * 0.086) as u8, a as u8);
-            }
+        let to = self.sheet.px.data_mut();
+        if opacity >= 1.0 && down == 0.0 {
+            to.copy_from_slice(shadow);
+            return;
+        }
+        to.fill(0);
+        let (low, much) = ((down * k).round() as usize * w as usize * 4, (opacity * 256.0) as u32);
+        for (t, f) in to[low..].iter_mut().zip(shadow) {
+            *t = (*f as u32 * much / 256) as u8;
         }
     }
 

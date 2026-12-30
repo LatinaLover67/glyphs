@@ -28,7 +28,7 @@ if (what === 'pictures') {
   const hand = 'Add-Type -Name M -Namespace U -MemberDefinition \'[DllImport("user32.dll")] public static extern bool SetCursorPos(int x,int y); [DllImport("user32.dll")] public static extern void mouse_event(uint f,int x,int y,uint d,System.IntPtr e);\'; Add-Type -A System.Windows.Forms;';
   const click = (x, y) => ps(`${hand} [U.M]::SetCursorPos(${x},${y}); Start-Sleep -m 200; [U.M]::mouse_event(2,0,0,0,0); Start-Sleep -m 60; [U.M]::mouse_event(4,0,0,0,0); Start-Sleep -m 300`);
   const area = ps('Add-Type -A System.Windows.Forms; $a=[Windows.Forms.Screen]::PrimaryScreen.WorkingArea; "$($a.Width) $($a.Bottom)"').split(' ').map(Number);
-  const mid = area[0] / 2, low = area[1] - 14 - 32 + 32 - 27; // the middle of the bar
+  const mid = area[0] / 2, low = area[1] - 14 - 32 - 27; // the middle of the bar
   console.log('screen', area);
 
   tell({ look: { dark: false, ink: '#8b3dff' }, state: states.rest, shown: true });
@@ -55,6 +55,7 @@ if (what === 'pictures') {
   await wait(600);
   shot('real-gone');
   console.log('out of sight:', use());
+  ps(`Add-Type -A System.Drawing; $n='rest','typed','works','asks','gone'; $all=New-Object Drawing.Bitmap 1500,360; $g=[Drawing.Graphics]::FromImage($all); $g.InterpolationMode='HighQualityBicubic'; for($i=0;$i -lt 5;$i++){ $b=[Drawing.Image]::FromFile("$PWD\\shots\\real-$($n[$i]).png"); $g.DrawImage($b,$i*300,0,300,360) }; $c=[Drawing.Imaging.ImageCodecInfo]::GetImageEncoders()|?{$_.MimeType -eq 'image/jpeg'}; $e=New-Object Drawing.Imaging.EncoderParameters 1; $e.Param[0]=New-Object Drawing.Imaging.EncoderParameter ([Drawing.Imaging.Encoder]::Quality),([long]62); $all.Save("$PWD\\shots\\real.jpg",$c,$e); $b=[Drawing.Image]::FromFile("$PWD\\shots\\real-works.png"); $b.Save("$PWD\\shots\\works.jpg",$c,$e)`);
   p.stdin.end();
   await wait(700);
   console.log('said', JSON.stringify(said));
