@@ -45,6 +45,7 @@ export function loadCoreFoundation() {
     bool(ref: Ref | null): boolean {
       return Boolean(ref) && CFGetTypeID(ref) === CFBooleanGetTypeID() && Boolean(CFBooleanGetValue(ref));
     },
+    isBool: (ref: Ref | null): boolean => Boolean(ref) && CFGetTypeID(ref) === CFBooleanGetTypeID(),
     isNumber: (ref: Ref | null): boolean => Boolean(ref) && CFGetTypeID(ref) === CFNumberGetTypeID(),
     number(ref: Ref | null): number {
       if (!ref) return 0;

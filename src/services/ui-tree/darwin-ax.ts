@@ -67,7 +67,8 @@ export function createAxReader(): UiTreeReader {
       name: line(a.AXTitle) || line(a.AXDescription) || line(a.AXPlaceholderValue),
       value: secret ? undefined : line(a.AXValue) || undefined,
       bounds: { x, y, width, height },
-      enabled: cf.bool(a.AXEnabled), focused: cf.bool(a.AXFocused), secret,
+      // A large text field does not say whether it can be used, and it can.
+      enabled: cf.bool(a.AXEnabled) || !cf.isBool(a.AXEnabled), focused: cf.bool(a.AXFocused), secret,
     };
   }
 
