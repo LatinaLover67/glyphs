@@ -5,10 +5,8 @@ cd "$(dirname "$0")/../.."
 out=release/publish bad=0
 ls -la "$out"; cat "$out"/files-*.json
 if [ "$(uname)" = Darwin ]; then
-  hdiutil attach -quiet -nobrowse -mountpoint /tmp/glyphs-disk "$out"/Glyphs-mac-*.dmg || bad=1
-  ls -la /tmp/glyphs-disk
-  ditto /tmp/glyphs-disk/Glyphs.app /Applications/Glyphs.app || bad=1
-  hdiutil detach -quiet /tmp/glyphs-disk
+  # What updates come from. packages.yml makes and opens the disk image, which is for every Mac.
+  ditto -x -k "$out"/Glyphs-mac-*.zip /Applications || bad=1
   codesign -dv /Applications/Glyphs.app 2>&1 | head -5
   echo "needs macOS $(plutil -extract LSMinimumSystemVersion raw -o - /Applications/Glyphs.app/Contents/Info.plist)"
   perl -e 'alarm 90; exec @ARGV' /Applications/Glyphs.app/Contents/MacOS/Glyphs --self-check || bad=1

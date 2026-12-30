@@ -17,7 +17,11 @@ const given = (key) => process.argv.find((a) => a.startsWith(`--${key}=`))?.slic
 const out = resolve(given('out') ?? 'release/publish'), making = mkdtempSync(join(tmpdir(), 'glyphs-both-'));
 const run = (program, args) => execFileSync(program, args, { stdio: ['ignore', 'inherit', 'inherit'] });
 
-for (const arch of ['x64', 'arm64']) run('ditto', ['-x', '-k', resolve(given(arch)), join(making, arch)]);
+for (const arch of ['x64', 'arm64']) {
+  run('ditto', ['-x', '-k', resolve(given(arch)), join(making, arch)]);
+  // The seals of the two differ and would not be true any more. The whole gets a new one below.
+  run('find', [join(making, arch), '-type', 'd', '-name', '_CodeSignature', '-prune', '-exec', 'rm', '-rf', '{}', '+']);
+}
 const disk = join(making, 'disk'), app = join(disk, `${name}.app`);
 mkdirSync(disk);
 await makeUniversalApp({
@@ -26,7 +30,6 @@ await makeUniversalApp({
   // The bridge to the system comes once for each chip, in a folder of its own.
   singleArchFiles: '**/@koromix/koffi-darwin-*{,/**}',
 });
-// Putting them together breaks both seals.
 if (process.env.APPLE_IDENTITY) throw new Error('With a certificate, the app has to be signed again here.');
 run('codesign', ['--force', '--deep', '--sign', '-', app]);
 run('codesign', ['--verify', '--deep', '--strict', app]);
