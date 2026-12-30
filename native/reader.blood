@@ -1,0 +1,341 @@
+/// Reads the controls of a window through Microsoft UI Automation.
+///
+/// The numbers of the methods come from UIAutomationClient.h and are stable: COM interfaces never
+/// change once published.
+namespace helper
+
+const PROCESS_ID: i32 = 30002
+const VALUE: i32 = 30045
+const OFFSCREEN: i32 = 30022
+const ASKED: [i32; 10] = [30002, 30001, 30003, 30005, 30008, 30010, 30011, 30019, 30022, 30045]
+/// Whether it is on, chosen or open. Read for single controls only: a whole window of them takes longer.
+const STATES: [i32; 3] = [30086, 30079, 30070]
+
+/// CUIAutomation and IUIAutomation.
+const CLASS_ID: [u8; 16] = [0xdb, 0xa4, 0x48, 0xff, 0xef, 0x60, 0x01, 0x42, 0xaa, 0x87, 0x54, 0x10, 0x3e, 0xef, 0x59, 0x4e]
+const INTERFACE_ID: [u8; 16] = [0x7d, 0xe5, 0xcb, 0x30, 0xd0, 0xd9, 0x2a, 0x45, 0xab, 0x13, 0x7a, 0xc5, 0xac, 0x48, 0x25, 0xee]
+
+/// Kinds one can do something with. Mere text and containers add noise; they are `other`.
+fn role(kind: i32) -> str {
+    match kind {
+        50000 => "button"
+        50002 => "checkbox"
+        50003 => "combobox"
+        50004 => "textbox"
+        50005 => "link"
+        50007 => "listitem"
+        50011 => "menuitem"
+        50013 => "radio"
+        50015 => "slider"
+        50016 => "spinner"
+        50019 => "tab"
+        50024 => "treeitem"
+        50029 => "dataitem"
+        50030 => "document"
+        50031 => "splitbutton"
+        50035 => "headeritem"
+        _ => "other"
+    }
+}
+
+struct Uia { root: u64, cache: u64, fine: u64, condition: u64, walker: u64 }
+
+struct Control {
+    role: str
+    name: str
+    value: str
+    state: Option<str> = .None
+    rect: Rect
+    enabled: bool
+    focused: bool
+    secret: bool
+}
+
+fn drop_ref(me: u64) needs { std.Unsafe, Com } {
+    if me != 0 { let _ = Com.done(slot(me, 2), me) }
+}
+
+fn get(me: u64, index: u64) -> u64 needs { std.Unsafe, Com } {
+    let out: u64 = 0
+    if Com.get(slot(me, index), me, mut out) >= 0 { out } else { 0 }
+}
+
+fn number(me: u64, index: u64) -> i32 needs { std.Unsafe, Com } {
+    let out: i32 = 0
+    if Com.number(slot(me, index), me, mut out) >= 0 { out } else { 0 }
+}
+
+fn rect_of(me: u64) -> Rect needs { std.Unsafe, Com } {
+    let out = Rect {}
+    let _ = Com.rect(slot(me, 75), me, mut out)
+    out
+}
+
+fn cache_of(root: u64, state: bool) -> u64 needs { std.Unsafe, Com } {
+    let cache = get(root, 20)
+    for id in ASKED { let _ = Com.put(slot(cache, 3), cache, id) }
+    if state {
+        for id in STATES { let _ = Com.put(slot(cache, 3), cache, id) }
+    }
+    cache
+}
+
+fn open_uia() -> Option<Uia> needs { std.Unsafe, Win, Com } {
+    // Multithreaded: this process has no window and needs no message loop.
+    let _ = Win.com_init(0, 0)
+    let root: u64 = 0
+    if Win.com_create(CLASS_ID, 0, 1, INTERFACE_ID, mut root) < 0 || root == 0 { return .None }
+    let control = get(root, 18)
+    let no = Variant { kind: 11 }
+    let onscreen: u64 = 0
+    let _ = Com.property_is(slot(root, 23), root, OFFSCREEN, no, mut onscreen)
+    let both: u64 = 0
+    if onscreen != 0 { let _ = Com.two(slot(root, 25), root, control, onscreen, mut both) }
+    .Some(Uia {
+        root
+        cache: cache_of(root, false)
+        fine: cache_of(root, true)
+        condition: if both != 0 { both } else { control }
+        walker: get(root, 14)
+    })
+}
+
+fn name_of(me: u64) -> str needs { std.Unsafe, Win, Com } {
+    let s = get(me, 55)
+    if s == 0 { return "" }
+    let units = units_at(s, Win.text_len(s).to_u64())
+    Win.text_free(s)
+    tidy(units.view_of(), 120)
+}
+
+fn value_of(me: u64) -> str needs { std.Unsafe, Win, Com } {
+    let v = Variant {}
+    if Com.property(slot(me, 12), me, VALUE, mut v) < 0 { return "" }
+    let text = ""
+    if v.kind == 8 && v.low != 0 {
+        let count = Win.text_len(v.low).to_u64()
+        let units = units_at(v.low, if count < 200 { count } else { 200 })
+        text = tidy(units.view_of(), 120)
+    }
+    let _ = Win.variant_clear(mut v)
+    text
+}
+
+/// A number or a yes for each of `STATES`. What a control does not have comes back the same every time.
+fn state_of(me: u64) -> str needs { std.Unsafe, Win, Com } {
+    let out = ""
+    for i in 0..STATES.len() {
+        if i > 0 { out.push(",") }
+        let v = Variant {}
+        if Com.property(slot(me, 12), me, STATES[i], mut v) >= 0 {
+            if v.kind == 3 { out.push("${v.low.to_i32()}") }
+            if v.kind == 11 { out.push(if v.low.to_i16() == 0 { "0" } else { "1" }) }
+            let _ = Win.variant_clear(mut v)
+        }
+    }
+    out
+}
+
+fn control(me: u64, state: bool) -> Control needs { std.Unsafe, Win, Com } {
+    let secret = number(me, 67) != 0
+    Control {
+        role: role(number(me, 53))
+        name: name_of(me)
+        // The content of a password field is never read, not even as dots.
+        value: if secret { "" } else { value_of(me) }
+        state: if state { .Some(state_of(me)) } else { .None }
+        rect: rect_of(me)
+        enabled: number(me, 60) != 0
+        focused: number(me, 58) != 0
+        secret
+    }
+}
+
+/// Leaves the object open, so that `within` can follow.
+fn put_control_open(mut out: std.bytes.Bytes, c: Control) {
+    out.push_byte('{')
+    put_str(mut out, "role", c.role)
+    put_str(mut out, "name", c.name)
+    if !c.value.is_empty() { put_str(mut out, "value", c.value) }
+    if c.state is .Some(s) { put_str(mut out, "state", s) }
+    put_bounds(mut out, c.rect)
+    put_bool(mut out, "enabled", c.enabled)
+    put_bool(mut out, "focused", c.focused)
+    put_bool(mut out, "secret", c.secret)
+}
+
+fn put_control(mut out: std.bytes.Bytes, c: Control, within: Option<Control>) {
+    put_control_open(mut out, c)
+    if within is .Some(w) {
+        put_key(mut out, "within")
+        put_control_open(mut out, w)
+        out.push_byte('}')
+    }
+    out.push_byte('}')
+}
+
+/// All controls of a window that can be seen.
+fn read_window(mut out: std.bytes.Bytes, uia: Uia, window: u64, limit: u64) needs { std.Unsafe, Win, Com, std.sys.Clock } {
+    out.push_str("{\"elements\":[")
+    let root: u64 = 0
+    let _ = Com.two(slot(uia.root, 10), uia.root, window, uia.cache, mut root)
+    let list: u64 = 0
+    if root != 0 { let _ = Com.find(slot(root, 8), root, 4, uia.condition, uia.cache, mut list) }
+    drop_ref(root)
+    let count: i32 = if list != 0 { number(list, 3) } else { 0 }
+    let until = std.sys.Clock.now() + 700_000_000
+    let seen: i32 = 0
+    let kept: u64 = 0
+    while seen < count && kept < limit && std.sys.Clock.now() < until {
+        let el: u64 = 0
+        let _ = Com.nth(slot(list, 4), list, seen, mut el)
+        seen += 1
+        if el != 0 {
+            if role(number(el, 53)) != "other" {
+                let c = control(el, false)
+                let told = !c.name.is_empty() || !c.value.is_empty() || c.role == "textbox" || c.role == "document"
+                if told && c.rect.width() > 2 && c.rect.height() > 2 {
+                    if kept > 0 { out.push_byte(',') }
+                    put_control(mut out, c, .None)
+                    kept += 1
+                }
+            }
+            drop_ref(el)
+        }
+    }
+    drop_ref(list)
+    out.push_str(if seen < count { "],\"truncated\":true}" } else { "],\"truncated\":false}" })
+}
+
+fn read_focused(mut out: std.bytes.Bytes, uia: Uia) needs { std.Unsafe, Win, Com } {
+    let el: u64 = 0
+    let _ = Com.one(slot(uia.root, 12), uia.root, uia.fine, mut el)
+    if el == 0 {
+        out.push_str("null")
+        return
+    }
+    put_control(mut out, control(el, true), .None)
+    drop_ref(el)
+}
+
+/// The nearest control around something that is none itself.
+fn around(uia: Uia, el: u64) -> Option<Control> needs { std.Unsafe, Win, Com } {
+    let at = el
+    let found: Option<Control> = .None
+    let steps: u64 = 0
+    while uia.walker != 0 && at != 0 && steps < 4 && found is .None {
+        let up: u64 = 0
+        let _ = Com.two(slot(uia.walker, 9), uia.walker, at, uia.fine, mut up)
+        if at != el { drop_ref(at) }
+        at = up
+        if at != 0 && role(number(at, 53)) != "other" { found = .Some(control(at, true)) }
+        steps += 1
+    }
+    if at != el { drop_ref(at) }
+    found
+}
+
+/// Goes from a window down to the smallest thing at a point.
+fn read_below(mut out: std.bytes.Bytes, uia: Uia, window: u64, x: i32, y: i32) needs { std.Unsafe, Win, Com, std.sys.Clock } {
+    let until = std.sys.Clock.now() + 400_000_000
+    let at: u64 = 0
+    let _ = Com.two(slot(uia.root, 10), uia.root, window, uia.fine, mut at)
+    if at == 0 {
+        out.push_str("null")
+        return
+    }
+    let within: Option<Control> = .None
+    let depth: u64 = 0
+    while depth < 60 && std.sys.Clock.now() < until {
+        depth += 1
+        let list: u64 = 0
+        let _ = Com.find(slot(at, 8), at, 2, uia.condition, uia.fine, mut list)
+        if list == 0 { break }
+        let best: u64 = 0
+        let size: i64 = std.i64.MAX
+        for i in 0..number(list, 3) {
+            let el: u64 = 0
+            let _ = Com.nth(slot(list, 4), list, i, mut el)
+            if el != 0 {
+                let r = rect_of(el)
+                let area = r.width() * r.height()
+                if x >= r.left && x < r.right && y >= r.top && y < r.bottom && area > 0 && area <= size {
+                    drop_ref(best)
+                    best = el
+                    size = area
+                } else {
+                    drop_ref(el)
+                }
+            }
+        }
+        drop_ref(list)
+        if best == 0 { break }
+        drop_ref(at)
+        at = best
+        if role(number(at, 53)) != "other" { within = .Some(control(at, true)) }
+    }
+    let c = control(at, true)
+    drop_ref(at)
+    let plain = c.role == "other"
+    put_control(mut out, c, if plain { within.clone() } else { .None })
+}
+
+fn read_at(mut out: std.bytes.Bytes, uia: Uia, x: i32, y: i32) needs { std.Unsafe, Win, Com, std.sys.Clock } {
+    // A point is two numbers of 32 bits, which travel together in one of 64.
+    let packed = (y.to_u32().to_u64() << 32) | x.to_u32().to_u64()
+    let el: u64 = 0
+    let _ = Com.two(slot(uia.root, 11), uia.root, packed, uia.fine, mut el)
+    let window = Win.window_at(packed)
+    let pid: u32 = 0
+    if window != 0 { let _ = Win.window_thread(window, mut pid) }
+    // An invisible window over the whole screen, such as that of a graphics driver, answers for
+    // everything below it. Clicks go through it.
+    if window != 0 && (el == 0 || number(el, 52) != pid.to_i32()) {
+        drop_ref(el)
+        read_below(mut out, uia, window, x, y)
+        return
+    }
+    if el == 0 {
+        out.push_str("null")
+        return
+    }
+    let c = control(el, true)
+    let within: Option<Control> = if c.role == "other" { around(uia, el) } else { .None }
+    put_control(mut out, c, within)
+    drop_ref(el)
+}
+
+fn answer(uia: Uia, line: [u8]) needs { std.Unsafe, Win, Com, std.sys.Clock, std.sys.Stdio } fails { std.json.Bad, std.Malformed, std.Overflow } {
+    let ask = std.json.Cursor.new(line)
+    let what = ask.field("t")?.as_str()?
+    let out = std.bytes.Bytes.with_capacity(16384)
+    out.push_str("{\"id\":")
+    out.push_u64(ask.field("id")?.as_u64()?)
+    out.push_str(",\"value\":")
+    if what == "read" {
+        let window = std.num.parse_u64(ask.field("window")?.field("id")?.as_str()?)?
+        read_window(mut out, uia, window, round(ask.field("limit")?.as_f64()?).to_u64())
+    } else if what == "at" {
+        read_at(mut out, uia, round(ask.field("x")?.as_f64()?).to_i32(), round(ask.field("y")?.as_f64()?).to_i32())
+    } else {
+        read_focused(mut out, uia)
+    }
+    out.push_byte('}')
+    say(mut out)
+}
+
+/// The first job: answers questions until the app hangs up.
+fn run_reader() -> u8 needs { std.Unsafe, Win, Com, std.sys.Clock, std.sys.Stdio } {
+    let .Some(uia) = open_uia() else {
+        std.sys.Stdio.eprintln("UI Automation is not available.")
+        return 1
+    }
+    say_text("{\"t\":\"ready\"}")
+    let input = std.bytes.Bytes.new()
+    while ((try std.sys.Stdio.read_in(mut input)).ok() ?? 0) > 0 {
+        while take_line(mut input) is .Some(line) {
+            try { answer(uia, line.view_of())? } catch { _ => std.sys.Stdio.eprintln("A question could not be read.") }
+        }
+    }
+    0
+}

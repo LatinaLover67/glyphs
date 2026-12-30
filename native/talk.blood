@@ -1,0 +1,102 @@
+/// The line to the app: one JSON document per line, in on standard input, out on standard output.
+namespace helper
+
+/// Takes the first whole line out of what has come in so far.
+fn take_line(mut input: std.bytes.Bytes) -> Option<Vec<u8>> {
+    let all = input.view_of()
+    for i in 0..all.len() {
+        if all[i] == '\n' {
+            let line = all[0..i].to_vec()
+            let rest = all[i + 1..].to_vec()
+            input.clear()
+            input.push_bytes(rest)
+            return .Some(line)
+        }
+    }
+    .None
+}
+
+/// Sends one line. When nobody is there to read it, there is nobody to tell either.
+fn say(mut line: std.bytes.Bytes) needs { std.sys.Stdio } {
+    line.push_byte('\n')
+    let _ = try std.sys.Stdio.write_out(line.view_of())
+}
+
+fn say_text(text: str) needs { std.sys.Stdio } {
+    let line = std.bytes.Bytes.new()
+    line.push_str(text)
+    say(mut line)
+}
+
+/// `"key":`, with a comma in front unless it is the first of its object.
+fn put_key(mut out: std.bytes.Bytes, key: str) {
+    let seen = out.view_of()
+    let last: u8 = if seen.len() > 0 { seen[seen.len() - 1] } else { '{' }
+    if last != '{' { out.push_byte(',') }
+    std.json.push_str(mut out, key)
+    out.push_byte(':')
+}
+
+fn put_str(mut out: std.bytes.Bytes, key: str, value: str) {
+    put_key(mut out, key)
+    std.json.push_str(mut out, value)
+}
+
+fn put_int(mut out: std.bytes.Bytes, key: str, value: i64) {
+    put_key(mut out, key)
+    out.push_i64(value)
+}
+
+fn put_bool(mut out: std.bytes.Bytes, key: str, value: bool) {
+    put_key(mut out, key)
+    out.push_str(if value { "true" } else { "false" })
+}
+
+/// A place on the screen. Windows fills it in this order.
+@repr(C) @derive(Copy)
+struct Rect { left: i32 = 0, top: i32 = 0, right: i32 = 0, bottom: i32 = 0 }
+
+fn Rect.width(r: Rect) -> i64 { r.right.to_i64() - r.left.to_i64() }
+fn Rect.height(r: Rect) -> i64 { r.bottom.to_i64() - r.top.to_i64() }
+
+fn put_bounds(mut out: std.bytes.Bytes, r: Rect) {
+    put_key(mut out, "bounds")
+    out.push_byte('{')
+    put_int(mut out, "x", r.left.to_i64())
+    put_int(mut out, "y", r.top.to_i64())
+    put_int(mut out, "width", r.width())
+    put_int(mut out, "height", r.height())
+    out.push_byte('}')
+}
+
+/// The nearest whole number; halves go up, as in the app.
+fn round(x: f64) -> i64 {
+    let up = x + 0.5
+    let whole = up.to_i64()
+    if whole.to_f64() > up { whole - 1 } else { whole }
+}
+
+fn blank(u: u16) -> bool {
+    u == 0x20 || (u >= 0x09 && u <= 0x0d) || u == 0xa0 || u == 0x1680 || (u >= 0x2000 && u <= 0x200a)
+        || u == 0x2028 || u == 0x2029 || u == 0x202f || u == 0x205f || u == 0x3000 || u == 0xfeff
+}
+
+/// One line without needless blanks, cut to `most` letters.
+fn tidy(units: [u16], most: u64) -> str {
+    let kept: Vec<u16> = []
+    let gap = false
+    for u in units {
+        if blank(u) {
+            gap = kept.len() > 0
+        } else {
+            if gap { kept.push(0x20) }
+            gap = false
+            kept.push(u)
+        }
+        if kept.len() >= most { break }
+    }
+    kept.truncate(most)
+    // Half a letter is none.
+    if kept.len() > 0 && kept[kept.len() - 1] >= 0xd800 && kept[kept.len() - 1] < 0xdc00 { kept.truncate(kept.len() - 1) }
+    std.utf16.utf16_to_utf8_lossy(kept.view_of()).trim()
+}

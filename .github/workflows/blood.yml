@@ -1,0 +1,63 @@
+# Builds the helper written in Blood for Windows, and compares it with the one it stands in for.
+# What it found is in the notes of the run.
+name: Blood helper
+
+on:
+  push:
+    branches: [blood]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  BLOOD_VERSION: 0.0.27
+  BLOOD_SHA256: 38552892462cdf22eb3e1cf50a91ad9946105e298c2b87b2864ae0acc6eb0051
+  # Runs on every PC with 64 bits, not only on those of the last ten years.
+  BLOOD_CPU: x86-64
+
+jobs:
+  windows:
+    runs-on: windows-2025
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: 26
+      - name: Get Blood
+        run: |
+          $zip = "$env:RUNNER_TEMP\blood.zip"
+          curl.exe -fsSL --retry 3 -o $zip "https://github.com/anomalyco/blood/releases/download/v$env:BLOOD_VERSION/blood-$env:BLOOD_VERSION-windows-x86_64.zip"
+          if ((Get-FileHash $zip -Algorithm SHA256).Hash -ne $env:BLOOD_SHA256) { throw 'This is not the Blood that was expected.' }
+          Expand-Archive $zip "$env:RUNNER_TEMP\blood"
+          $exe = Get-ChildItem "$env:RUNNER_TEMP\blood" -Recurse -Filter blood.exe | Select-Object -First 1
+          $exe.DirectoryName | Out-File $env:GITHUB_PATH -Append
+          'C:\Program Files\LLVM\bin' | Out-File $env:GITHUB_PATH -Append
+      - name: Build
+        run: |
+          $vs = & "C:\Program Files (x86)\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -property installationPath
+          Import-Module "$vs\Common7\Tools\Microsoft.VisualStudio.DevShell.dll"
+          Enter-VsDevShell -VsInstallPath $vs -Arch amd64 -HostArch amd64 -SkipAutomaticLocation | Out-Null
+          Set-Location native
+          & {
+            blood --version; clang --version | Select-Object -First 1
+            blood check
+            "check: $LASTEXITCODE"
+            if ($LASTEXITCODE -eq 0) {
+              blood test; "test: $LASTEXITCODE"
+              blood build helper.main -o helper.exe; "build: $LASTEXITCODE"
+              if (Test-Path helper.exe) {
+                "size: $((Get-Item helper.exe).Length)"
+                llvm-objdump -p helper.exe | Select-String 'DLL Name'
+              }
+            }
+          } *>&1 | Out-String -Width 400 | Set-Content ..\build.txt
+          Set-Location ..
+          node test/ci/report.mjs Build build.txt
+          if (!(Test-Path native\helper.exe)) { exit 1 }

@@ -1,0 +1,14 @@
+/// `helper read` answers what is on the screen, `helper act` moves the mouse and presses keys.
+namespace helper
+
+pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Clock } {
+    let args = std.os.args()
+    let job = if args.len() > 0 { args[0].clone() } else { "" }
+    provide { std.Unsafe } {
+        provide { Win, Com } {
+            if job == "read" { return run_reader() }
+        }
+    }
+    std.sys.Stdio.eprintln("This is a part of Glyphs. It is started by the app.")
+    2
+}

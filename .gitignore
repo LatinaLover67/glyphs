@@ -17,3 +17,5 @@ test/e2e/output/
 .vercel/
 .claude/
 __pycache__/
+native/helper.exe
+native/.blood/

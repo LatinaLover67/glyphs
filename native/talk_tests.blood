@@ -1,0 +1,36 @@
+namespace helper
+
+test "lines are taken one by one" {
+    let input = std.bytes.Bytes.new()
+    input.push_str("one\ntwo\nthr")
+    assert std.text.from_utf8(take_line(mut input) ?? [])? == "one"
+    assert std.text.from_utf8(take_line(mut input) ?? [])? == "two"
+    assert take_line(mut input) is .None
+    input.push_str("ee\n")
+    assert std.text.from_utf8(take_line(mut input) ?? [])? == "three"
+}
+
+test "names are tidied as the app does it" {
+    let blanks: Vec<u16> = [0x20, 0x61, 0x0a, 0x20, 0xa0, 0x62, 0x20]
+    assert tidy(blanks.view_of(), 120) == "a b"
+    assert tidy(blanks.view_of(), 1) == "a"
+    let half: Vec<u16> = [0x61, 0xd83d, 0xde00]
+    assert tidy(half.view_of(), 2) == "a"
+}
+
+test "halves are rounded up, below zero as well" {
+    assert round(1.5) == 2
+    assert round(1.49) == 1
+    assert round(-1.5) == -1
+    assert round(-1.6) == -2
+}
+
+test "an object has commas only between its parts" {
+    let out = std.bytes.Bytes.new()
+    out.push_byte('{')
+    put_str(mut out, "name", "a \"b\"")
+    put_bounds(mut out, Rect { left: -5, top: 1, right: 5, bottom: 4 })
+    put_bool(mut out, "on", true)
+    out.push_byte('}')
+    assert out.to_str()? == r#"{"name":"a \"b\"","bounds":{"x":-5,"y":1,"width":10,"height":3},"on":true}"#
+}

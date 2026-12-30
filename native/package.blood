@@ -1,0 +1,25 @@
+/// The part of Glyphs that touches Windows: it reads the controls of the window in front, and it
+/// moves the mouse and presses keys. One program with two jobs, each in a process of its own.
+Package {
+    name: "helper"
+    version: "0.20.0"
+    entry: "helper.main"
+    caps: [.Stdio, .Env, .Clock]
+    deps: []
+    windows: Windows { product: "Glyphs", description: "Glyphs helper" }
+    ffi: Ffi {
+        symbols: [
+            "@indirect", "glyphs_on_mouse", "glyphs_on_key",
+            "CoInitializeEx", "CoCreateInstance", "SysFreeString", "SysStringLen", "VariantClear",
+            "WindowFromPoint", "GetWindowThreadProcessId", "SendInput", "GetSystemMetrics", "GetCursorPos",
+            "MapVirtualKeyW", "CallNextHookEx", "SetWindowsHookExW", "UnhookWindowsHookEx", "GetModuleHandleW",
+            "PeekMessageW", "PostThreadMessageW", "MsgWaitForMultipleObjectsEx", "GetTopWindow", "GetWindow",
+            "IsWindowVisible", "IsIconic", "GetWindowTextW", "GetForegroundWindow", "SetForegroundWindow",
+            "ShowWindow", "GetWindowLongPtrW", "GetWindowRect", "DwmGetWindowAttribute", "GetCurrentThreadId",
+            "OpenProcess", "CloseHandle", "QueryFullProcessImageNameW", "OpenProcessToken", "GetTokenInformation",
+            "GetFileVersionInfoSizeW", "GetFileVersionInfoW", "VerQueryValueW", "PeekNamedPipe", "_get_osfhandle",
+            "timeBeginPeriod", "timeEndPeriod",
+        ]
+        windows: Link { libs: ["user32", "ole32", "oleaut32", "dwmapi", "version", "advapi32", "winmm"] }
+    }
+}

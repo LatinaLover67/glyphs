@@ -1,0 +1,91 @@
+/// The functions of Windows that the helper calls. Handles and addresses are plain numbers here.
+namespace helper
+
+@repr(C) @derive(Copy)
+struct Point { x: i32 = 0, y: i32 = 0 }
+
+/// A message of the queue of this thread.
+@repr(C) @derive(Copy)
+struct Msg { window: u64 = 0, message: u32 = 0, gap: u32 = 0, w: u64 = 0, l: u64 = 0, time: u32 = 0, x: i32 = 0, y: i32 = 0, own: u32 = 0 }
+
+/// A value of any kind, as COM passes it.
+@repr(C) @derive(Copy)
+struct Variant { kind: u16 = 0, a: u16 = 0, b: u16 = 0, c: u16 = 0, low: u64 = 0, high: u64 = 0 }
+
+extern service Win {
+    fn com_init(reserved: u64, flags: u32) -> i32 = "CoInitializeEx"
+    fn com_create(@ptr class: [u8], outer: u64, context: u32, @ptr iid: [u8], mut out: u64) -> i32 = "CoCreateInstance"
+    fn text_free(s: u64) = "SysFreeString"
+    fn text_len(s: u64) -> u32 = "SysStringLen"
+    fn variant_clear(mut v: Variant) -> i32 = "VariantClear"
+
+    fn window_at(point: u64) -> u64 = "WindowFromPoint"
+    fn window_thread(window: u64, mut pid: u32) -> u32 = "GetWindowThreadProcessId"
+    fn window_top(parent: u64) -> u64 = "GetTopWindow"
+    fn window_next(window: u64, how: u32) -> u64 = "GetWindow"
+    fn window_visible(window: u64) -> i32 = "IsWindowVisible"
+    fn window_iconic(window: u64) -> i32 = "IsIconic"
+    fn window_text(window: u64, @ptr mut out: [u16], most: i32) -> i32 = "GetWindowTextW"
+    fn window_front() -> u64 = "GetForegroundWindow"
+    fn window_to_front(window: u64) -> i32 = "SetForegroundWindow"
+    fn window_show(window: u64, how: i32) -> i32 = "ShowWindow"
+    fn window_long(window: u64, index: i32) -> i64 = "GetWindowLongPtrW"
+    fn window_rect(window: u64, mut out: Rect) -> i32 = "GetWindowRect"
+    fn dwm_rect(window: u64, what: u32, mut out: Rect, size: u32) -> i32 = "DwmGetWindowAttribute"
+
+    fn send_input(count: u32, @ptr events: [u8], size: i32) -> u32 = "SendInput"
+    fn metric(which: i32) -> i32 = "GetSystemMetrics"
+    fn cursor(mut out: Point) -> i32 = "GetCursorPos"
+    fn map_key(code: u32, how: u32) -> u32 = "MapVirtualKeyW"
+
+    fn hook_next(hook: u64, code: i32, w: u64, l: u64) -> i64 = "CallNextHookEx"
+    fn hook_set(which: i32, call: std.ffi.CFn<fn(i32, u64, u64) -> i64>, module: u64, thread: u32) -> u64 = "SetWindowsHookExW"
+    fn hook_end(hook: u64) -> i32 = "UnhookWindowsHookEx"
+    fn module(name: u64) -> u64 = "GetModuleHandleW"
+    fn thread() -> u32 = "GetCurrentThreadId"
+    fn message_take(mut out: Msg, window: u64, from: u32, to: u32, how: u32) -> i32 = "PeekMessageW"
+    fn message_post(thread: u32, message: u32, w: u64, l: u64) -> i32 = "PostThreadMessageW"
+    fn message_wait(count: u32, handles: u64, ms: u32, wake: u32, flags: u32) -> u32 = "MsgWaitForMultipleObjectsEx"
+
+    fn process_open(access: u32, inherit: i32, pid: u32) -> u64 = "OpenProcess"
+    fn process_path(process: u64, flags: u32, @ptr mut out: [u16], mut size: u32) -> i32 = "QueryFullProcessImageNameW"
+    fn process_token(process: u64, access: u32, mut token: u64) -> i32 = "OpenProcessToken"
+    fn token_info(token: u64, what: i32, mut out: u32, size: u32, mut used: u32) -> i32 = "GetTokenInformation"
+    fn close(handle: u64) -> i32 = "CloseHandle"
+    fn version_size(@ptr path: [u16], unused: u64) -> u32 = "GetFileVersionInfoSizeW"
+    fn version_read(@ptr path: [u16], unused: u32, size: u32, @ptr mut out: [u8]) -> i32 = "GetFileVersionInfoW"
+    fn version_find(@ptr data: [u8], @ptr block: [u16], mut at: u64, mut size: u32) -> i32 = "VerQueryValueW"
+
+    fn pipe_peek(pipe: i64, out: u64, size: u32, read: u64, mut waiting: u32, left: u64) -> i32 = "PeekNamedPipe"
+    fn stream(fd: i32) -> i64 = "_get_osfhandle"
+    fn clock_fine(ms: u32) -> u32 = "timeBeginPeriod"
+    fn clock_coarse(ms: u32) -> u32 = "timeEndPeriod"
+}
+
+/// Methods of COM objects, called by their address.
+extern service Com {
+    @indirect fn done(at: u64, me: u64) -> u32
+    @indirect fn get(at: u64, me: u64, mut out: u64) -> i32
+    @indirect fn number(at: u64, me: u64, mut out: i32) -> i32
+    @indirect fn rect(at: u64, me: u64, mut out: Rect) -> i32
+    @indirect fn put(at: u64, me: u64, value: i32) -> i32
+    @indirect fn nth(at: u64, me: u64, index: i32, mut out: u64) -> i32
+    @indirect fn one(at: u64, me: u64, a: u64, mut out: u64) -> i32
+    @indirect fn two(at: u64, me: u64, a: u64, b: u64, mut out: u64) -> i32
+    @indirect fn find(at: u64, me: u64, scope_of: i32, condition: u64, cache: u64, mut out: u64) -> i32
+    @indirect fn property(at: u64, me: u64, id: i32, mut out: Variant) -> i32
+    @indirect fn property_is(at: u64, me: u64, id: i32, value: Variant, mut out: u64) -> i32
+}
+
+fn word_at(at: u64) -> u64 needs { std.Unsafe } { std.ffi.Ptr.from_raw<u64>(at).read() }
+
+/// `count` letters of Windows' kind of text, from an address.
+fn units_at(at: u64, count: u64) -> Vec<u16> needs { std.Unsafe } {
+    let out: Vec<u16> = Vec.with_capacity(count)
+    let from = std.ffi.Ptr.from_raw<u16>(at)
+    for i in 0..count { out.push(from.read_at(i)) }
+    out
+}
+
+/// Method `index` of a COM object: a pointer to a table of addresses.
+fn slot(me: u64, index: u64) -> u64 needs { std.Unsafe } { word_at(word_at(me) + index * 8) }
