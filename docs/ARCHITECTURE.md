@@ -59,6 +59,8 @@ Before the first step, `AgentEngine.take` looks for what needs no model: a lesso
 
 **On Windows the two small processes are one program in Blood.** `native/` has it: `helper act` is the input host, `helper read` the accessibility reader. Both speak the same messages as the processes in Node.js, one line each, and need a tenth of their memory. [Blood](https://github.com/anomalyco/blood) is a very young language, so the others stay. `src/services/native/helper.ts` starts the Blood program and goes on with the other process if it is missing, does not start or ends. macOS and Linux have only the others. `native/build.ps1` builds it, `.github/workflows/blood.yml` compares both. `GLYPHS_HELPER=node` switches it off.
 
+**The panel is being written again in Rust, and is not in use yet.** `rust/panel/` draws it without a browser engine: every pixel itself, with the glass from the compositor of Windows behind it. It gets the state of the app in lines of JSON and answers with the names of the calls the page uses, so it can take the page's place without a change to the rest. Still missing are the list of models, the download shown while Claude is connected, the small pictures of files, and macOS and Linux. `.github/workflows/rust.yml` builds it, draws every moment of it and uses it with a real mouse and keyboard.
+
 **The agent cannot press its own buttons.** While an approval is on screen, input is locked. If the panel covers a target, it lets clicks through for that one action.
 
 **The panel asks where the mouse is.** Its window is larger than what is drawn, so it takes clicks only where something is drawn and lets them through elsewhere. Up to 0.7.3 it relied on being told about mouse movements. Windows silently stops telling an app that was busy for too long, and then nothing on the panel could be clicked until Glyphs was restarted. Now `PanelWindow.aim` looks 40 times a second. A page that breaks down or hangs is loaded again; it loses nothing, because the main process holds the state.
@@ -93,7 +95,7 @@ Before the first step, `AgentEngine.take` looks for what needs no model: a lesso
 
 **Without Claude nothing thinks.** Up to 0.9.0 a small model on this computer took over when Claude was out of reach. It was slow and often wrong, and is gone. When Claude's program breaks down, it is started once more. When Claude is signed out, out of reach or at its limit, the task ends and the panel says why. Opening things and teaching go on, because they need no model. At the start it takes a moment to find out who is signed in; until then the state is `checking`, and a request waits for it instead of sending the user to connect.
 
-**Loading hides behind typing and talking.** Claude is started when the panel's text field is clicked, when the key to talk is pressed, or when Glyphs is called. The speech model loads when Glyphs begins to wait in the tray, so that the first call is not kept waiting, and again as soon as somebody begins to speak. It runs on the processor and leaves the graphics card alone.
+**Loading hides behind typing and talking.** Claude is started when the panel's text field is clicked, when the key to talk is pressed, or when Glyphs is called. The speech model loads when Glyphs begins to wait in the tray, so that the first call is not kept waiting, and again as soon as somebody begins to speak. After two minutes without a sound it leaves the memory, because it takes more of it than all the rest of Glyphs. It is back in less than half a second, long before a sentence is over. It runs on the processor and leaves the graphics card alone.
 
 **A few mistakes are caught in the engine.** They came up with the small model, and any model can make them. A second click in the same reply is made only if its spot still looks as it did in the picture; otherwise it looks again. It is told what a picture seldom shows, such as a saved file or a closed window. The same words are not typed twice in a row without a second look, and a whole text is not replaced where something was only to be added.
 
@@ -153,5 +155,5 @@ The panel stays an X11 window through XWayland, because no Wayland window may ch
 
 - A tool: define it in `agent/tools.ts`, handle it in `AgentEngine.execute`, and give it a rule in `risk.ts` if it can have consequences.
 - A website, settings page or folder: add a line in `apps/places.ts`.
-- Another speech model: its files in `local/spec.ts`.
+- Another speech model: its files in `local/spec.ts`, and the ones until then as `before`. Whoever has those goes on speaking with them until the new ones are here, and then they are deleted.
 - A platform: implement `InputDriver` in `services/input/drivers` and a reader in `services/ui-tree`.

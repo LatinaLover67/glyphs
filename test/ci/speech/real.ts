@@ -1,6 +1,6 @@
 /** The real speech model, the way Glyphs gets and uses it, moving over from the one before: real.ts <folder> */
 import { execFileSync } from 'node:child_process';
-import { readdirSync, readFileSync } from 'node:fs';
+import { readdirSync, readFileSync, rmSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { LocalModel } from '../../../src/services/local/model.ts';
 import { filesFor } from '../../../src/services/local/spec.ts';
@@ -11,9 +11,11 @@ const list = (): string => readdirSync(models).filter((f) => /cohere/.test(f)).s
 const make = (files = here): LocalModel => new LocalModel({ dir: models, files, fetch, onState: () => {} });
 const must = (yes: boolean, what: string): void => { console.log(yes ? 'ok  ' : 'BAD ', what); if (!yes) process.exitCode = 1; };
 
+// Making the recordings brought the new one along.
+for (const f of [here.speech, here.ears]) rmSync(join(models, f.name), { force: true });
 const first = make(old);
 await first.install();
-must(first.state.status === 'ready', `the one from before is here: ${list()}`);
+must(first.state.status === 'ready' && !list().includes('Q4'), `the one from before is here: ${list()}`);
 const moving = make();
 must(moving.state.hears, 'after the update it still hears');
 const said = JSON.parse(readFileSync(join(clips, 'ask.json'), 'utf8')) as { file: string; text: string }[];

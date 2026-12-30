@@ -346,8 +346,9 @@ impl App {
             let (dx, dy) = (p.x - from.x, p.y - from.y);
             // A click is never perfectly still.
             *moved |= dx * dx + dy * dy >= 16;
-            if *moved {
-                let _ = self.go(r.left + dx, r.top + dy);
+            let (moved, x, y) = (*moved, r.left + dx, r.top + dy);
+            if moved {
+                let _ = self.go(x, y);
             }
         } else {
             let h = self.panel.hit(x, y);
@@ -516,10 +517,14 @@ extern "system" fn heard(win: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT
     LRESULT(0)
 }
 
+extern "system" fn pictured(win: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
+    unsafe { DefWindowProcW(win, msg, wp, lp) }
+}
+
 pub fn run() -> Result<()> {
     unsafe {
         let me = GetModuleHandleW(None)?.into();
-        for (name, f) in [(w!("GlyphsPanel"), heard as unsafe extern "system" fn(HWND, u32, WPARAM, LPARAM) -> LRESULT), (w!("GlyphsPicture"), DefWindowProcW)] {
+        for (name, f) in [(w!("GlyphsPanel"), heard as unsafe extern "system" fn(HWND, u32, WPARAM, LPARAM) -> LRESULT), (w!("GlyphsPicture"), pictured)] {
             RegisterClassW(&WNDCLASSW { lpfnWndProc: Some(f), hInstance: me, lpszClassName: name, ..Default::default() });
         }
         let wide = |s: &str| s.encode_utf16().chain([0]).collect::<Vec<u16>>();

@@ -122,7 +122,7 @@ The accent colour, a colour for its cursor, light or dark, and animations are un
 - **It counts towards the limit of your plan**, the same one you use in the Claude app. 33 short tasks with Sonnet took about 3% of the five-hour limit of a Pro plan; Opus takes more. At the limit Glyphs says until when, and stops thinking until then. What needs no thinking, such as opening a website, still works. It never starts use that costs extra.
 - **It is meant for your own plan on your own computer.** Anthropic does not allow offering its sign-in in a product for other people.
 
-**Claude cannot do the listening.** Its models take text and pictures, not sound. So the small speech model stays on this computer. It is loaded when somebody begins to speak, which takes about a second, and leaves the memory after two minutes without a sound.
+**Claude cannot do the listening.** Its models take text and pictures, not sound. So the small speech model stays on this computer. It is loaded when somebody begins to speak, which takes less than a second, and leaves the memory after two minutes without a sound.
 
 **The answers are read by a natural voice.** It is made on this computer, too, and nothing of what it says goes anywhere. It begins after about a second. Settings, Voice has nine of them, and the one of Windows, which speaks at once but sounds like a machine. The natural ones know only English; an answer in another language is read by the one of Windows. *Speak aloud* there turns it off.
 
