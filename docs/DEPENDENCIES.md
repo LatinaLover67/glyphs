@@ -11,6 +11,9 @@ Everything Glyphs takes from outside. Versions are pinned in `package.json`.
 | React, React DOM | 19.3.1 | MIT | Panel and settings |
 | zod | 4.6.7 | MIT | Checks settings and everything a model sends before it is used |
 | Instrument Sans | 5.3.1 | OFL-1.1 | The typeface, bundled so nothing loads from the web |
+| cosmic-text, tiny-skia, kurbo | 0.19.0, 0.12.0, 0.13.2 | MIT or Apache-2.0, BSD-3-Clause | The panel in Rust (Windows): letters, shapes, curves |
+| zune-jpeg, serde | 0.5.19, 1 | MIT, Apache-2.0 or Zlib | The same: small pictures of files, messages of the app |
+| windows (for Rust) | 0.101.0 | MIT or Apache-2.0 | The same: windows, glass, keyboard and files |
 
 The packaged app lists these licences in `resources\THIRD-PARTY-LICENSES.txt`. Electron's and Chromium's own licences sit next to `Glyphs.exe`.
 
@@ -42,6 +45,8 @@ Each file is pinned to one version and one SHA-256 fingerprint in `src/services/
 | TypeScript | 7.1.2 | Apache-2.0 | Type checking |
 | @electron/packager | 20.3.1 | BSD-2-Clause | Makes the standalone app |
 | @electron/fuses | 2.1.3 | MIT | Switches off Electron features the finished app must not expose |
+| resedit | 2.0.3 | MIT | Gives the panel's program its name and picture |
+| Rust | the one at GitHub | MIT or Apache-2.0 | Builds the panel's program. Every part of it is pinned in `rust/panel/Cargo.lock` |
 | Type packages for Node, React | see `package.json` | MIT | Type checking |
 | Node.js | 26.15.1 | MIT | Runs the build. Portable copy from nodejs.org in `.tools\node`, checked against the published SHA-256. Not needed to run the app |
 

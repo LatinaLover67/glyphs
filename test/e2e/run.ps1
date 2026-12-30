@@ -26,6 +26,6 @@ if (-not $NoVoice) {
 }
 $p = Start-Process "$root\node_modules\electron\dist\electron.exe" -ArgumentList 'dist\e2e.cjs' -NoNewWindow -PassThru -RedirectStandardOutput "$out\run.log" -RedirectStandardError "$out\run.err.log"
 $handle = $p.Handle # keeps the exit code readable
-if (-not $p.WaitForExit(120000)) { $p.Kill() }
+if (-not $p.WaitForExit(150000)) { $p.Kill() }
 Get-Content "$out\run.log" -Encoding utf8
 exit $p.ExitCode

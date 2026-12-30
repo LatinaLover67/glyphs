@@ -26,7 +26,7 @@ if (what === 'pictures') {
   const use = () => ps(`$c=(Get-Counter '\\Process(glyphs-panel)\\Working Set - Private').CounterSamples[0].CookedValue/1MB; $q=Get-Process glyphs-panel; '{0:N1} MB of its own, {1:N1} MB private, {2:N2} s of processor' -f $c,($q.PrivateMemorySize64/1MB),$q.CPU`);
   const shot = (name) => ps(`Add-Type -A System.Windows.Forms,System.Drawing; $b=New-Object Drawing.Bitmap 1920,1080; [Drawing.Graphics]::FromImage($b).CopyFromScreen(0,0,0,0,$b.Size); $c=$b.Clone((New-Object Drawing.Rectangle 660,330,600,720),$b.PixelFormat); $c.Save("$PWD\\shots\\${name}.png")`);
   const hand = 'Add-Type -Name M -Namespace U -MemberDefinition \'[DllImport("user32.dll")] public static extern bool SetCursorPos(int x,int y); [DllImport("user32.dll")] public static extern void mouse_event(uint f,int x,int y,uint d,System.IntPtr e);\'; Add-Type -A System.Windows.Forms;';
-  const click = (x, y) => ps(`${hand} [U.M]::SetCursorPos(${x},${y}); Start-Sleep -m 200; [U.M]::mouse_event(2,0,0,0,0); Start-Sleep -m 60; [U.M]::mouse_event(4,0,0,0,0); Start-Sleep -m 300`);
+  const click = async (x, y) => { ps(`${hand} [U.M]::SetCursorPos(${x},${y}); Start-Sleep -m 200; [U.M]::mouse_event(2,0,0,0,0); Start-Sleep -m 60; [U.M]::mouse_event(4,0,0,0,0); Start-Sleep -m 300`); await wait(120); };
   const heard = async (what, ms = 4000) => {
     for (const end = Date.now() + ms; Date.now() < end; await wait(30)) {
       const i = said.findIndex((s) => s.do === what && !s.seen);
@@ -37,7 +37,7 @@ if (what === 'pictures') {
   /** Asks the panel itself: where something is, what it says, or to press something. */
   const ask = async (...test) => { tell({ test }); return (await heard('test'))?.[0]; };
   const middle = async (label) => { const [x, y, w, h] = await ask('where', label); return [Math.round(x + w / 2), Math.round(y + h / 2)]; };
-  const keys = (k) => ps(`${hand} [Windows.Forms.SendKeys]::SendWait('${k}'); Start-Sleep -m 300`);
+  const keys = async (k) => { ps(`${hand} [Windows.Forms.SendKeys]::SendWait('${k}'); Start-Sleep -m 300`); await wait(120); };
   const results = [];
   const check = (name, ok, more = '') => { results.push(ok); console.log(ok ? 'ok  ' : 'BAD ', name, ok ? '' : JSON.stringify(more)); };
   const got = (d, w) => said.some((s) => s.do === d && JSON.stringify(s.with) === JSON.stringify(w));
@@ -55,10 +55,10 @@ if (what === 'pictures') {
   const [ex, ey, ew, eh] = await ask('field');
   await click(ex + ew / 2, ey + eh / 2);
   check('a click gives the field the keyboard', got('panel:typing', [true]) && at()[1] === true, at());
-  keys('Open YouTubr{BACKSPACE}e');
+  await keys('Open YouTubr{BACKSPACE}e');
   shot('real-typed');
   check('writing is told', got('panel:writing', []));
-  keys('{ENTER}');
+  await keys('{ENTER}');
   check('Enter sends it', got('agent:send', ['Open YouTube']), said.slice(-4));
   tell({ state: states.works });
   await wait(1500);
@@ -73,7 +73,7 @@ if (what === 'pictures') {
   await wait(400);
   shot('real-list');
   check('the list is told as a place of its own', at()[0].length === 2, at());
-  keys('{DOWN}{ENTER}');
+  await keys('{DOWN}{ENTER}');
   check('the arrow keys choose a model', got('settings:set', [{ claude: { model: 'haiku' } }]));
   await wait(300);
   await click(...await middle('Model'));
@@ -85,23 +85,25 @@ if (what === 'pictures') {
   ps("Set-Clipboard -Path 'shots/A note.txt'");
   tell({ focus: true });
   await wait(200);
-  keys('^v');
+  await keys('^v');
   check('a file is pasted', JSON.stringify(await heard('files:raw')) === JSON.stringify(['A note.txt', 'here', Buffer.from('Milk and bread').toString('base64')]) && (await heard('files:end'))?.[0] === 1, said.slice(-3));
   ps(`Add-Type -A System.Windows.Forms,System.Drawing; $b=New-Object Drawing.Bitmap 40,30; [Windows.Forms.Clipboard]::SetImage($b)`);
-  keys('^v');
+  await keys('^v');
   const image = await heard('files:raw');
   check('a picture is pasted', /^Picture\.(png|bmp)$/.test(image?.[0]) && image[2].length > 100, image?.slice(0, 2));
   ps("Set-Clipboard 'two words'");
-  keys('^v');
+  await keys('^v');
   check('text is pasted', (await ask('seen')).typed === 'two words', await ask('seen'));
-  keys('^z');
+  await keys('^z');
   check('and taken back', (await ask('seen')).typed === '');
 
   const [[x, y]] = at()[0];
   ps(`${hand} [U.M]::SetCursorPos(${ex + 60},${ey + 20}); Start-Sleep -m 150; [U.M]::mouse_event(2,0,0,0,0); Start-Sleep -m 60; for($i=1;$i -le 10;$i++){ [U.M]::SetCursorPos(${ex + 60}-30*$i,${ey + 20}-20*$i); Start-Sleep -m 20 }; [U.M]::mouse_event(4,0,0,0,0); Start-Sleep -m 200`);
+  await wait(120);
   const [[x2, y2]] = at()[0];
   check('it can be dragged', x - x2 === 300 && y - y2 === 200, [x, y, x2, y2]);
   ps(`${hand} [U.M]::SetCursorPos(${ex - 240},${ey - 180}); Start-Sleep -m 150; [U.M]::mouse_event(2,0,0,0,0); Start-Sleep -m 60; for($i=1;$i -le 12;$i++){ [U.M]::SetCursorPos([Math]::Max(1,${ex - 240}-60*$i),[Math]::Max(1,${ey - 180}-70*$i)); Start-Sleep -m 20 }; [U.M]::mouse_event(4,0,0,0,0); Start-Sleep -m 200`);
+  await wait(120);
   check('it stays on the screen', at()[0][0][0] >= 12 && at()[0][0][1] >= 8, at());
   tell({ state: states.asks });
   await wait(1200);
@@ -129,7 +131,7 @@ if (what === 'pictures') {
   check('it answers', await heard('pong') !== null);
   tell({ focus: true });
   await wait(200);
-  keys('{ESC}');
+  await keys('{ESC}');
   check('Escape stops the task', got('agent:stop', []));
   tell({ shown: false });
   await wait(600);

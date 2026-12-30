@@ -210,7 +210,7 @@ pub struct Target {
 }
 
 impl Target {
-    pub fn new() -> IDropTarget {
+    pub fn offer() -> IDropTarget {
         Self { fits: AtomicBool::new(false) }.into()
     }
     fn say(&self, effect: *mut DROPEFFECT) {

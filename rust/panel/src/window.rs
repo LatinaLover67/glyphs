@@ -1011,7 +1011,7 @@ pub fn run() -> Result<()> {
             wrote: -9.0,
             then: Vec::new(),
         }));
-        if let Err(e) = RegisterDragDrop(win, &files::Target::new()) {
+        if let Err(e) = RegisterDragDrop(win, &files::Target::offer()) {
             eprintln!("drop: {e}");
         }
         say("ready", json!([with(|a| a.glass.is_some())]));

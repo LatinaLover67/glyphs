@@ -13,6 +13,7 @@ import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { registerScheme, startApp, type RunningApp } from '../../src/main/app.ts';
+import { RustPanel } from '../../src/main/rust-panel.ts';
 import type { CaptureCalls } from '../../src/services/capture/protocol.ts';
 import type { Observation } from '../../src/services/agent/ports.ts';
 import { StandIn, type Seen } from './mock-model.ts';
@@ -611,6 +612,47 @@ async function main(): Promise<void> {
     });
   }
 
+  if (f.panel.program) {
+    await check('a panel that hangs or ends comes back, and a page takes over from one that keeps ending', async () => {
+      const program = f.panel.program!, back = async (was: number | undefined): Promise<number> => {
+        await until('the next one', () => program.pid !== was && f.panel.visible && f.panel.rects.length, 6000);
+        return program.pid!;
+      };
+      f.panel.show(false);
+      await until('the panel', () => f.panel.rects.length);
+      const first = program.pid;
+      // Standing still, it would take the click that is meant for what lies under it.
+      execFileSync('powershell', ['-NoProfile', '-Command', `Add-Type -Name N -Namespace U -MemberDefinition '[DllImport("ntdll.dll")] public static extern int NtSuspendProcess(System.IntPtr h);'; [U.N]::NtSuspendProcess((Get-Process -Id ${first}).Handle)`]);
+      const r = f.panel.rects[0]!, t = Date.now();
+      const undo = await f.panel.stepAside([{ x: r.x + r.width / 2, y: r.y + r.height / 2 }]);
+      const gone = Date.now() - t;
+      assert.ok(gone < 1500, `it stood in the way for ${gone} ms`);
+      const second = await back(first);
+      undo();
+      f.store.update({ messages: [{ id: 'kept', role: 'agent', text: 'Still here.' }] });
+      process.kill(second);
+      const third = await back(second);
+      assert.ok(f.panel.program, 'given up too early');
+      process.kill(third);
+      process.kill(await back(third));
+      const page = await until('the page', () => f.panel.page, 6000);
+      await until('it to be shown', () => page.isVisible(), 8000);
+      await until('what was said', () => js<boolean>(page, `document.body.innerText.includes('Still here.')`));
+      await save(page, 'panel-page-took-over');
+      return `${gone} ms out of the way when it hung`;
+    });
+
+    await check('a program that cannot be started gives way at once', async () => {
+      const broken = join(shots, 'broken.exe');
+      writeFileSync(broken, 'This is no program.');
+      const why = await new Promise<string>((done) => {
+        new RustPanel(broken, { state: f.store.get, settings: f.settings.get, call: () => {}, onFile: () => {}, onFiles: () => {}, onLayout: () => {}, onGlass: () => {}, onEnd: done });
+      });
+      assert.ok(why);
+      return why;
+    });
+  }
+
   // ---- Report ----------------------------------------------------------------------------------------------
   bench.close();
   const failed = results.filter((r) => !r.ok);
@@ -622,7 +664,7 @@ async function main(): Promise<void> {
 }
 
 app.on('window-all-closed', () => {});
-const deadline = setTimeout(() => { console.log('FAIL  the run took too long'); app.exit(2); }, mac || linux ? 330_000 : 100_000);
+const deadline = setTimeout(() => { console.log('FAIL  the run took too long'); app.exit(2); }, mac || linux ? 330_000 : 130_000);
 deadline.unref();
 app.whenReady().then(main).catch((err: Error) => { console.error(err); app.exit(1); });
 app.on('quit', () => {
