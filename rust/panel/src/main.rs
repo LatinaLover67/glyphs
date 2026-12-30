@@ -1,15 +1,27 @@
-//! Glyphs' panel without a browser: `glyphs-panel` shows it (Windows), `glyphs-panel picture` draws it into a file.
+//! What Glyphs does without a browser. On Windows `glyphs-panel` shows the panel, `glyphs-panel see` looks at the screen and
+//! `glyphs-panel hear` has the microphone and speaks. `glyphs-panel picture` draws the panel into a file, anywhere.
 #![cfg_attr(windows, windows_subsystem = "windows")]
 #![cfg_attr(not(windows), allow(dead_code))]
+mod ear;
 mod field;
 #[cfg(windows)]
 mod files;
+#[cfg(windows)]
+mod hear;
+#[cfg(windows)]
+mod line;
 mod paint;
 mod panel;
+#[cfg(windows)]
+mod say;
+#[cfg(windows)]
+mod see;
 mod state;
+mod still;
 mod text;
 #[cfg(windows)]
 mod window;
+mod wire;
 
 use std::process::ExitCode;
 
@@ -44,6 +56,16 @@ fn main() -> ExitCode {
         Some("picture") => picture(&args[1..]),
         #[cfg(windows)]
         Some("choose") => files::dialog(args.get(1).and_then(|a| a.parse().ok()).unwrap_or(0)).map_err(|e| e.to_string()),
+        #[cfg(windows)]
+        Some("see") => {
+            see::run();
+            Ok(())
+        }
+        #[cfg(windows)]
+        Some("hear") => {
+            hear::run(args.get(1).cloned());
+            Ok(())
+        }
         #[cfg(windows)]
         _ => window::run().map_err(|e| e.to_string()),
         #[cfg(not(windows))]

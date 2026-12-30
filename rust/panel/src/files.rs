@@ -2,7 +2,10 @@
 //!
 //! They are only copied here and handed on. What is in them is read by a page that is locked away from the rest of the
 //! computer (src/renderer/read/), because a file can come from anywhere. Where it lies on the disk is told to nobody.
-use crate::window::{offered, say};
+use crate::{
+    window::{offered, say},
+    wire::base64,
+};
 use serde_json::json;
 use std::{
     io::Read,
@@ -162,18 +165,6 @@ pub fn pasted() -> Vec<Given> {
     has(&from, DIB_FORMAT).then(|| bytes(&from, DIB_FORMAT, -1).and_then(with_head)).flatten().map(|b| Given::Bytes("Picture.bmp".into(), b)).into_iter().collect()
 }
 
-fn base64(from: &[u8]) -> String {
-    const SIGNS: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    let mut out = Vec::with_capacity(from.len().div_ceil(3) * 4);
-    for c in from.chunks(3) {
-        let v = (c[0] as u32) << 16 | (*c.get(1).unwrap_or(&0) as u32) << 8 | *c.get(2).unwrap_or(&0) as u32;
-        for i in 0..4 {
-            out.push(if i <= c.len() { SIGNS[(v >> (18 - 6 * i)) as usize & 63] } else { b'=' });
-        }
-    }
-    String::from_utf8(out).unwrap_or_default()
-}
-
 /// Hands them on, one after the other.
 pub fn give(all: Vec<Given>) {
     if all.is_empty() {
@@ -304,14 +295,6 @@ pub fn dialog(owner: isize) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn base64_is_written() {
-        assert_eq!(base64(b"Glyphs"), "R2x5cGhz");
-        assert_eq!(base64(b"Glyph"), "R2x5cGg=");
-        assert_eq!(base64(b"Glyp"), "R2x5cA==");
-        assert_eq!(base64(b""), "");
-    }
 
     #[test]
     fn a_bitmap_gets_its_head() {

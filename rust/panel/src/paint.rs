@@ -344,7 +344,7 @@ pub fn photo(url: &str) -> Option<Pixmap> {
     Some(p)
 }
 
-fn from_base64(s: &str) -> Option<Vec<u8>> {
+pub fn from_base64(s: &str) -> Option<Vec<u8>> {
     let mut out = Vec::with_capacity(s.len() / 4 * 3);
     let (mut bits, mut n) = (0u32, 0);
     for c in s.bytes().take_while(|&c| c != b'=') {

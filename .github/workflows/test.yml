@@ -438,11 +438,16 @@ jobs:
         run: |
           node rust/build.mjs --only-font
           cd rust/panel
+          # What was added since is found out here, and told, because not everybody who writes it has Rust.
+          cp Cargo.lock before.lock; cargo metadata --format-version 1 > /dev/null 2> ../../lock-err.txt || cat ../../lock-err.txt; if ! cmp -s Cargo.lock before.lock; then gzip -9c Cargo.lock | base64 -w 600 > ../../lock.txt; fi; rm before.lock
           { cargo test --release --locked && node ../build.mjs; RAN=$?; cargo clippy --release -- -D warnings; test $RAN = 0; } > ../../build.txt 2>&1 || BAD=1
           grep -vE '^ *(Compiling|Downloaded|Downloading|Updating|Locking|Adding|Checking) ' ../../build.txt > ../../short.txt || true
           ls -l target/release/glyphs-panel* >> ../../short.txt 2>/dev/null || true
           cd ../.. && node test/ci/report.mjs "Build ${{ runner.os }}" short.txt
           test -z "$BAD"
+      - name: What it was built from
+        if: always() && runner.os == 'Linux'
+        run: if [ -e lock.txt ]; then node test/ci/report.mjs Lock lock.txt; fi
       - name: Pictures
         if: runner.os == 'Linux'
         run: |
@@ -470,6 +475,23 @@ jobs:
       - name: What it looked like
         if: always() && runner.os == 'Windows'
         run: node test/ci/report.mjs Real shots/real.jpg 20
+
+      - name: What it sees and hears
+        if: "!cancelled() && runner.os == 'Windows'"
+        run: |
+          test -e rust/panel/target/release/glyphs-panel.exe || exit 1
+          P=rust/panel/target/release/glyphs-panel.exe
+          timeout 110 node test/ci/senses.mjs $P see > see.txt 2>&1 || BAD=1
+          timeout 60 node test/ci/senses.mjs $P hear > hear.txt 2>&1 || BAD=1
+          # A sound cable: what is played comes back as a microphone.
+          curl -sfLo cable.zip https://download.vb-audio.com/Download_CABLE/VBCABLE_Driver_Pack45.zip || curl -sfLo cable.zip https://download.vb-audio.com/Download_CABLE/VBCABLE_Driver_Pack43.zip
+          powershell -NoProfile -Command 'Expand-Archive cable.zip cable; $c=(Get-AuthenticodeSignature (Get-ChildItem cable -Filter *64*.cat | Select-Object -First 1).FullName).SignerCertificate; $s=New-Object Security.Cryptography.X509Certificates.X509Store("TrustedPublisher","LocalMachine"); $s.Open("ReadWrite"); $s.Add($c); $s.Close(); Set-Location cable; Start-Process .\VBCABLE_Setup_x64.exe -ArgumentList "-i","-h" -Wait; Set-Service audiosrv -StartupType Automatic; Restart-Service audiosrv -Force; Start-Sleep 4; foreach($r in "HKLM:","HKCU:"){ foreach($n in "","\NonPackaged"){ $k="$r\SOFTWARE\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\microphone$n"; New-Item $k -Force | Out-Null; Set-ItemProperty $k Value Allow } }' > cable.txt 2>&1 || true
+          { tail -5 cable.txt; timeout 100 node test/ci/senses.mjs $P hear cable; } >> hear.txt 2>&1 || BAD=1
+          node test/ci/report.mjs See see.txt; node test/ci/report.mjs Hear hear.txt
+          test -z "$BAD"
+      - name: What it saw
+        if: always() && runner.os == 'Windows'
+        run: if [ -e shots/seen.jpg ]; then node test/ci/report.mjs Seen shots/seen.jpg 12; fi
 
       - name: Pass it on
         if: always() && runner.os == 'Windows'
