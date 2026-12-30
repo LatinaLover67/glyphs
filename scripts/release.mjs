@@ -9,7 +9,7 @@
  * (.github/workflows/release.yml). Glyphs finds it there within four hours.
  *
  * GitHub calls this with --as-is, which keeps the number, and one step at a time,
- * so that files can be signed in between (docs/SIGNING.md):
+ * so that files can be signed in between:
  *
  *   --step=programs   checks, and makes making/programs: the two programs of the app
  *   --step=installer  packs them, and makes making/installer

@@ -1,4 +1,4 @@
-/** Draws the app and tray icons in code: a cursor folded from blue paper, number 2 of design/icon-options.png. No image tools needed. */
+/** Draws the app and tray icons in code: a cursor folded from blue paper. No image tools needed. */
 import { deflateSync } from 'node:zlib';
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';

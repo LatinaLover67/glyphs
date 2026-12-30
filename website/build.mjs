@@ -74,7 +74,7 @@ const words = {
     also: '',
     getnote: 'There is no ready-made download yet. The code is public, and three commands make the installer on your own computer. <a href="/code-signing">Code signing policy</a>',
   }),
-  // "signed" in site.json: is the newest release signed by SignPath Foundation? (docs/SIGNING.md)
+  // "signed" in site.json: is the newest release signed by SignPath Foundation?
   ...(site.signed ? {
     signstate: 'Glyphs is signed, so Windows can tell that a file is ours and that nobody changed it. This page says who does that, and how.',
     signpublisher: 'That is why Windows names SignPath Foundation as the publisher.',

@@ -5,7 +5,7 @@ cd "$(dirname "$0")/../.."
 out=release/publish bad=0
 ls -la "$out"; cat "$out"/files-*.json
 if [ "$(uname)" = Darwin ]; then
-  # What updates come from. packages.yml makes and opens the disk image, which is for every Mac.
+  # What updates come from. The workflow makes and opens the disk image, which is for every Mac.
   ditto -x -k "$out"/Glyphs-mac-*.zip /Applications || bad=1
   codesign -dv /Applications/Glyphs.app 2>&1 | head -5
   echo "needs macOS $(plutil -extract LSMinimumSystemVersion raw -o - /Applications/Glyphs.app/Contents/Info.plist)"

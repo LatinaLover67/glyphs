@@ -19,7 +19,7 @@ export interface ModelFiles {
 
 const HUB = 'https://huggingface.co/ggml-org';
 const COHERE = `${HUB}/cohere-transcribe-2.0-nano-GGUF/resolve/b136349f147af4160b079e667e00601eda37a4a8`;
-/** Our own, because nobody else had it: the same file as above in a quarter of the bits. See scripts/speech. */
+/** Our own, because nobody else had it: the same file as above in a quarter of the bits. */
 const SMALLER = 'https://github.com/LatinaLover67/glyphs/releases/download/speech-1';
 const file = (at: string, name: string, size: number, sha256: string): RemoteFile => ({ name, url: `${at}/${name}`, size, sha256 });
 
@@ -38,7 +38,7 @@ const RUNNERS: Record<string, RemoteFile> = {
 /** Everything that is downloaded, converted by the makers of llama.cpp and pinned to one version. */
 export const filesFor = (platform: string, arch: string): ModelFiles => ({
   // Cohere Transcribe 2.0 Nano, 450 million parameters, writes down speech in 14 languages (Apache 2.0).
-  // With 4 bits for a number it takes up about half as much as with 8, and hears just as well: test/ci/speech compares them.
+  // With 4 bits for a number it takes up about half as much as with 8, and hears just as well.
   speech: file(COHERE, 'cohere-transcribe-2.0-nano-Q4_K_M.gguf', 54_379_904, '06cc8df4a3f2d942a55f90120b2091003933d8d79f5a5daa4e1b77edc3691161'),
   ears: file(SMALLER, 'mmproj-cohere-transcribe-2.0-nano-Q4_0.gguf', 204_544_576, 'ab4b1a7466cb931c197199519fe76188c2462959cbf2498510d7876a2659ca0a'),
   runner: RUNNERS[`${platform}-${arch}`],
