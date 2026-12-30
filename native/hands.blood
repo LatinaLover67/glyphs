@@ -13,7 +13,6 @@ const HOT: i64 = 120 * MS
 const LONG_AGO: i64 = -3_600_000_000_000
 
 /// Why something was not done.
-@derive(std.Clone)
 struct Stop { code: str, message: str, typed: Option<u64> = .None }
 
 @derive(Copy)

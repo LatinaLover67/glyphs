@@ -1,7 +1,6 @@
 /// Which windows are open, and bringing one to the front.
 namespace helper
 
-@derive(std.Clone)
 struct Program { app: str, name: str, guarded: bool }
 
 /// Up to the first zero.

@@ -85,7 +85,7 @@ jobs:
           Get-Content side-err.txt | Select-Object -Last 12 | Add-Content side.txt
           node test/ci/report.mjs "Side by side" side.txt
       - name: End to end
-        if: always()
+        if: ${{ !cancelled() && hashFiles('native/helper.exe') != '' }}
         run: |
           foreach ($root in 'HKLM:', 'HKCU:') { foreach ($sub in '', '\NonPackaged') {
             $key = "$root\SOFTWARE\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\microphone$sub"
