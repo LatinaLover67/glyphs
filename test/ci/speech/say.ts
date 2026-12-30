@@ -1,11 +1,11 @@
 /** Lets the natural voice say what people ask Glyphs for: say.ts <folder for the recordings> <folder for the models> */
 import { mkdirSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { LocalModel } from '../../../src/services/local/model.ts';
 import { silence } from '../../../src/services/local/sound.ts';
 import { Speaker } from '../../../src/services/local/speaker.ts';
 
-const [out, dir] = process.argv.slice(2) as [string, string];
+const [out, dir] = process.argv.slice(2).map((p) => resolve(p)) as [string, string];
 const VOICES = ['af_heart', 'am_michael', 'bf_emma', 'bm_george', 'af_bella'];
 const SAID = [
   'Hey Glyphs, wake up.', 'Hey Glyphs.', 'Hey Glyphs, wake up and open YouTube.', 'Hey Glyphs, what is on my screen?', 'Stop.', 'Undo that.', 'Open YouTube.',
