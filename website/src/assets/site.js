@@ -29,10 +29,8 @@
       else if (version > 0) say('You’re on Windows 10. Glyphs needs Windows 11');
     }, () => {});
   }
-  // Another system was chosen: its first steps are shown with the download.
-  for (const el of document.querySelectorAll('[data-for]')) el.addEventListener('click', () => {
-    for (const f of document.querySelectorAll('[data-first]')) f.hidden = f.dataset.first !== el.dataset.for;
-  });
+  // Another system was chosen: its file comes down, and from then on everything here is about it.
+  for (const el of document.querySelectorAll('[data-for]')) el.addEventListener('click', () => setTimeout(offer, 0, el.dataset.for));
 
   // ---- The accent colour, for the whole page --------------------------------------------------
   const INKS = [

@@ -6,18 +6,13 @@ It thinks with Claude, through your own Claude plan: no key and no extra cost. Y
 
 ## Start
 
-| For | Download |
+| Your computer | Download |
 |---|---|
 | Windows 11 | **[Glyphs.exe](https://github.com/LatinaLover67/glyphs/releases/latest/download/Glyphs.exe)** |
-| macOS 13 or newer, Apple chip | **[Glyphs-mac-arm64.dmg](https://github.com/LatinaLover67/glyphs/releases/latest/download/Glyphs-mac-arm64.dmg)** |
-| macOS 13 or newer, Intel chip, without voice | [Glyphs-mac-x64.dmg](https://github.com/LatinaLover67/glyphs/releases/latest/download/Glyphs-mac-x64.dmg) |
-| Ubuntu, Debian, Linux Mint, Pop!_OS | **[x64](https://github.com/LatinaLover67/glyphs/releases/latest/download/Glyphs-linux-x64.deb)** · [ARM](https://github.com/LatinaLover67/glyphs/releases/latest/download/Glyphs-linux-arm64.deb) |
-| Fedora, openSUSE | **[x64](https://github.com/LatinaLover67/glyphs/releases/latest/download/Glyphs-linux-x64.rpm)** · [ARM](https://github.com/LatinaLover67/glyphs/releases/latest/download/Glyphs-linux-arm64.rpm) |
-| Arch, Manjaro, EndeavourOS | **[x64](https://github.com/LatinaLover67/glyphs/releases/latest/download/Glyphs-linux-x64.pkg.tar.zst)** |
-| Other [Linux](#on-linux), one file | [x64](https://github.com/LatinaLover67/glyphs/releases/latest/download/Glyphs-linux-x64.AppImage) · [ARM](https://github.com/LatinaLover67/glyphs/releases/latest/download/Glyphs-linux-arm64.AppImage) |
-| Other Linux, as a folder | [x64](https://github.com/LatinaLover67/glyphs/releases/latest/download/Glyphs-linux-x64.tar.gz) · [ARM](https://github.com/LatinaLover67/glyphs/releases/latest/download/Glyphs-linux-arm64.tar.gz) |
+| Every Mac with macOS 13 or newer | **[Glyphs-mac.dmg](https://github.com/LatinaLover67/glyphs/releases/latest/download/Glyphs-mac.dmg)** |
+| Every [Linux](#on-linux) from about 2022 on | **[Glyphs-linux.run](https://github.com/LatinaLover67/glyphs/releases/latest/download/Glyphs-linux.run)** |
 
-Or see the [website](https://getglyphs.vercel.app). You need your own Claude plan. Windows and macOS may warn you when you open it, because it is not code-signed yet: see the [code signing policy](#code-signing-policy).
+The [website](https://getglyphs.vercel.app) finds out which one you need. You need your own Claude plan. Windows and macOS may warn you when you open the file, because it is not code-signed yet: see the [code signing policy](#code-signing-policy).
 
 It sets everything up with you, on Windows in the installer, on [macOS](#on-a-mac) and [Linux](#on-linux) when you open it for the first time:
 
@@ -59,9 +54,13 @@ It works with X11 and with Wayland.
 
 On Wayland, any key you press takes control at once, because the desktop does not say which key it was. While it types, a very short press can be missed; press again or move the mouse. For GNOME there is a small extension that tells Glyphs which windows are open; Glyphs offers it in Settings. Without it Glyphs goes by the picture alone and cannot read buttons by their names. On Sway and KDE an app that fills the whole screen covers the panel; questions still come to the front. On Sway and its relatives with an Xwayland older than 24.1, Glyphs explains in words instead of drawing on the screen. The clipboard history of KDE keeps words that Glyphs pastes.
 
-- **Package:** open the file, or run `sudo apt install ./Glyphs-linux-x64.deb`, `sudo dnf install ./Glyphs-linux-x64.rpm`, `sudo zypper install --allow-unsigned-rpm ./Glyphs-linux-x64.rpm` or `sudo pacman -U Glyphs-linux-x64.pkg.tar.zst`. Updates come with the button beside the gear and ask for your password.
-- **AppImage:** allow it to run (`chmod +x`), then open it. It updates itself. Ubuntu 23.10 and newer do not let it protect itself the way it needs, so take the package there.
-- **Folder:** unpack the `.tar.gz` where you like and start `glyphs` in it. It updates itself, too.
+`Glyphs-linux.run` finds out which Linux and which chip you have, shows it, and installs the right thing with one press. Linux does not start downloaded files by itself, so open a terminal and run `sh ~/Downloads/Glyphs-linux.run`. Or allow it to run in its properties and open it.
+
+- **Ubuntu, Debian, Mint, Fedora, openSUSE, Arch and their relatives** get a package. Your system asks for your password. Updates come with the button beside the gear and ask for it, too.
+- **All others**, and systems that nobody may change, such as Fedora Silverblue and SteamOS, get a folder: `~/.local/opt/Glyphs`. That needs no password and updates itself.
+- Without a window: `sh Glyphs-linux.run --text`, or `--yes` to be asked nothing.
+
+The packages it chooses from, an AppImage among them, lie beside it in the [release](https://github.com/LatinaLover67/glyphs/releases/latest).
 
 The oldest Linux it was tried on is Ubuntu 22.04. Alpine and others built on musl are left out, because Electron does not run there. So are 32-bit computers.
 
@@ -224,7 +223,9 @@ $env:Path = "$PWD\.tools\node;$env:Path"
 | `npm test` | Unit tests, no screen needed |
 | `npm run test:e2e` | Drives a real window with the real mouse and keyboard. Covers the main screen for about a minute. On macOS and Linux: `bash test/e2e/run.sh` |
 | `npm run package` | Makes the standalone app in `release\` |
-| `node scripts/pack.mjs` | Makes the files to download, on macOS and Linux |
+| `node scripts/pack.mjs` | Makes the packages and the files that updates come from, on macOS and Linux |
+| `node rust/build.mjs install` | Builds the installer for Linux, which `scripts/linux-installer.mjs` makes into one file for both kinds of chips |
+| `node scripts/universal.mjs` | Makes one disk image for every Mac out of the apps for both kinds of chips |
 | `npm run installer` | Makes `release\Glyphs.exe` out of the packaged app, on Windows |
 | `npm run release` | Makes the next version, ready to publish in `release\publish`. `npm run release -- 1.0.0` sets the number |
 | `Glyphs.exe --self-check` | Checks each part on this computer and quits |
