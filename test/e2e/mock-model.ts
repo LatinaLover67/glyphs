@@ -8,6 +8,8 @@ export interface Seen {
   told: string;
   /** The newest screenshot as a data URL. */
   image: string;
+  /** How many there were, with those taken on the way. */
+  pictures: number;
 }
 
 export type Step = (seen: Seen) => {
@@ -24,6 +26,8 @@ export type Step = (seen: Seen) => {
 /** Stands in for Claude, and for the model that writes down speech. */
 export class StandIn {
   steps: Step[] = [];
+  /** It answers sooner than Claude could, and may choose controls by their id. So it waits until they are read. */
+  ready: () => Promise<void> | undefined = () => undefined;
   transcripts: string[] = [];
   clips: { seconds: number; peak: number }[] = [];
   chats: Seen[] = [];
@@ -31,12 +35,14 @@ export class StandIn {
 
   readonly next = async ({ turns, taught }: { turns: Turn[]; taught: string[] }, onNext: (next: string) => void, signal: AbortSignal, onMove?: (move: ToolCall) => void): Promise<Reply> => {
     const parts = tell(turns, { fresh: true, taught });
-    const picture = parts.find((p) => p.type === 'image');
+    const pictures = parts.filter((p) => p.type === 'image'), picture = pictures.at(-1);
     const seen: Seen = {
       told: parts.map((p) => (p.type === 'text' ? p.text : '')).join('\n'),
       image: picture?.type === 'image' ? `data:${picture.source.media_type};base64,${picture.source.data}` : '',
+      pictures: pictures.length,
     };
     this.chats.push(seen);
+    await this.ready();
     let reply: ReturnType<Step>;
     try {
       reply = this.steps.shift()?.(seen) ?? { text: 'Nothing left to do.' };

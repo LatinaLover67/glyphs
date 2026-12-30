@@ -157,6 +157,7 @@ async function main(): Promise<void> {
   };
   const idle = (): Promise<unknown> => until('the task to finish', () => !f.engine.isRunning, 20_000);
   const lastText = (): string => f.store.get().messages.at(-1)?.text ?? '';
+  mock.ready = () => (f.engine as unknown as { observation: Observation | null }).observation?.ready;
   const task = async (text: string, ...steps: StandIn['steps']): Promise<void> => {
     mock.steps = steps;
     f.engine.send(text);
@@ -315,6 +316,18 @@ async function main(): Promise<void> {
     assert.equal(bench.last('to')?.data, 'dana@example.com');
     assert.equal(bench.last('body')?.data, message);
     assert.equal(mock.chats.length - before, 2);
+  });
+
+  await check('presses what has a name, and takes a picture on the way', async () => {
+    let seen: Seen | null = null;
+    await task('Go through the fields',
+      () => ({ text: 'Go through them.', calls: [['click', { called: 'to' }], ['look', {}], ['click', { called: 'Message body' }]] }),
+      (s) => { seen = s; return { text: 'Both are there.' }; });
+    await idle();
+    assert.equal(lastText(), 'Both are there.', seen ? (seen as Seen).told : '');
+    assert.equal(seen!.pictures, 2);
+    assert.match(seen!.told, /The first picture was taken on the way/);
+    assert.doesNotMatch(seen!.told, /Not clicked|Not run/);
   });
 
   await check('sending stops for approval; nothing can be clicked meanwhile; Allow sends once', async () => {
