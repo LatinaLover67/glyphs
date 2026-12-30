@@ -42,7 +42,9 @@ What this found and what was changed:
 - A desktop that stood still for a moment looked like somebody at the keys. Glyphs now asks first whether it answers at all.
 - The pauses for listening were all of the same length. A person who presses a key at the same pace was never heard. They differ now.
 
-In the one run that did not pass, on a slow GNOME, Glyphs gave the control back to the user once more right after *Hand back*. When it cannot tell who it was, it takes it for the user.
+For 0.22.0 the same tests ran again, now 24 in the whole app. 26 of 27 runs passed. In the other one, on GNOME with Debian, six presses of a key in a row were not heard while Glyphs typed. The button to stop works at any time.
+
+In the one run that did not pass before, on a slow GNOME, Glyphs gave the control back to the user once more right after *Hand back*. When it cannot tell who it was, it takes it for the user.
 
 The packages were installed, opened, updated and removed on Debian, Ubuntu 22.04 and 26.04, Fedora, openSUSE Tumbleweed and Arch, the AppImage was opened on Fedora and Ubuntu, and the folder on Arch, Void and Debian. Four of these 13 were on ARM.
 
