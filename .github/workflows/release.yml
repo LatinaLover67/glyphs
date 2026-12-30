@@ -63,16 +63,17 @@ jobs:
       - name: Check and build the app
         if: steps.version.outputs.new == 'yes'
         run: |
-          npm ci --no-audit --no-fund
-          if ($LASTEXITCODE) { exit 1 }
+          # What went wrong is said in the notes of the run, which can be read without an account.
+          function Step($name, [scriptblock]$do) {
+            & $do *>&1 | Tee-Object -Variable said | Out-Host
+            if ($LASTEXITCODE) { "::error title=$name::" + (($said | Select-Object -Last 15 | Out-String).Trim() -replace '%', '%25' -replace "`r", '' -replace "`n", '%0A'); exit 1 }
+          }
+          Step 'Packages' { npm ci --no-audit --no-fund }
           # Part of what goes into the app. Without it the app would run too, but it is meant to be there.
-          pwsh -NoProfile -File native/build.ps1
-          if ($LASTEXITCODE) { exit 1 }
+          Step 'The helper in Blood' { pwsh -NoProfile -File native/build.ps1 }
           # The panel in Rust. Without it the panel would be a page, which takes more memory.
-          node rust/build.mjs
-          if ($LASTEXITCODE) { exit 1 }
-          node scripts/release.mjs --as-is --step=programs
-          if ($LASTEXITCODE) { exit 1 }
+          Step 'The panel in Rust' { node rust/build.mjs }
+          Step 'The app' { node scripts/release.mjs --as-is --step=programs }
 
       # ---- Signing the programs of the app -------------------------------------------
       - name: Hand in the programs
