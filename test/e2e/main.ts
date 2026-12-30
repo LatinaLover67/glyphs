@@ -633,11 +633,12 @@ async function main(): Promise<void> {
       assert.match(lastText(), /“Film.mp4” is too big/);
       await sleep(500);
       await savePanel('panel-files');
-      let seen: unknown;
-      await task('What is in it?', (s) => { seen = s; return { text: 'Milk and bread.' }; });
+      mock.steps = [() => ({ text: 'Milk and bread.' })];
+      await f.panel.program!.ask('type', 'What is in it?');
+      await f.panel.program!.ask('send');
+      await until('the answer', () => lastText() === 'Milk and bread.');
       await idle();
-      assert.equal(lastText(), 'Milk and bread.');
-      assert.ok(seen);
+      assert.equal(f.store.get().messages.findLast((m) => m.role === 'user')?.files?.length, 2);
       assert.equal(f.store.get().files.length, 0, 'they went along with the request');
       return `${ms} ms`;
     });
@@ -686,12 +687,10 @@ async function main(): Promise<void> {
   // ---- Report ----------------------------------------------------------------------------------------------
   bench.close();
   const failed = results.filter((r) => !r.ok);
-  console.error('the checks are over');
   const latency = `reactions ${reactions.join(', ')} ms`;
   console.log(`\n${results.length - failed.length} of ${results.length} passed; ${latency}`);
   for (const r of failed) console.log(`failed: ${r.name}: ${r.error?.split('\n').slice(0, 4).join(' ').slice(0, 300)}`);
   writeFileSync(join(shots, 'results.json'), JSON.stringify({ at: new Date().toISOString(), results }, null, 2));
-  console.error('now it ends');
   app.exit(failed.length ? 1 : 0);
 }
 

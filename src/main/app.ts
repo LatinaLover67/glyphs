@@ -275,6 +275,9 @@ export async function startApp(options: AppOptions) {
       };
       const timer = setTimeout(() => {
         ipcMain.off('worker:ready', onReady);
+        // The next time gets a new one. Kept, it would be the last word until Glyphs is started again.
+        if (workers.get(role)?.win === win) workers.delete(role);
+        win.destroy();
         reject(new Error(`The ${role} window did not start.`));
       }, 15_000);
       ipcMain.on('worker:ready', onReady);
@@ -590,7 +593,6 @@ export async function startApp(options: AppOptions) {
   }
   ipcMain.handle('call', async (e, channel: string, args: unknown[]) => {
     const fromUs = e.senderFrame?.url.startsWith(`${ORIGIN}/`) && e.senderFrame === e.sender.mainFrame;
-    if (process.env.GLYPHS_TRACE && !(fromUs && roles.of(e.sender.id))) console.error('refused', channel, { url: e.senderFrame?.url, main: e.senderFrame === e.sender.mainFrame, role: roles.of(e.sender.id), gone: e.sender.isDestroyed() });
     return call(fromUs ? roles.of(e.sender.id) : undefined, channel, args);
   });
   ipcMain.on('worker:event', (e, event: VoiceEvent) => {
