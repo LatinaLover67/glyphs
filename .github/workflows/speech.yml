@@ -1,0 +1,115 @@
+# Compares speech models: how many words they get wrong, how long they take, and how much memory they need.
+name: Speech models
+
+on:
+  push:
+    branches: [speech]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  HUB: https://huggingface.co
+  LLAMA: b13590
+  COHERE: d99838e261282b5198596c33d7a106ca66230ff0
+  KIRINKI: 89ee3f888432076d31830bc5373405cdd62b317a
+  TINY: 0b8ad96c026b90e3d47e20fa2b3d7b0c87a68239
+  TINY_CODE: c2e03f26442ab2e4b9e14c3919a85eede2f86d84
+
+jobs:
+  models:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - name: Smaller ones
+        run: |
+          set -o pipefail
+          {
+            git clone -q --depth 1 --branch $LLAMA https://github.com/ggml-org/llama.cpp
+            pip install -q --extra-index-url https://download.pytorch.org/whl/cpu torch transformers sentencepiece safetensors numpy ./llama.cpp/gguf-py
+            mkdir -p bin && curl -fsSL https://github.com/ggml-org/llama.cpp/releases/download/$LLAMA/llama-$LLAMA-bin-ubuntu-x64.tar.gz | tar xz -C bin
+            Q=$(find bin -name llama-quantize | head -1)
+            mkdir -p made
+            for m in cohere:CohereLabs/cohere-transcribe-2.0-nano:$COHERE kirinki:FeanorLabs/Kirinki-Global:$KIRINKI; do
+              IFS=: read -r n repo rev <<< "$m"
+              mkdir -p src-$n
+              for f in config.json generation_config.json processor_config.json special_tokens_map.json tokenizer.json tokenizer_config.json chat_template.jinja model.safetensors; do curl -fsSL -o src-$n/$f $HUB/$repo/resolve/$rev/$f; done
+              python llama.cpp/convert_hf_to_gguf.py src-$n --outtype bf16 --outfile $n.gguf --model-name $n 2>&1 | tail -1
+              python llama.cpp/convert_hf_to_gguf.py src-$n --outtype bf16 --mmproj --outfile ears-$n.gguf --model-name $n 2>&1 | tail -1
+              F=$(ls *ears-$n.gguf | head -1)
+              for k in Q8_0 Q4_K_M; do LD_LIBRARY_PATH=$(dirname $Q) $Q $n.gguf made/$n-$k.gguf $k 2>&1 | grep 'quant size'; done
+              for k in Q8_0 Q5_0 Q4_0; do python test/ci/speech/shrink.py $F made/ears-$n-$k.gguf $k; done
+              rm -rf src-$n $n.gguf $F
+            done
+            ls -l made
+          } > made.txt 2>&1 || BAD=1
+          node test/ci/report.mjs Models made.txt
+          test -z "$BAD"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: { name: models, path: made, retention-days: 3, compression-level: 0 }
+
+  clips:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: 26
+      - run: |
+          { npm ci --no-audit --no-fund && pip install -q numpy soundfile && node test/ci/speech/say.ts clips spoken && python test/ci/speech/clips.py clips; } > clips.txt 2>&1 || BAD=1
+          node test/ci/report.mjs Clips clips.txt
+          test -z "$BAD"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: { name: clips, path: clips, retention-days: 3 }
+
+  hear:
+    needs: [models, clips]
+    strategy:
+      fail-fast: false
+      matrix:
+        what: ['cohere-Q8_0 cohere-Q8_0', 'cohere-Q4_K_M cohere-Q4_0', 'kirinki-Q8_0 kirinki-Q8_0', 'kirinki-Q4_K_M kirinki-Q5_0', 'kirinki-Q4_K_M kirinki-Q4_0', tiny]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      - name: Listen
+        env:
+          WHAT: ${{ matrix.what }}
+        run: |
+          pip install -q psutil jiwer whisper-normalizer
+          bash test/ci/speech/one.sh "$WHAT" linux > heard.txt 2>&1 || BAD=1
+          node test/ci/report.mjs "Heard $WHAT" heard.txt
+          test -z "$BAD"
+
+  windows:
+    needs: [models, clips]
+    runs-on: windows-2025
+    timeout-minutes: 40
+    defaults:
+      run:
+        shell: bash
+    env:
+      FEW: 30
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      - name: Listen
+        run: |
+          pip install -q psutil jiwer whisper-normalizer
+          for w in 'cohere-Q8_0 cohere-Q8_0' 'cohere-Q4_K_M cohere-Q4_0' 'kirinki-Q4_K_M kirinki-Q5_0' 'kirinki-Q4_K_M kirinki-Q4_0' tiny; do
+            bash test/ci/speech/one.sh "$w" windows > heard.txt 2>&1 || BAD=1
+            node test/ci/report.mjs "Windows $w" heard.txt
+          done
+          test -z "$BAD"

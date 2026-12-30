@@ -19,3 +19,6 @@ test/e2e/output/
 __pycache__/
 native/helper.exe
 native/.blood/
+
+/tinyasr/
+target/
