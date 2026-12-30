@@ -11,10 +11,12 @@ $runs = foreach ($how in 'on the screen', 'in the tray') {
   @{ how = $how; id = $p.Id }
 }
 Start-Sleep 45
-$all = Get-CimInstance Win32_Process | Select-Object ProcessId, ParentProcessId, Name, CommandLine
+$all = Get-CimInstance Win32_Process | Select-Object ProcessId, ParentProcessId, Name, CommandLine, CreationDate
 $size = @{}; Get-CimInstance Win32_PerfRawData_PerfProc_Process | ForEach-Object { $size[[int]$_.IDProcess] = $_.WorkingSetPrivate / 1MB }
 foreach ($r in $runs) {
-  $ids = @($r.id); do { $before = $ids.Count; $ids += @($all | Where-Object { $_.ParentProcessId -in $ids -and $_.ProcessId -notin $ids } | ForEach-Object { $_.ProcessId }) } while ($ids.Count -gt $before)
+  # Numbers of programs are used again, so a child also has to be younger than the app.
+  $since = ($all | Where-Object ProcessId -eq $r.id).CreationDate
+  $ids = @($r.id); do { $before = $ids.Count; $ids += @($all | Where-Object { $_.ParentProcessId -in $ids -and $_.ProcessId -notin $ids -and $_.CreationDate -ge $since } | ForEach-Object { $_.ProcessId }) } while ($ids.Count -gt $before)
   $list = $all | Where-Object { $_.ProcessId -in $ids } | ForEach-Object {
     $kind = if ($_.CommandLine -match '--type=([\w-]+)') { $matches[1] } else { $_.Name }
     if ($_.CommandLine -match '--utility-sub-type=[\w.]*?(\w+Service)') { $kind = $matches[1] }

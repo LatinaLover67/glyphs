@@ -589,7 +589,9 @@ export async function startApp(options: AppOptions) {
     return (api[channel as keyof Api] as (...a: unknown[]) => unknown)(...(Array.isArray(args) ? args as unknown[] : []));
   }
   ipcMain.handle('call', async (e, channel: string, args: unknown[]) => {
-    const fromUs = e.senderFrame?.url.startsWith(`${ORIGIN}/`) && e.senderFrame === e.sender.mainFrame;
+    // A page that is just being closed has no frame anymore, and nobody waits for the answer.
+    if (!e.senderFrame) return;
+    const fromUs = e.senderFrame.url.startsWith(`${ORIGIN}/`) && e.senderFrame === e.sender.mainFrame;
     return call(fromUs ? roles.of(e.sender.id) : undefined, channel, args);
   });
   ipcMain.on('worker:event', (e, event: VoiceEvent) => {

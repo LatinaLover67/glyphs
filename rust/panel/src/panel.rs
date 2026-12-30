@@ -816,7 +816,7 @@ impl Panel {
         let shape = if down { r.inset(1.2) } else { r };
         let on = h == Hit::Talk && self.recording();
         let (back, front) = if on {
-            (self.ink, Rgba::hex(0xffffff))
+            (self.ink, self.ink.lettering())
         } else if h == Hit::Send {
             (l.solid, l.on_solid)
         } else {

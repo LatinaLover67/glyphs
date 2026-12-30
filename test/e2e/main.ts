@@ -637,6 +637,7 @@ async function main(): Promise<void> {
       process.kill(await back(third));
       const page = await until('the page', () => f.panel.page, 6000);
       await until('it to be shown', () => page.isVisible(), 8000);
+      await until('where it takes clicks', () => f.panel.rects.length);
       await until('what was said', () => js<boolean>(page, `document.body.innerText.includes('Still here.')`));
       await save(page, 'panel-page-took-over');
       return `${gone} ms out of the way when it hung`;
