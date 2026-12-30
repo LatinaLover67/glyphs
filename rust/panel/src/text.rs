@@ -35,7 +35,6 @@ struct Letter {
 pub struct Block {
     pub w: f32,
     pub h: f32,
-    pub words: usize,
     letters: Vec<Letter>,
     /// For each place between two letters: the byte, and where the caret stands.
     stops: Vec<(usize, f32, f32)>,
@@ -152,7 +151,7 @@ impl Type {
                 stops.push((base + g.end, (g.x + g.w) / k, run.line_top / k));
             }
         }
-        Block { w: w / k, h: (h / k).max(s.line), words: n, letters, stops }
+        Block { w: w / k, h: (h / k).max(s.line), letters, stops }
     }
 
     pub fn draw(&mut self, to: &mut Layer, b: &Block, x: f32, y: f32, c: Rgba) {
@@ -189,7 +188,7 @@ mod tests {
     fn text_wraps_and_shortens() {
         let mut t = Type::new(1.0);
         let one = t.block("Hello there", S, 400.0, Fit::Wrap);
-        assert!(one.w > 60.0 && one.w < 90.0 && one.h == 20.0 && one.words == 2, "{} {} {}", one.w, one.h, one.words);
+        assert!(one.w > 60.0 && one.w < 90.0 && one.h == 20.0 && one.letters.last().unwrap().word == 1, "{} {}", one.w, one.h);
         assert_eq!(t.block("Hello there", S, one.w, Fit::Wrap).h, 20.0);
         assert_eq!(t.block("Hello there", S, 50.0, Fit::Wrap).h, 40.0);
         let short = t.block("A very long line that does not fit in here", S, 90.0, Fit::End);

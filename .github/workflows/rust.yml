@@ -42,6 +42,7 @@ jobs:
       - name: Pictures
         if: runner.os == 'Linux'
         run: |
+          sudo apt-get install -y -qq imagemagick > /dev/null 2>&1
           node test/ci/panel.mjs rust/panel/target/release/glyphs-panel pictures > pictures.txt 2>&1 || BAD=1
           node test/ci/report.mjs Pictures pictures.txt
           cd shots

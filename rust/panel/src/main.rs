@@ -20,8 +20,15 @@ fn picture(args: &[String]) -> Result<(), String> {
     let end: f64 = at.parse().map_err(|_| "those are no seconds")?;
     let frames = (end * 60.0) as u32;
     let start = std::time::Instant::now();
-    let shown = (0..=frames).map(|i| p.frame(i as f64 / 60.0)).last();
-    println!("{:.2} ms a frame, {shown:?}", start.elapsed().as_secs_f64() * 1000.0 / (frames + 1) as f64);
+    let (mut shown, mut first) = (p.frame(0.0), 0.0);
+    for i in 1..=frames {
+        if i == frames - 30 {
+            first = start.elapsed().as_secs_f64() * 1000.0;
+        }
+        shown = p.frame(i as f64 / 60.0);
+    }
+    let all = start.elapsed().as_secs_f64() * 1000.0;
+    println!("{:.1} ms a frame while it comes, {:.1} ms after that, {:.0} high", first / (frames - 30) as f64, (all - first) / 31.0, shown.rect.h);
     p.picture().save_png(out).map_err(|e| e.to_string())
 }
 
