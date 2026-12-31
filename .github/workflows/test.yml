@@ -448,6 +448,26 @@ jobs:
             if cargo build > /dev/null 2>&1; then (cd ../..; node test/ci/same.mjs rust/panel/target/debug/glyphs-panel > same.txt 2>&1 || touch rust/panel/bad; node test/ci/report.mjs "Same rules" same.txt); fi
           fi
           test ! -e bad
+      # Every page of the installer, light and dark.
+      - name: The installer
+        if: always() && matrix.for == 'Linux'
+        run: |
+          exe=rust/panel/target/debug/glyphs-panel; test -e $exe
+          for look in light dark; do $exe pages shots/$look 1 $look; done
+          sudo apt-get update -qq > /dev/null; sudo apt-get install -y -qq imagemagick > /dev/null 2>&1
+          cd shots
+          montage light/{welcome,options,options-typed,work,older,here}.png -tile 3x2 -geometry +0+0 one.png
+          montage light/{colour,key,key-other,claude,claude-get,claude-ok}.png -tile 3x2 -geometry +0+0 two.png
+          montage dark/{welcome,options,colour,key,done-voice,remove}.png -tile 3x2 -geometry +0+0 three.png
+          montage light/{privacy,privacy-further,privacy-end,repaired,done,failed}.png -tile 3x2 -geometry +0+0 four.png
+      - if: always() && matrix.for == 'Linux'
+        run: node test/ci/report.mjs One shots/one.png 12
+      - if: always() && matrix.for == 'Linux'
+        run: node test/ci/report.mjs Two shots/two.png 12
+      - if: always() && matrix.for == 'Linux'
+        run: node test/ci/report.mjs Three shots/three.png 12
+      - if: always() && matrix.for == 'Linux'
+        run: node test/ci/report.mjs Four shots/four.png 12
 
   panel:
     if: ${{ !contains(github.event.head_commit.message, '[only ') || contains(github.event.head_commit.message, '[only panel]') }}

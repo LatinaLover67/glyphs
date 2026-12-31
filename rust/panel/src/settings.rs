@@ -3,10 +3,10 @@
 use crate::{
     ease::{AWAY, OUT, SETTLE, Way, ease, set_still, shaken},
     field::{Field, Step},
+    glow::shadow,
     look::*,
     page::{self, Act, Choice, Control, Facts, INKS, Item, Now, SECTIONS, Tone},
     paint::{Layer, Rect, Rgba, icon},
-    panel::shadow,
     text::{Fit, Style, Type},
 };
 use serde_json::{Value, json};

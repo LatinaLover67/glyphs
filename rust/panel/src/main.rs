@@ -1,7 +1,7 @@
 //! What Glyphs does without a browser. On Windows `glyphs-panel` shows the panel, `glyphs-panel see` looks at the screen,
 //! `glyphs-panel hear` has the microphone and speaks, `glyphs-panel draw` has the agent's cursor and its drawings, and
 //! `glyphs-panel settings` is the window with the settings. `picture`, `drawn` and `set` put what is to be seen of that
-//! into a file, anywhere. `same` is for a test, see `mind`.
+//! into a file, anywhere. `same` is for a test, see `mind`. It also installs and removes itself, see `install`.
 #![cfg_attr(windows, windows_subsystem = "windows")]
 #![cfg_attr(not(windows), allow(dead_code))]
 mod app;
@@ -12,7 +12,11 @@ mod field;
 #[cfg(windows)]
 mod files;
 #[cfg(windows)]
+mod glass;
+mod glow;
+#[cfg(windows)]
 mod hear;
+mod install;
 #[cfg(windows)]
 mod line;
 mod look;
@@ -131,10 +135,16 @@ fn set(args: &[String]) -> Result<(), String> {
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
+    #[cfg(windows)]
+    if install::wanted(&args) {
+        return if install::run(&args).is_ok() { ExitCode::SUCCESS } else { ExitCode::FAILURE };
+    }
     let done = match args.first().map(String::as_str) {
         Some("picture") => picture(&args[1..]),
         Some("drawn") => drawn(&args[1..]),
         Some("set") => set(&args[1..]),
+        Some("pack") => install::pack(&args[1..]),
+        Some("pages") => install::pages(&args[1..]),
         Some("same") => mind::same::run(),
         #[cfg(windows)]
         Some("settings") => settings_window::run(args.get(1).map(String::as_str)).map_err(|e| e.to_string()),

@@ -4,8 +4,8 @@
 //! Places are in units of one screen, as the app counts them. `k` pixels are one unit.
 use crate::{
     ease::{Curve, OUT, SETTLE, Way, ease, set_still, still},
+    glow::shadow,
     paint::{Layer, Rect, Rgba, blur, icon, rounded},
-    panel::shadow,
     text::{Fit, Style, Type},
 };
 use serde::Deserialize;

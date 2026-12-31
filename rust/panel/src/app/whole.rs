@@ -87,10 +87,10 @@ pub struct Options {
 }
 
 impl Options {
-    /// Uninstall opens this, when Glyphs was installed.
+    /// What removes it, when Glyphs was installed. That is this program, with another word.
     fn remover(&self) -> Option<PathBuf> {
-        let at = std::env::current_exe().ok()?.parent()?.to_owned();
-        (self.real && at.join("installed.txt").exists()).then(|| at.join("Uninstall Glyphs.exe"))
+        let me = std::env::current_exe().ok()?;
+        (self.real && me.with_file_name("installed.txt").exists()).then_some(me)
     }
 }
 
@@ -815,7 +815,7 @@ impl App {
         // Otherwise its window would come up behind the settings.
         shell::let_forward(u32::MAX);
         // Not from inside the folder that it is about to take away. It asks once more, and closes Glyphs only after a yes.
-        if Command::new(exe).current_dir(std::env::temp_dir()).spawn().is_err() {
+        if Command::new(exe).arg("--uninstall").current_dir(std::env::temp_dir()).spawn().is_err() {
             let _ = pc::open("ms-settings:appsfeatures");
         }
     }

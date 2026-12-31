@@ -6,6 +6,7 @@
 use crate::{
     field::Step,
     files,
+    glass::Glass,
     paint::Rgba,
     panel::{Hit, Panel, ROOM, Shown, WINDOW},
     sheet::Sheet,
@@ -25,18 +26,15 @@ use std::{
     time::Instant,
 };
 use windows::{
-    System::DispatcherQueueController,
-    UI::Composition::{Compositor, Desktop::DesktopWindowTarget, RectangleClip, SpriteVisual},
     Win32::{
         Foundation::{COLORREF, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM},
         Graphics::{
-            Dwm::{DWMWA_USE_HOSTBACKDROPBRUSH, DwmFlush, DwmSetWindowAttribute},
+            Dwm::DwmFlush,
             Gdi::{GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromPoint},
         },
         System::{
             LibraryLoader::GetModuleHandleW,
             Ole::{OleInitialize, RegisterDragDrop},
-            WinRT::{Composition::ICompositorDesktopInterop, CreateDispatcherQueueController, DQTAT_COM_NONE, DQTYPE_THREAD_CURRENT, DispatcherQueueOptions},
         },
         UI::{
             HiDpi::GetDpiForWindow,
@@ -44,9 +42,8 @@ use windows::{
             WindowsAndMessaging::*,
         },
     },
-    core::{Interface, PCWSTR, Result, w},
+    core::{PCWSTR, Result, w},
 };
-use windows_numerics::{Vector2, Vector3};
 
 const NEWS: u32 = WM_APP + 1;
 
@@ -145,51 +142,6 @@ pub fn say(what: &str, with: Value) {
     let _ = out.flush();
 }
 
-/// The blur belongs to the system's compositor. No process, this one included, can read it.
-struct Glass {
-    _queue: DispatcherQueueController,
-    _target: DesktopWindowTarget,
-    visual: SpriteVisual,
-    clip: RectangleClip,
-}
-
-impl Glass {
-    fn new(win: HWND) -> Result<Self> {
-        unsafe {
-            let _queue = CreateDispatcherQueueController(DispatcherQueueOptions {
-                dwSize: size_of::<DispatcherQueueOptions>() as u32,
-                threadType: DQTYPE_THREAD_CURRENT,
-                apartmentType: DQTAT_COM_NONE,
-            })?;
-            let compositor = Compositor::new()?;
-            let on = 1i32;
-            DwmSetWindowAttribute(win, DWMWA_USE_HOSTBACKDROPBRUSH, (&raw const on).cast(), 4)?;
-            let _target = compositor.cast::<ICompositorDesktopInterop>()?.CreateDesktopWindowTarget(win, false)?;
-            let visual = compositor.CreateSpriteVisual()?;
-            visual.SetBrush(&compositor.CreateHostBackdropBrush()?)?;
-            let clip = compositor.CreateRectangleClip()?;
-            visual.SetClip(&clip)?;
-            visual.SetOpacity(0.0)?;
-            _target.SetRoot(&visual)?;
-            Ok(Self { _queue, _target, visual, clip })
-        }
-    }
-
-    fn shape(&self, s: &Shown, k: f32, opacity: f32) -> Result<()> {
-        let (r, radius) = (s.rect, Vector2 { x: s.radius * k, y: s.radius * k });
-        let (w, h) = (r.w * k, r.h * k);
-        self.visual.SetOffset(Vector3 { x: r.x * k, y: r.y * k, z: 0.0 })?;
-        self.visual.SetSize(Vector2 { x: w, y: h })?;
-        self.clip.SetRight(w)?;
-        self.clip.SetBottom(h)?;
-        self.clip.SetTopLeftRadius(radius)?;
-        self.clip.SetTopRightRadius(radius)?;
-        self.clip.SetBottomLeftRadius(radius)?;
-        self.clip.SetBottomRightRadius(radius)?;
-        self.visual.SetOpacity(opacity.clamp(0.0, 1.0))
-    }
-}
-
 struct App {
     win: HWND,
     /// Lies on top and only shows. Whatever happens on it reaches the one below.
@@ -256,7 +208,7 @@ impl App {
         self.sheet = Some(sheet);
         if s != self.shown || self.check {
             if let Some(g) = &self.glass {
-                g.shape(&s, self.k(), if self.panel.solid { 0.0 } else { s.opacity * solid })?;
+                g.shape(s.rect, s.radius, self.k(), if self.panel.solid { 0.0 } else { s.opacity * solid })?;
             }
             let grown = s.rect.y != self.shown.rect.y;
             self.shown = s;

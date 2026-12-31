@@ -30,13 +30,15 @@ for (const [name, there, sum] of [
     writeFileSync(file, data);
   }
 }
-if (installer) {
-  // Its picture is drawn by the same program as all the others.
-  const { makeIcons } = await import('../scripts/icons.mjs');
-  const icons = mkdtempSync(join(tmpdir(), 'glyphs-icons-'));
-  await makeIcons(icons);
-  copyFileSync(join(icons, 'icon.png'), join(panel, 'icon.png'));
-  rmSync(icons, { recursive: true });
+// Their picture is drawn by the same program as all the others.
+const { makeIcons } = await import('../scripts/icons.mjs');
+const icons = mkdtempSync(join(tmpdir(), 'glyphs-icons-'));
+await makeIcons(icons);
+copyFileSync(join(icons, 'icon.png'), join(panel, 'icon.png'));
+rmSync(icons, { recursive: true });
+if (!installer) {
+  const { policy } = await import('../scripts/setup/policy.mjs');
+  writeFileSync(join(panel, 'privacy.txt'), policy(join(rust, '..')));
 }
 if (process.argv.includes('--only-font')) process.exit();
 
