@@ -62,6 +62,13 @@ const SPEECH: &[(&str, Words, Words)] = &[
     ),
     ("ext_idle_notifier_v1", &[("destroy", ""), ("get_idle_notification", "nuo"), ("get_input_idle_notification", "nuo")], &[]),
     ("ext_idle_notification_v1", &[("destroy", "")], &[("idled", ""), ("resumed", "")]),
+    ("zwp_input_method_manager_v2", &[("get_input_method", "on"), ("destroy", "")], &[]),
+    (
+        "zwp_input_method_v2",
+        &[("commit_string", "s"), ("set_preedit_string", "sii"), ("delete_surrounding_text", "uu"), ("commit", "u"), ("get_input_popup_surface", "no"), ("grab_keyboard", "n"), ("destroy", "")],
+        &[("activate", ""), ("deactivate", ""), ("surrounding_text", "suu"), ("text_change_cause", "u"), ("content_type", "uu"), ("done", ""), ("unavailable", "")],
+    ),
+    ("zwp_input_method_keyboard_grab_v2", &[("release", "")], &[("keymap", "uhu"), ("key", "uuuu"), ("modifiers", "uuuuu"), ("repeat_info", "ii")]),
     // Only used by the tests, to be somebody else at the desk.
     (
         "org_kde_kwin_fake_input",

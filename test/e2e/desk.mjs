@@ -1,7 +1,7 @@
 /** What differs between the systems for test/e2e/whole.mjs: the person at the desk, and the window that Glyphs works in. */
 import { execFileSync, spawn } from 'node:child_process';
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
-import { basename } from 'node:path';
+import { basename, resolve } from 'node:path';
 
 export const windows = process.platform === 'win32', mac = process.platform === 'darwin', linux = process.platform === 'linux';
 /** Set by test/ci/wayland.sh. */
@@ -68,7 +68,8 @@ function family(pid) {
 const part = (p) => /glyphs\S* +(\w+)/i.exec(p.args)?.[1] ?? basename(p.args.split(' ')[0]);
 
 /** Answers one request after the other. `program` is the one that is tried out. */
-export async function person(program) {
+export async function person(name) {
+  const program = resolve(name);
   const child = windows ? spawn('powershell.exe', [...POWERSHELL, '-File', 'test/e2e/person.ps1'], { stdio: ['pipe', 'pipe', 'inherit'] })
     : mac ? spawn(made('person'), [], { stdio: ['pipe', 'pipe', 'inherit'] })
     : spawn('python3', ['test/e2e/person.py'], { stdio: ['pipe', 'pipe', 'inherit'] });

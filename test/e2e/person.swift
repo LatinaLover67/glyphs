@@ -18,7 +18,8 @@ func look(_ path: String) -> String {
   for i in stride(from: 0, to: p.count, by: 4) {
     let r = Int(p[i]), g = Int(p[i + 1]), b = Int(p[i + 2])
     if r > 185 && g < 60 && b > 115 && b < 180 { sx += i / 4 % w; sy += i / 4 / w; n += 1 }
-    if r > 230 && g > 50 && g < 110 && b < 50 { orange += 1 }
+    // The Dock has orange icons of its own.
+    if r > 230 && g > 50 && g < 110 && b < 50 && i / 4 / w < h * 9 / 10 { orange += 1 }
     if r + g + b > 30 { lit += 1 }
   }
   let of = Double(max(n, 1))

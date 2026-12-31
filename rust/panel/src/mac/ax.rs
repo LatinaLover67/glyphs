@@ -189,7 +189,7 @@ impl Reader {
         }
         // SAFETY: both only set a switch in the app.
         let set = |name: &str| unsafe { AXUIElementSetAttributeValue(app, words(name).of(), cf::on()) } == 0;
-        if !set("AXManualAccessibility") && re!(r"(?i)chrome|chromium|microsoft edge|brave|opera|vivaldi|\/arc\.app").is(&cf::path_of(pid)) {
+        if !set("AXManualAccessibility") && re!(r"chrome|chromium|microsoft edge|brave|opera|vivaldi|\/arc\.app", "i").is(&cf::path_of(pid)) {
             set("AXEnhancedUserInterface");
         }
     }

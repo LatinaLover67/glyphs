@@ -1242,7 +1242,8 @@ mod tests {
         assert_eq!(r.log(&["speak"]), ["speak I am Glyphs."]);
         *r.0.natural.lock().unwrap() = Some(9);
         r.1.say("Two parts.".into(), Kind::Answer);
-        ms(120);
+        // A busy computer takes longer for it.
+        (0..40).take_while(|_| r.0.log.lock().unwrap().iter().filter(|l| l.starts_with("play")).count() < 3).for_each(|_| ms(50));
         assert_eq!(r.log(&["play", "speak"]), ["play 2", "play 2", "play 2 true"]);
         r.1.say("Two parts.".into(), Kind::Answer);
         ms(30);

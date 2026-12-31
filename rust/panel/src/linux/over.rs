@@ -1,8 +1,9 @@
 //! Shows on Linux what draw.rs paints: a small window for each picture, that clicks go through and the window manager
-//! knows nothing about. Without a desktop that can have see-through windows there is nothing to be seen.
+//! knows nothing about. Where no window can be see-through, each is cut to what is drawn on it.
 use super::{
     see::hide,
     tiles,
+    window::swallows,
     x::{Canvas, X, clear_visual, wayland},
 };
 use crate::{
@@ -16,9 +17,10 @@ use std::{
     sync::mpsc::{RecvTimeoutError, channel},
     time::{Duration, Instant},
 };
+use tiny_skia::Pixmap;
 use x11rb::{
     connection::Connection,
-    protocol::xproto::{ColormapAlloc, ConfigureWindowAux, ConnectionExt as _, CreateWindowAux, StackMode, Visualid, WindowClass},
+    protocol::xproto::{ColormapAlloc, ConfigureWindowAux, ConnectionExt as _, CreateWindowAux, Rectangle, StackMode, Visualid, WindowClass},
 };
 
 /// So many windows are kept for the next pictures. The trail needs new ones all the time.
@@ -31,6 +33,8 @@ struct Pane {
 
 struct Panes {
     x: Option<(X, Visualid, u32)>,
+    /// Nothing can be see-through here.
+    dull: bool,
     /// From the bottom to the top.
     shown: Vec<(Pane, Patch)>,
     spare: Vec<Pane>,
@@ -42,17 +46,20 @@ struct Panes {
 
 impl Panes {
     fn new() -> Panes {
-        let x = X::open().filter(|x| wayland() || x.composited()).and_then(|x| {
+        let x = X::open();
+        let dull = !wayland() && x.as_ref().is_some_and(|x| !x.composited());
+        // Where a window takes every click, one that points at a button would keep the user from pressing it.
+        let x = x.filter(|x| !swallows(x)).and_then(|x| {
             let v = clear_visual(&x)?;
             let map = x.c.generate_id().ok()?;
             x.c.create_colormap(ColormapAlloc::NONE, map, x.root, v).ok()?;
             Some((x, v, map))
         });
         if x.is_none() {
-            eprintln!("draw: nothing can be see-through here");
+            eprintln!("draw: nothing can be shown here");
         }
         let stays = std::env::var_os("HYPRLAND_INSTANCE_SIGNATURE").is_some();
-        Panes { x, shown: Vec::new(), spare: Vec::new(), private: true, stays, last: Instant::now() }
+        Panes { x, dull, shown: Vec::new(), spare: Vec::new(), private: true, stays, last: Instant::now() }
     }
 
     fn window(&mut self, p: &Patch) -> Result<Pane, String> {
@@ -129,6 +136,9 @@ impl Panes {
                 let _ = x.c.map_window(pane.win);
             }
             if !same || was.is_some_and(|w| w.opacity != p.opacity) {
+                if self.dull {
+                    x.cut(pane.win, Some(&inked(&p.image, p.opacity)));
+                }
                 pane.canvas.lay(x, pane.win, &p.image, p.opacity, None)?;
             }
             self.shown.push((pane, p));
@@ -141,6 +151,26 @@ impl Panes {
         }
         Ok(())
     }
+}
+
+/// Where a picture is more there than not, row by row.
+fn inked(p: &Pixmap, opacity: f32) -> Vec<Rectangle> {
+    let mut out: Vec<Rectangle> = Vec::new();
+    for (y, row) in p.pixels().chunks(p.width() as usize).enumerate() {
+        let is = |x: usize| row[x].alpha() as f32 * opacity >= 110.0;
+        let mut x = 0;
+        while x < row.len() {
+            let from = x;
+            while x < row.len() && is(x) {
+                x += 1;
+            }
+            if x > from {
+                out.push(Rectangle { x: from as i16, y: y as i16, width: (x - from) as u16, height: 1 });
+            }
+            x += 1;
+        }
+    }
+    out
 }
 
 impl above::Panes for Panes {
@@ -181,5 +211,20 @@ pub fn run() -> Result<(), String> {
         if more == Err(RecvTimeoutError::Disconnected) {
             return Ok(());
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_window_is_cut_to_what_is_on_it() {
+        let mut p = Pixmap::new(4, 2).unwrap();
+        for i in [1, 2, 7] {
+            p.pixels_mut()[i] = tiny_skia::PremultipliedColorU8::from_rgba(200, 0, 0, 200).unwrap();
+        }
+        let all: Vec<_> = inked(&p, 1.0).iter().map(|r| (r.x, r.y, r.width)).collect();
+        assert_eq!((all, inked(&p, 0.3).len()), (vec![(1, 0, 2), (3, 1, 1)], 0));
     }
 }

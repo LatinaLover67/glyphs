@@ -309,7 +309,8 @@ impl ApplicationHandler<Wish> for Loop {
                 a.page.wheel(by, a.now());
                 a.moving = true;
             }
-            WindowEvent::Focused(on) => a.focus(on),
+            // Closed, it may still get the keyboard for a moment.
+            WindowEvent::Focused(on) if on <= a.visible => a.focus(on),
             WindowEvent::Ime(Ime::Commit(t)) => a.write(&t),
             WindowEvent::KeyboardInput { event, .. } if event.state == ElementState::Pressed => {
                 let (vk, name) = keys::number(&event);

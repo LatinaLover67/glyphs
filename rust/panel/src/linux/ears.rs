@@ -104,6 +104,17 @@ impl Ears {
         self.say(Did { kind: Kind::Move, at: p, from: Some(from), ..Did::default() });
     }
 
+    /// It was this key of the user's, and so what the desktop says about somebody is no news.
+    pub fn key(&mut self, code: u32, t: f64) {
+        (self.moved, self.waiting) = (t, None);
+        let at = self.pointer.unwrap_or(Point { x: f64::NAN, y: f64::NAN });
+        self.say(Did { kind: Kind::Key, at, escape: code == 1, from: None, code: Some(code as i32 + 8) });
+    }
+    /// The same key goes up.
+    pub fn key_up(&mut self, t: f64) {
+        (self.moved, self.waiting) = (t, None);
+    }
+
     /// Somebody used the mouse or the keyboard, at this time.
     fn used(&mut self, sure: bool, t: f64) {
         if self.under > 0 || (!sure && t - self.acted < OURS) || t - self.moved < TOGETHER {
@@ -308,6 +319,24 @@ mod tests {
     }
     fn kinds(e: &mut Ears) -> Vec<Kind> {
         std::mem::take(&mut e.out).iter().map(|d| d.kind).collect()
+    }
+
+    #[test]
+    fn a_key_that_is_known_counts_once() {
+        let mut e = ears();
+        e.acting(None, 990.0);
+        e.key(1, 1000.0);
+        e.done(1001.0);
+        e.used(true, 1002.0);
+        e.tick(1100.0);
+        assert!(e.out.len() == 1 && e.out[0].escape && e.out[0].code == Some(9), "{:?}", e.out);
+        e.out.clear();
+        e.used(true, 1300.0);
+        e.key(30, 1301.0);
+        e.key_up(1380.0);
+        e.used(true, 1381.0);
+        e.tick(1500.0);
+        assert!(e.out.len() == 1 && !e.out[0].escape, "{:?}", e.out);
     }
 
     #[test]

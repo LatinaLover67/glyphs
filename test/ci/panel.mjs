@@ -92,8 +92,10 @@ if (what === 'pictures') {
   check('a picture is pasted', /^Picture\.(png|bmp)$/.test(image?.[0]) && image[2].length > 100, image?.slice(0, 2));
   clip({ text: 'two words' });
   await keys('^v');
+  for (let i = 0; i < 20 && (await ask('seen')).typed !== 'two words'; i++) await wait(100);
   check('text is pasted', (await ask('seen')).typed === 'two words', await ask('seen'));
   await keys('^z');
+  await wait(200);
   check('and taken back', (await ask('seen')).typed === '');
 
   const [[x, y]] = at()[0];

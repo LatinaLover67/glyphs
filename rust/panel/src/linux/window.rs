@@ -164,7 +164,7 @@ struct Here {
 
 /// GNOME and KDE look themselves where a window lets clicks through. The others rely on Xwayland for it, which says so since
 /// version 24.1. Before that, a window there takes every click, however empty it is.
-fn swallows(x: &X) -> bool {
+pub fn swallows(x: &X) -> bool {
     wayland() && !gnome() && !kde() && x.version() < 12_401_000
 }
 
@@ -177,8 +177,13 @@ impl Here {
     }
 
     fn go_to(&self) {
+        let away = if self.swallows && self.wanted && self.boxes.is_empty() { 20_000 } else { 0 };
+        let (x, y) = (self.at.0, self.at.1 + away);
         if let Some(w) = &self.win {
-            w.set_outer_position(PhysicalPosition::new(self.at.0, self.at.1));
+            w.set_outer_position(PhysicalPosition::new(x, y));
+        }
+        if let (Some((_, id)), true) = (&self.x, tiles::is_sway()) {
+            tiles::place(*id, x, y);
         }
     }
 
@@ -208,8 +213,8 @@ impl Here {
         }
         x.frame_through(*id, self.through || self.by_shape);
         tiles::plain_in_hypr();
-        if tiles::is_sway() {
-            tiles::place(*id, self.at.0, self.at.1);
+        if tiles::is_sway() || self.swallows {
+            self.go_to();
         } else if x.place(*id).is_some_and(|p| (p.x, p.y) != self.at) {
             self.go_to();
         }
@@ -226,9 +231,6 @@ impl Stage for Here {
         }
         self.at = (x, y);
         self.go_to();
-        if let (Some((_, id)), true) = (&self.x, tiles::is_sway()) {
-            tiles::place(*id, x, y);
-        }
         Ok(())
     }
     fn fit(&mut self, x: i32, y: i32, w: i32, h: i32) -> Done {
@@ -324,9 +326,8 @@ impl Stage for Here {
     fn boxes(&mut self, all: &[[i32; 4]]) -> bool {
         if self.by_shape && self.boxes != all {
             self.boxes = all.to_vec();
-            if let (true, true, Some(w)) = (self.swallows, self.wanted, &self.win) {
-                let away = if all.is_empty() { 20_000 } else { 0 };
-                w.set_outer_position(PhysicalPosition::new(self.at.0, self.at.1 + away));
+            if self.swallows && self.wanted {
+                self.go_to();
             }
             if let Some((x, id)) = &self.x {
                 x.takes(*id, all);

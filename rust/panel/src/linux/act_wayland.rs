@@ -68,6 +68,9 @@ const KEYBOARD: &str = "zwp_virtual_keyboard_v1";
 const POINTERS: &str = "zwlr_virtual_pointer_manager_v1";
 const KEYBOARDS: &str = "zwp_virtual_keyboard_manager_v1";
 const NOTIFIER: &str = "ext_idle_notifier_v1";
+const METHODS: &str = "zwp_input_method_manager_v2";
+const METHOD: &str = "zwp_input_method_v2";
+const GRAB: &str = "zwp_input_method_keyboard_grab_v2";
 const REMOTE: &str = "RemoteDesktop";
 
 /// As Linux itself counts them.
@@ -190,6 +193,18 @@ struct Free {
     cursors: Option<HashMap<u32, u32>>,
 }
 
+/// Every key of the user's comes here first while Glyphs works, and is handed on at once with a keyboard like theirs. So
+/// none is missed, however fast Glyphs types itself. Whoever writes Japanese has a program in this place already. Then it
+/// stays there, and the desktop only tells that somebody is typing.
+struct Grab {
+    method: u32,
+    keys: u32,
+    /// What hands them on, and whether it knows yet which keyboard it is.
+    keyboard: u32,
+    knows: bool,
+    down: HashSet<u32>,
+}
+
 enum Way {
     None,
     Free(Free),
@@ -209,6 +224,7 @@ pub struct OnWayland {
     ears: Ears,
     watch: Watch,
     way: Way,
+    grab: Option<Grab>,
     keys: Keymap,
     layout: Layout,
     keyboard: u32,
@@ -256,6 +272,7 @@ impl OnWayland {
             ears: Ears::default(),
             watch,
             way,
+            grab: None,
             keys: Keymap::default(),
             layout: Layout::default(),
             keyboard: 0,
@@ -330,6 +347,8 @@ impl OnWayland {
                     self.layout.take(kind, file, size);
                 }
             }
+            (METHOD, "unavailable") => self.let_keys_go(),
+            (GRAB, what) => self.key_of_user(what, e),
             ("ext_image_copy_capture_cursor_session_v1", "position") => {
                 let Way::Free(Free { cursors: Some(c), .. }) = &self.way else { return };
                 if let Some(s) = self.wl.screens().iter().find(|s| c.get(&e.id) == Some(&s.output)) {
@@ -337,6 +356,62 @@ impl OnWayland {
                     self.ears.at(p, true, e.at);
                 }
             }
+            _ => {}
+        }
+    }
+
+    fn take_keys(&mut self) {
+        let Way::Free(_) = &self.way else { return };
+        let (Some(methods), Some(keyboards)) = (self.wl.bind(METHODS, 1), self.wl.bind(KEYBOARDS, 1)) else { return };
+        let seat = self.wl.seat();
+        let method = self.wl.ask(methods, "get_input_method", &[A::U(seat), A::New(METHOD)]);
+        self.grab = Some(Grab { method, keys: 0, keyboard: 0, knows: false, down: HashSet::new() });
+        // Asked for more after it has said no, the desktop hangs up.
+        self.wl.roundtrip(500);
+        self.sort();
+        if let Some(g) = &mut self.grab {
+            g.keys = self.wl.ask(method, "grab_keyboard", &[A::New(GRAB)]);
+            g.keyboard = self.wl.ask(keyboards, "create_virtual_keyboard", &[A::U(seat), A::New(KEYBOARD)]);
+        }
+        if tracing() {
+            eprintln!("wayland: keys {}", if self.grab.is_some() { "come here first" } else { "are only noticed" });
+        }
+    }
+    fn let_keys_go(&mut self) {
+        let Some(g) = self.grab.take() else { return };
+        // No key of the user's stays down in the app that had it.
+        for k in g.down {
+            self.wl.ask(g.keyboard, "key", &[A::U(clock() as u32), A::U(k), A::U(0)]);
+        }
+        self.wl.ask(g.keys, "release", &[]);
+        self.wl.ask(g.method, "destroy", &[]);
+        self.wl.ask(g.keyboard, "destroy", &[]);
+    }
+    fn key_of_user(&mut self, what: &str, mut e: Heard) {
+        let Some(g) = self.grab.as_mut().filter(|g| g.keys == e.id) else { return };
+        let n = |i: usize| e.n(i) as u32;
+        match what {
+            "keymap" => {
+                let (kind, size) = (n(0), n(2));
+                if let super::wl::Got::H(file) = e.with.swap_remove(1) {
+                    self.wl.ask(g.keyboard, "keymap", &[A::U(kind), A::H(file.as_raw_fd()), A::U(size)]);
+                    g.knows = true;
+                }
+            }
+            "key" => {
+                let (time, code, down) = (n(1), n(2), n(3) != 0);
+                if g.knows {
+                    self.wl.ask(g.keyboard, "key", &[A::U(time), A::U(code), A::U(down.into())]);
+                }
+                if down {
+                    g.down.insert(code);
+                    self.ears.key(code, e.at);
+                } else {
+                    g.down.remove(&code);
+                    self.ears.key_up(e.at);
+                }
+            }
+            "modifiers" if g.knows => _ = self.wl.ask(g.keyboard, "modifiers", &[A::U(n(1)), A::U(n(2)), A::U(n(3)), A::U(n(4))]),
             _ => {}
         }
     }
@@ -678,6 +753,7 @@ impl Driver for OnWayland {
             Watch::Idle(i) => i.listen(on, t),
             Watch::None => {}
         }
+        if on { self.take_keys() } else { self.let_keys_go() }
         self.with_shell(|s, _| s.follow(on));
         self.unused = (!on && !self.looking).then_some(t);
         Ok(())

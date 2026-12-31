@@ -388,7 +388,7 @@ impl App {
             self.follow_installer(line.clone());
         }
         #[cfg(target_os = "linux")]
-        if self.o.real {
+        if self.o.real || self.o.proof.is_some() {
             self.ask_desktop();
         }
         // The system needs a moment to list what is installed. Asked now, nobody has to wait for it later.

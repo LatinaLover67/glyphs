@@ -221,6 +221,8 @@ pub fn check(app: &Arc<App>) -> (bool, Value) {
     step("interface", &|| if app.pane.ask(&[json!("seen")])["buttons"].is_array() { Ok("ready".into()) } else { Err("the panel did not appear".into()) });
     step("glass", &|| Ok(if app.live.see(|s| s.glass) && !super::pc::solid() { "real blur behind the panel" } else { "not available on this system, the panel is solid instead" }.into()));
     step("input control", &|| match app.hands().windows().len() {
+        // The desktop itself is no window there.
+        0 if cfg!(target_os = "macos") => Ok("ready, no window is open".into()),
         0 => Err("no windows were listed".into()),
         n => Ok(format!("ready, {n} windows")),
     });
