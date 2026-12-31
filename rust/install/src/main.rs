@@ -9,7 +9,7 @@ mod text;
 
 /// The tests of the shared parts look for the icons there.
 #[cfg(test)]
-mod panel {
+mod look {
     pub use crate::view::ICONS;
 }
 
