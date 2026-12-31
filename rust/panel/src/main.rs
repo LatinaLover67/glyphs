@@ -190,6 +190,8 @@ fn main() -> ExitCode {
             Ok(())
         }
         #[cfg(target_os = "linux")]
+        Some(app::WELCOME) => app::welcome(linux::welcome::run),
+        #[cfg(target_os = "linux")]
         Some("act") => linux::act(std::path::Path::new(args.get(1).map_or("", String::as_str))),
         #[cfg(any(windows, target_os = "linux"))]
         Some("proof") => app::run(&[], false, args.get(1).map(String::as_str)),

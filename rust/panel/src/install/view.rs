@@ -105,7 +105,7 @@ pub struct Page {
     pub back: bool,
     /// The way to the privacy policy is beside the foot.
     pub policy: bool,
-    /// Which of the three steps after installing.
+    /// Which of the steps after installing.
     pub step: Option<usize>,
     /// Light goes round the edge.
     pub busy: bool,
@@ -167,6 +167,8 @@ pub struct View {
     pub starts: bool,
     pub place: Field,
     pub place_words: String,
+    /// So many steps there are.
+    pub steps: usize,
     pub load_words: String,
     /// How much of the bar is filled, and how much it should be.
     pub bar: f64,
@@ -223,6 +225,7 @@ impl View {
             starts: true,
             place: Field::default(),
             place_words: String::new(),
+            steps: 3,
             load_words: String::new(),
             bar: 0.0,
             wanted: 0.0,
@@ -1008,8 +1011,8 @@ impl View {
         let dots = self.dots.now(now);
         if dots > 0.0 {
             let step = self.page.step.unwrap_or(9);
-            let wide: Vec<f32> = (0..3).map(|i| self.way(Hit::Bar, 10 + i as u8, if i == step { 20.0 } else { 6.0 }, 0.38, OUT)).collect();
-            let mut x = (W - wide.iter().sum::<f32>() - 14.0) / 2.0;
+            let wide: Vec<f32> = (0..self.steps).map(|i| self.way(Hit::Bar, 10 + i as u8, if i == step { 20.0 } else { 6.0 }, 0.38, OUT)).collect();
+            let mut x = (W - wide.iter().sum::<f32>() - 7.0 * (wide.len() - 1) as f32) / 2.0;
             let ink = self.inked();
             for (i, w) in wide.into_iter().enumerate() {
                 let on = self.way(Hit::Bar, 20 + i as u8, (i <= step && step < 9) as u8 as f32, 0.26, OUT);

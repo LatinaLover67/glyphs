@@ -103,7 +103,7 @@ struct Loop {
     clicked: Option<(Instant, (f32, f32))>,
 }
 
-fn icon() -> Option<Icon> {
+pub fn icon() -> Option<Icon> {
     let p = Pixmap::decode_png(include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/icon.png"))).ok()?;
     let plain = p.pixels().iter().flat_map(|c| {
         let c = c.demultiply();

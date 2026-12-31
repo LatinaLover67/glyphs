@@ -37,6 +37,8 @@ pub mod pictures;
 pub mod ports;
 #[cfg(any(windows, target_os = "linux"))]
 pub mod proof;
+#[cfg(any(windows, target_os = "linux"))]
+pub mod said;
 pub mod server;
 pub mod session;
 pub mod setup;
@@ -57,6 +59,10 @@ pub mod wic;
 pub const HIDDEN: &str = "--hidden";
 /// The installer asks the Glyphs that is running to close, before it puts a new one in its place.
 pub const QUIT: &str = "--quit";
+
+/// The window with the first steps, as a program of its own.
+#[cfg(unix)]
+pub const WELCOME: &str = "welcome";
 
 /// A key of the desktop that starts a command begins to listen with this, and ends it with the next one.
 pub const TALK: &str = "--talk";
@@ -121,6 +127,19 @@ fn folders() -> Result<(std::path::PathBuf, std::path::PathBuf), String> {
 fn folders() -> Result<(std::path::PathBuf, std::path::PathBuf), String> {
     let d = crate::linux::apps::place("XDG_CONFIG_HOME", ".config").join("Glyphs");
     Ok((d.clone(), d))
+}
+
+/// What the window with the first steps has to know: where the settings are, and whether it is dark.
+#[cfg(target_os = "linux")]
+pub fn welcome(run: impl FnOnce(&std::path::Path, bool) -> Result<(), String>) -> Result<(), String> {
+    let dir = folders()?.0;
+    let all: serde_json::Value = std::fs::read(dir.join("settings.json")).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+    let dark = match all["theme"].as_str() {
+        Some("dark") => true,
+        Some("light") => false,
+        _ => pc::is_dark(),
+    };
+    run(&dir, dark)
 }
 
 /// Glyphs itself. `proof` is a folder for a test, which gets a profile of its own there.

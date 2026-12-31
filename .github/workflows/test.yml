@@ -437,7 +437,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, windows-2025, macos-15]
+        include:
+          - { name: Linux, os: ubuntu-24.04 }
+          - { name: Windows, os: windows-2025 }
+          # Looked through on Linux, because the machines with macOS are always busy. Nothing of it is run here.
+          - { name: macOS, os: ubuntu-24.04, target: aarch64-apple-darwin }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     defaults:
@@ -457,14 +461,21 @@ jobs:
           node rust/build.mjs --only-font
           cd rust/panel
           cp Cargo.lock before.lock; cargo metadata --format-version 1 > /dev/null; if ! cmp -s Cargo.lock before.lock; then xz -9ec Cargo.lock | base64 -w 510 > ../../lock.txt; split -n l/2 -d ../../lock.txt ../../lock.; fi; rm before.lock
-          cargo clippy --all-targets -- -D warnings > ../../types.txt 2>&1 || BAD=1
+          if [ -n "${{ matrix.target }}" ]; then
+            rustup target add ${{ matrix.target }} > /dev/null 2>&1
+            # What is written in C is left out: it says nothing about ours.
+            printf '%s\n' '#!/bin/sh' 'while [ $# -gt 0 ]; do [ "$1" = -o ] && : > "$2"; shift; done' > /tmp/cc; printf '%s\n' '#!/bin/sh' 'for a; do case "$a" in *.a) : > "$a";; esac; done' > /tmp/ar; chmod +x /tmp/cc /tmp/ar
+            export CC_aarch64_apple_darwin=/tmp/cc AR_aarch64_apple_darwin=/tmp/ar
+            set -- --target ${{ matrix.target }}
+          fi
+          cargo clippy "$@" --all-targets -- -D warnings > ../../types.txt 2>&1 || BAD=1
           cd ../..
           [ -z "$BAD" ] && echo good >> types.txt
-          node test/ci/report.mjs "Types $RUNNER_OS" types.txt
+          node test/ci/report.mjs "Types ${{ matrix.name }}" types.txt
           test -z "$BAD"
-      - if: always() && runner.os == 'Linux'
+      - if: always() && matrix.name == 'Linux'
         run: if [ -e lock.txt ]; then node test/ci/report.mjs Lock1 lock.00; fi
-      - if: always() && runner.os == 'Linux'
+      - if: always() && matrix.name == 'Linux'
         run: if [ -e lock.txt ]; then node test/ci/report.mjs Lock2 lock.01; fi
 
   panel:

@@ -411,6 +411,25 @@ impl App {
             });
         }
         of(&self.updater).start();
+        // Where another program has installed it, its first start goes through the first steps.
+        #[cfg(unix)]
+        if self.o.real && !self.o.hidden && !p.welcomed {
+            self.follow_installer(super::WELCOME.into());
+            let a = self.clone();
+            aside(move || {
+                loop {
+                    let list = pc::permissions();
+                    let Some(s) = a.setup.lock().unwrap().clone() else { return };
+                    s.allows(&list);
+                    // macOS tells nobody when something was allowed there.
+                    if cfg!(target_os = "linux") {
+                        return;
+                    }
+                    std::thread::sleep(Duration::from_millis(1500));
+                }
+            });
+            return Ok(());
+        }
         if !self.o.hidden {
             self.pane.show(true);
         }
@@ -623,6 +642,16 @@ impl App {
             Wish::Cancel => self.brain().cancel(),
             Wish::Voice => aside(move || of(&a.hearing).install()),
             Wish::Open => self.pane.show(true),
+            #[cfg(unix)]
+            Wish::Allow(id) => aside(move || {
+                let list = pc::allow(&id).ok().flatten().and_then(|l| l.as_array().cloned());
+                let list = list.unwrap_or_else(pc::permissions);
+                if let Some(s) = &*a.setup.lock().unwrap() {
+                    s.allows(&list);
+                }
+            }),
+            #[cfg(unix)]
+            Wish::Done => _ = self.set(&json!({ "welcomed": true })),
         }
     }
 

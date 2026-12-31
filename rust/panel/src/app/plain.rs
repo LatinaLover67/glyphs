@@ -1,12 +1,11 @@
 //! Glyphs for whoever has the screen read to them. What the panel draws says nothing to a screen reader, so this window is
 //! made of the usual fields and buttons of Windows, which every one of them knows.
 use super::{
-    live::{Role, State},
     pane::Other,
-    whole::{App, Side},
+    said::{BUTTONS, Said},
+    whole::App,
 };
 use crate::mind::ui::Rect;
-use serde_json::{Value, json};
 use std::{
     cell::RefCell,
     sync::{
@@ -28,63 +27,17 @@ const SHOW: u32 = WM_APP + 1;
 const SAID: usize = 11;
 const TEXT: usize = 12;
 const STATUS: usize = 13;
-/// What stands on each button, and what it does.
-const BUTTONS: [(&str, &str); 9] = [
-    ("&Send", "send"),
-    ("S&top", "agent:stop"),
-    ("Allo&w", "yes"),
-    ("&Don’t allow", "no"),
-    ("Hand &back", "agent:resume"),
-    ("&New conversation", "agent:new"),
-    ("&Talk", "voice:toggle"),
-    ("&Connect Claude", "claude:connect"),
-    ("S&ettings", "settings"),
-];
 const FIRST: usize = 20;
 
 struct Here {
-    app: Arc<App>,
+    s: Said,
     win: HWND,
-    told: String,
-    status: String,
-    may: Vec<bool>,
 }
 
 thread_local! {
     static HERE: RefCell<Option<Here>> = const { RefCell::new(None) };
 }
 static WIN: AtomicIsize = AtomicIsize::new(0);
-
-/// What has been said, one line for each.
-fn all_said(s: &State) -> String {
-    let mut out: String = s.messages.iter().map(|m| format!("{}: {}\r\n", match m.role { Role::User => "You", _ => "Glyphs" }, m.text.replace('\n', "\r\n"))).collect();
-    if let Some(q) = &s.question {
-        out += &format!("Glyphs asks: {} {}\r\n", q.text, q.options.join(", "));
-    }
-    out
-}
-
-fn status(s: &State) -> String {
-    match (&s.approval, s.claude.status) {
-        (Some(a), _) => format!("May Glyphs do this? {}. {} {}", a.action, a.detail.as_deref().unwrap_or(""), a.reason),
-        (_, "ready") if s.status.is_empty() => "Ready".into(),
-        (_, "ready") => s.status.clone(),
-        _ => "Connect Claude to start.".into(),
-    }
-}
-
-/// Which buttons can be used now.
-fn usable(s: &State) -> Vec<bool> {
-    use super::live::Phase::*;
-    let busy = s.phase != Idle;
-    BUTTONS.iter().map(|b| match b.1 {
-        "agent:stop" => busy,
-        "yes" | "no" => s.approval.is_some(),
-        "agent:resume" => matches!(s.phase, User | Paused),
-        "claude:connect" => s.claude.status != "ready",
-        _ => true,
-    }).collect()
-}
 
 fn read(win: HWND) -> String {
     // SAFETY: the room is as long as it says.
@@ -100,66 +53,30 @@ fn child(win: HWND, id: usize) -> HWND {
 }
 
 impl Here {
-    fn ask(&self, what: &str, with: Vec<Value>) {
-        let (app, what) = (self.app.clone(), what.to_owned());
-        std::thread::spawn(move || {
-            if let Err(e) = app.ask(Side::Panel, &what, &with) {
-                eprintln!("plain: {e}");
-            }
-        });
-    }
-
     fn press(&mut self, n: usize) {
-        let what = BUTTONS[n].1;
-        match what {
-            "send" => {
-                let field = child(self.win, TEXT);
-                let text = read(field);
-                if text.trim().is_empty() {
-                    return;
-                }
-                let question = self.app.live.see(|s| s.question.as_ref().map(|q| q.id.clone()));
-                match question {
-                    Some(id) => self.ask("agent:answer", vec![json!(id), json!(text)]),
-                    None => self.ask("agent:send", vec![json!(text)]),
-                }
-                let _ = unsafe { SetWindowTextW(field, w!("")) };
-            }
-            "yes" | "no" => {
-                if let Some(id) = self.app.live.see(|s| s.approval.as_ref().map(|a| a.id.clone())) {
-                    self.ask("agent:approve", vec![json!(id), json!(what == "yes")]);
-                }
-            }
-            "settings" => self.app.settings_by_file(),
-            what => self.ask(what, Vec::new()),
+        let field = child(self.win, TEXT);
+        if self.s.press(n, &read(field)) {
+            let _ = unsafe { SetWindowTextW(field, w!("")) };
         }
     }
 
-    /// Several times a second. Only what has changed is touched, or the reader would begin anew each time.
+    /// Several times a second.
     fn follow(&mut self) {
-        let (said, now, may) = self.app.live.see(|s| (all_said(s), status(s), usable(s)));
+        let c = self.s.changes();
         // SAFETY: our own fields, on their own thread.
         unsafe {
-            if said != self.told {
-                let _ = SetWindowTextW(child(self.win, SAID), &HSTRING::from(said.as_str()));
+            if let Some(said) = c.said {
+                let _ = SetWindowTextW(child(self.win, SAID), &HSTRING::from(said.replace('\n', "\r\n")));
                 SendMessageW(child(self.win, SAID), WM_VSCROLL, Some(WPARAM(SB_BOTTOM.0 as usize)), None);
-                // What is new is read aloud as well.
-                let last = said.trim_end().rsplit("\r\n").next().unwrap_or_default();
-                let _ = SetWindowTextW(child(self.win, STATUS), &HSTRING::from(last));
-                NotifyWinEvent(EVENT_OBJECT_LIVEREGIONCHANGED, child(self.win, STATUS), OBJID_CLIENT.0, 0);
-                self.told = said;
-            } else if now != self.status {
-                let _ = SetWindowTextW(child(self.win, STATUS), &HSTRING::from(now.as_str()));
-                NotifyWinEvent(EVENT_OBJECT_LIVEREGIONCHANGED, child(self.win, STATUS), OBJID_CLIENT.0, 0);
-                self.status = now;
             }
-            for (i, on) in may.iter().enumerate() {
-                if self.may.get(i) != Some(on) {
-                    let _ = EnableWindow(child(self.win, FIRST + i), *on);
-                }
+            if let Some(now) = c.status {
+                let _ = SetWindowTextW(child(self.win, STATUS), &HSTRING::from(now));
+                NotifyWinEvent(EVENT_OBJECT_LIVEREGIONCHANGED, child(self.win, STATUS), OBJID_CLIENT.0, 0);
+            }
+            for (i, on) in c.may {
+                let _ = EnableWindow(child(self.win, FIRST + i), on);
             }
         }
-        self.may = may;
         self.place();
     }
 
@@ -169,7 +86,7 @@ impl Here {
         let there = unsafe { GetWindowRect(self.win, &mut r).is_ok() && IsWindowVisible(self.win).as_bool() };
         let front = unsafe { GetForegroundWindow() } == self.win;
         let r = Rect { x: r.left as f64, y: r.top as f64, width: (r.right - r.left) as f64, height: (r.bottom - r.top) as f64 };
-        self.app.pane.place(if there { vec![r] } else { Vec::new() }, there && front);
+        self.s.app.pane.place(if there { vec![r] } else { Vec::new() }, there && front);
     }
 
     fn arrange(&self) {
@@ -206,7 +123,7 @@ extern "system" fn heard(win: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT
         WM_COMMAND if (FIRST..FIRST + BUTTONS.len()).contains(&(wp.0 & 0xffff)) => with(&mut |h| h.press((wp.0 & 0xffff) - FIRST)),
         // Enter, wherever the keyboard is.
         WM_COMMAND if wp.0 & 0xffff == IDOK.0 as usize => with(&mut |h| h.press(0)),
-        WM_CLOSE => with(&mut |h| h.ask("panel:hide", Vec::new())),
+        WM_CLOSE => with(&mut |h| h.s.ask("panel:hide", Vec::new())),
         SHOW => unsafe {
             let _ = ShowWindow(win, [SW_HIDE, SW_SHOWNOACTIVATE, SW_SHOWNORMAL][wp.0.min(2)]);
             if wp.0 == 2 {
@@ -244,7 +161,7 @@ fn work(app: Arc<App>) -> Result<()> {
             let _ = SetWindowDisplayAffinity(win, WDA_EXCLUDEFROMCAPTURE);
         }
         let pane = app.pane.clone();
-        let here = Here { app, win, told: String::new(), status: String::new(), may: Vec::new() };
+        let here = Here { s: Said::new(app), win };
         here.arrange();
         HERE.set(Some(here));
         WIN.store(win.0 as isize, Ordering::SeqCst);
@@ -280,22 +197,4 @@ pub fn open(app: &Arc<App>) {
             eprintln!("plain: {e}");
         }
     });
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::app::live::{Live, Question};
-
-    #[test]
-    fn everything_the_panel_shows_is_there_in_words() {
-        let l = Live::new(State::default(), |_| {});
-        l.say(Role::User, "Hi", None, Vec::new());
-        l.change(|s| s.question = Some(Question { id: "1".into(), text: "Which one?".into(), options: vec!["A".into(), "B".into()] }));
-        l.see(|s| {
-            assert_eq!(all_said(s), "You: Hi\r\nGlyphs asks: Which one? A, B\r\n");
-            assert_eq!(status(s), "Connect Claude to start.");
-            assert_eq!(usable(s).iter().filter(|u| **u).count(), 5);
-        });
-    }
 }

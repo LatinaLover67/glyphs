@@ -32,38 +32,54 @@ pub fn pack(args: &[String]) -> Result<(), String> {
     std::fs::write(out, all).map_err(|e| e.to_string())
 }
 
+/// Nothing is done, only shown.
+struct Nowhere;
+impl job::System for Nowhere {
+    fn free(&self, _: &Path) -> Option<u64> {
+        None
+    }
+    fn link(&self, _: &Path, _: &Path, _: &str) -> Result<(), parcel::Trouble> {
+        Ok(())
+    }
+    fn target(&self, _: &Path) -> Option<std::path::PathBuf> {
+        None
+    }
+    fn entry(&self, _: &str) -> Option<job::Entry> {
+        None
+    }
+    fn list(&self, _: &str, _: &job::Entry) -> Result<(), parcel::Trouble> {
+        Ok(())
+    }
+    fn unlist(&self, _: &str) {}
+    fn forget(&self, _: &Path) {}
+    fn quit(&self, _: &Path) {}
+    fn running(&self, _: &Path) -> Vec<u32> {
+        Vec::new()
+    }
+    fn kill(&self, _: u32) {}
+}
+
+#[cfg(unix)]
+pub use {
+    flow::{Flow, Todo},
+    view::{H, ROOM, ROUND, W},
+};
+/// The pages for the first start, where another program has installed it. `dir` has the settings.
+#[cfg(unix)]
+pub fn first(dir: &Path, k: f32, dark: bool) -> Flow {
+    let job = job::Job::new(std::sync::Arc::new(Nowhere), job::Places { data: dir.into(), ..Default::default() }, dir.into());
+    let motion = job.setting("motion").unwrap_or_default();
+    view::quiet(motion == "off" || motion == "system" && crate::app::pc::still());
+    let about = flow::About { version: env!("CARGO_PKG_VERSION").into(), size: 0, present: None, removing: false, first: true, windows: "" };
+    Flow::new(view::View::new(k, dark, false, POLICY), job, about)
+}
+
 /// `pages <folder> <scale> <dark|light> [removing]`: every page as a picture.
 pub fn pages(args: &[String]) -> Result<(), String> {
     let [to, scale, dark, more @ ..] = args else { return Err("pages <folder> <scale> <dark|light> [removing]".into()) };
-    /// Nothing is done, only shown.
-    struct Nowhere;
-    impl job::System for Nowhere {
-        fn free(&self, _: &Path) -> Option<u64> {
-            None
-        }
-        fn link(&self, _: &Path, _: &Path, _: &str) -> Result<(), parcel::Trouble> {
-            Ok(())
-        }
-        fn target(&self, _: &Path) -> Option<std::path::PathBuf> {
-            None
-        }
-        fn entry(&self, _: &str) -> Option<job::Entry> {
-            None
-        }
-        fn list(&self, _: &str, _: &job::Entry) -> Result<(), parcel::Trouble> {
-            Ok(())
-        }
-        fn unlist(&self, _: &str) {}
-        fn forget(&self, _: &Path) {}
-        fn quit(&self, _: &Path) {}
-        fn running(&self, _: &Path) -> Vec<u32> {
-            Vec::new()
-        }
-        fn kill(&self, _: u32) {}
-    }
     let job = job::Job::new(std::sync::Arc::new(Nowhere), job::Places::default(), "C:\\Users\\You\\AppData\\Local\\Programs\\Glyphs".into());
     let view = view::View::new(scale.parse().map_err(|_| "that is no scale")?, dark == "dark", true, POLICY);
-    let about = flow::About { version: env!("CARGO_PKG_VERSION").into(), size: 30 << 20, present: None, removing: !more.is_empty(), windows: "Windows 11" };
+    let about = flow::About { version: env!("CARGO_PKG_VERSION").into(), size: 30 << 20, present: None, removing: !more.is_empty(), first: false, windows: "Windows 11" };
     flow::pictures(flow::Flow::new(view, job, about), Path::new(to))
 }
 
@@ -184,7 +200,7 @@ fn start<'a>(args: &'a [String], given: &impl Fn(&str) -> Option<&'a str>, quiet
         seconds: given("for").and_then(|s| s.parse().ok()),
         at: given("at").and_then(|a| a.split_once(',')).and_then(|(x, y)| Some((x.parse().ok()?, y.parse().ok()?))),
     };
-    let about = flow::About { version: parcel.map_or(String::new(), |p| p.version.clone()), size: parcel.map_or(0, Parcel::size), present, removing, windows: sys::windows() };
+    let about = flow::About { version: parcel.map_or(String::new(), |p| p.version.clone()), size: parcel.map_or(0, Parcel::size), present, removing, first: false, windows: sys::windows() };
     window::run(if removing { "Remove Glyphs" } else { "Glyphs" }, how, parcel, move |k, glass| flow::Flow::new(view::View::new(k, dark, glass, POLICY), job, about)).map_err(|e| Trouble::Said(e.message()))
 }
 

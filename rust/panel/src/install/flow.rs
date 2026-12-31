@@ -12,7 +12,7 @@ use crate::{page::INKS, paint::Rgba};
 use std::sync::atomic::Ordering::SeqCst;
 
 const FITTING: &str = "That one is needed for other things. Right Ctrl, F1 to F24, Insert, Pause and Scroll Lock can be used.";
-const WAITS: &str = "It waits beside the clock.";
+const WAITS: &str = if cfg!(target_os = "macos") { "It waits in the menu bar." } else { "It waits beside the clock." };
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Work {
@@ -49,6 +49,18 @@ impl Part {
     }
 }
 
+/// Something that the system has to allow.
+#[derive(Default)]
+struct Ask {
+    id: String,
+    title: String,
+    why: String,
+    /// What the button says. Empty: there is nothing to press.
+    button: String,
+    /// Allowed, or put off by the user.
+    settled: bool,
+}
+
 pub struct Flow {
     pub view: View,
     pub job: Job,
@@ -78,6 +90,9 @@ pub struct Flow {
     claude: Part,
     plan: String,
     voice: Part,
+    asks: Vec<Ask>,
+    /// Nothing is installed here, only set up.
+    first: bool,
     /// When to go on by itself.
     after: f64,
     now: f64,
@@ -88,6 +103,8 @@ pub struct About {
     pub size: u64,
     pub present: Option<String>,
     pub removing: bool,
+    /// It is installed already, and this is its first start.
+    pub first: bool,
     pub windows: &'static str,
 }
 
@@ -128,9 +145,12 @@ impl Flow {
             claude: Part::default(),
             plan: String::new(),
             voice: Part::default(),
+            asks: Vec::new(),
+            first: a.first,
             after: f64::MAX,
             now: 0.0,
         };
+        me.line = a.first;
         if me.removing { me.removal() } else { me.welcome() }
         me
     }
@@ -143,6 +163,15 @@ impl Flow {
         let now = &self.version;
         let page = Page { name: "welcome", policy: true, ..Page::default() };
         let settings = "Your settings stay as they are.";
+        if self.first {
+            return self.view.show(Page {
+                title: "Glyphs".into(),
+                words: "It sees your screen and does things for you, with your own mouse and keyboard.".into(),
+                yes: "Set up",
+                foot: format!("Version {now}"),
+                ..page
+            });
+        }
         self.view.show(match &self.present {
             None => Page {
                 title: "Glyphs".into(),
@@ -354,8 +383,23 @@ impl Flow {
                 self.voice = Part { status: word(1), done: number(2), total: number(3), error: word(4) };
                 match name {
                     "key" => self.hold_to_talk(),
+                    "allow" => {}
                     "done" => self.done(),
                     _ => {}
+                }
+            }
+            "allow" => {
+                let settled = word(5) == "granted";
+                let new = Ask { id: word(1), title: word(2), why: word(3), button: word(4), settled };
+                match self.asks.iter_mut().find(|a| a.id == new.id) {
+                    // What was put off stays so.
+                    Some(a) => *a = Ask { settled: settled || a.settled, ..new },
+                    None if !settled && !new.button.is_empty() => self.asks.push(new),
+                    None => {}
+                }
+                self.view.steps = if self.asks.is_empty() { 3 } else { 4 };
+                if name == "allow" {
+                    self.permit();
                 }
             }
             "claude" => {
@@ -432,9 +476,31 @@ impl Flow {
         }
     }
 
-    /// 3: Claude, which does the thinking. The user signs in in the browser, on the page from Anthropic.
+    /// What the system wants to be asked for, one after the other. Most systems want nothing.
+    fn permit(&mut self) {
+        let Some(a) = self.asks.iter().find(|a| !a.settled) else { return self.brain() };
+        // Only the system itself knows such buttons.
+        let yes = match a.button.as_str() {
+            "Add extension" => "Add extension",
+            "Open settings" => "Open settings",
+            _ => "Allow",
+        };
+        self.view.show(Page {
+            name: "allow",
+            step: Some(2),
+            back: true,
+            title: a.title.clone(),
+            words: a.why.clone(),
+            yes: if a.button.is_empty() { "Next" } else { yes },
+            no: if a.button.is_empty() { "" } else { "Later" },
+            foot: "You can change this in its settings.".into(),
+            ..Page::default()
+        });
+    }
+
+    /// The last one: Claude, which does the thinking. The user signs in in the browser, on the page from Anthropic.
     fn brain(&mut self) {
-        let p = Page { step: Some(2), busy: true, ..Page::default() };
+        let p = Page { step: Some(self.view.steps - 1), busy: true, ..Page::default() };
         let c = &self.claude;
         let page = match c.status.as_str() {
             "unsupported" => return self.done(),
@@ -578,6 +644,7 @@ impl Flow {
             (Hit::Key(i), _) => self.hold(KEYS[i].0),
             (Hit::Yes | Hit::Back, "options") => self.chosen(),
             (Hit::Yes | Hit::Back, "privacy") | (Hit::Back, "removal") => self.welcome(),
+            (Hit::Yes, "welcome") if self.first => self.tint(),
             (Hit::Yes, "welcome") => {
                 let fresh = self.present.as_ref().is_none_or(|p| newer(&self.version, p));
                 self.work(if fresh { Work::Install } else { Work::Repair });
@@ -596,11 +663,22 @@ impl Flow {
                 if !["ready", "downloading"].contains(&self.voice.status.as_str()) {
                     self.tell("voice");
                 }
-                self.brain();
+                self.permit();
             }
             (Hit::No, "key") => {
                 self.wants_voice = false;
-                self.brain();
+                self.permit();
+            }
+            (Hit::Yes | Hit::No, "allow") => {
+                if let Some(a) = self.asks.iter_mut().find(|a| !a.settled) {
+                    if h == Hit::No || a.button.is_empty() {
+                        a.settled = true;
+                        self.permit();
+                    } else {
+                        let what = format!("allow {}", a.id);
+                        self.tell(what);
+                    }
+                }
             }
             (Hit::Back, _) => self.hold_to_talk(),
             (Hit::Yes, "claude") => {
@@ -623,6 +701,29 @@ impl Flow {
                 self.tint();
             }
             _ => self.close(),
+        }
+    }
+    /// A key by its number, and by its name in the settings. For systems on which nothing is installed here.
+    #[cfg(unix)]
+    pub fn key(&mut self, vk: u16, name: &str, shift: bool) {
+        let read = self.view.page().on == On::Read;
+        match vk {
+            0x1b => self.escape(),
+            0x09 => self.view.tab(shift),
+            0x0d | 0x20 => {
+                if let Some(h) = self.view.focused().or(self.view.main()) {
+                    self.hit(h);
+                }
+            }
+            0x28 if read => self.view.wheel(60.0),
+            0x26 if read => self.view.wheel(-60.0),
+            0x22 if read => self.view.wheel(260.0),
+            0x21 if read => self.view.wheel(-260.0),
+            0x25 | 0x26 => self.view.tab(true),
+            0x27 | 0x28 => self.view.tab(false),
+            0x10 | 0x5b | 0x5c => {}
+            _ if self.view.page().name == "key" => self.pressed(name),
+            _ => {}
         }
     }
     pub fn escape(&mut self) {
@@ -755,7 +856,7 @@ mod tests {
 
     fn flow(name: &str, present: Option<&str>, removing: bool) -> (std::path::PathBuf, Flow) {
         let (d, _, job) = place(name);
-        let a = About { version: "0.25.0".into(), size: 30 << 20, present: present.map(Into::into), removing, windows: "Windows 11" };
+        let a = About { version: "0.25.0".into(), size: 30 << 20, present: present.map(Into::into), removing, first: name == "first start", windows: "Windows 11" };
         (d, Flow::new(View::new(1.0, false, true, "Hello\n# Head\n- point"), job, a))
     }
     fn run(f: &mut Flow, seconds: f64) {
@@ -833,6 +934,35 @@ mod tests {
         f.hit(Hit::Yes);
         assert_eq!(did(&mut f), [say("open"), Todo::End]);
         std::fs::remove_dir_all(d).unwrap();
+    }
+
+    #[test]
+    fn a_first_start_asks_for_what_the_system_wants() {
+        let (_, mut f) = flow("first start", None, false);
+        run(&mut f, 0.5);
+        assert_eq!((page(&f).1.as_str(), f.view.page().yes), ("Glyphs", "Set up"));
+        f.heard("claude\tabsent\t0\t168600000\t\t");
+        f.heard("allow\tcontrol\tSeeing\tIt asks you.\tAllow\tunknown");
+        f.heard("allow\tkeyboard\tThe key\tTo hear it.\tAllow\tunknown");
+        f.heard("allow\tmicrophone\tMicrophone\tTo hear you.\t\tgranted");
+        f.hit(Hit::Yes);
+        run(&mut f, 0.5);
+        assert_eq!((page(&f).0, f.view.steps), ("colour", 4));
+        f.hit(Hit::Yes);
+        run(&mut f, 0.5);
+        f.hit(Hit::No);
+        run(&mut f, 0.5);
+        assert_eq!(page(&f), ("allow", "Seeing".into()));
+        f.hit(Hit::Yes);
+        assert_eq!(did(&mut f), [say("allow control")]);
+        f.heard("allow\tcontrol\tSeeing\tIt asks you.\tTake back\tgranted");
+        assert_eq!(page(&f), ("allow", "The key".into()));
+        f.hit(Hit::No);
+        run(&mut f, 0.5);
+        assert_eq!((page(&f).0, f.view.page().step), ("claude", Some(3)));
+        f.lost();
+        run(&mut f, 0.5);
+        assert_eq!(page(&f).0, "lost");
     }
 
     #[test]

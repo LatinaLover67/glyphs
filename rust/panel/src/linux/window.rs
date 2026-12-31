@@ -498,6 +498,7 @@ impl ApplicationHandler<Wish> for Loop {
                 let a = self.app.insert(App::new(here, k));
                 say("ready", json!([a.sys.glass()]));
                 self.there.take().into_iter().for_each(|f| f());
+                std::thread::spawn(|| super::tools::when_read_aloud(|| say("reader", json!([]))));
             }
             Err(e) => {
                 self.failed = Some(e);

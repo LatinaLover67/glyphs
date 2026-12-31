@@ -30,6 +30,7 @@ pub mod tiles;
 pub mod tools;
 pub mod tray;
 pub mod window;
+pub mod welcome;
 mod wl;
 pub mod x;
 

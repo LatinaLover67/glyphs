@@ -24,6 +24,13 @@ pub fn is_ours(pid: u32) -> bool {
     OURS.lock().unwrap().contains(&pid)
 }
 
+/// One that was started without a `Part`.
+#[cfg(unix)]
+pub fn ours(pid: u32, on: bool) {
+    let mut all = OURS.lock().unwrap();
+    if on { all.insert(pid) } else { all.remove(&pid) };
+}
+
 /// How it is made.
 pub struct Kind {
     pub name: &'static str,
