@@ -25,7 +25,7 @@ use std::{
 type P = *mut c_void;
 
 macro_rules! gtk {
-    ($($lib:ident: $($name:ident($($a:ty),*) $(-> $r:ty)?;)*)*) => {
+    ($($lib:ident { $($name:ident($($a:ty),*) $(-> $r:ty)?;)* })*) => {
         struct Gtk { $($($name: unsafe extern "C" fn($($a),*) $(-> $r)?,)*)* _all: Vec<Library> }
         impl Gtk {
             fn open() -> Result<Gtk, String> {
@@ -38,7 +38,7 @@ macro_rules! gtk {
     };
 }
 gtk! {
-    gtk_3:
+    gtk_3 {
         gtk_init_check(P, P) -> c_int;
         gtk_main();
         gtk_window_new(c_int) -> P;
@@ -76,15 +76,19 @@ gtk! {
         gtk_widget_get_window(P) -> P;
         gtk_widget_grab_focus(P);
         gtk_widget_get_accessible(P) -> P;
-    gdk_3:
+    }
+    gdk_3 {
         gdk_set_allowed_backends(*const c_char);
         gdk_x11_window_get_xid(P) -> std::ffi::c_ulong;
-    gobject:
+    }
+    gobject {
         g_signal_connect_data(P, *const c_char, *const c_void, P, P, c_int) -> std::ffi::c_ulong;
         g_signal_lookup(*const c_char, usize) -> c_uint;
         g_type_from_name(*const c_char) -> usize;
-    glib:
+    }
+    glib {
         g_timeout_add(c_uint, extern "C" fn(P) -> c_int, P) -> c_uint;
+    }
 }
 type Emit = unsafe extern "C" fn(P, *const c_char, ...);
 
