@@ -19,7 +19,7 @@ use objc2_app_kit::{
     NSEventType, NSImage, NSImageResizingMode, NSPanel, NSResponder, NSScreen, NSTextInputClient, NSTrackingArea, NSTrackingAreaOptions, NSView, NSVisualEffectBlendingMode, NSVisualEffectMaterial, NSVisualEffectState,
     NSVisualEffectView, NSWindow, NSWindowAnimationBehavior, NSWindowCollectionBehavior, NSWindowDelegate, NSWindowSharingType, NSWindowStyleMask, NSWindowTitleVisibility,
 };
-use objc2_foundation::{NSAppleEventManager, NSArray, NSAttributedString, NSEdgeInsets, NSNotFound, NSNotification, NSPoint, NSRange, NSRangePointer, NSRect, NSSize, NSString, NSUInteger};
+use objc2_foundation::{NSAppleEventDescriptor, NSAppleEventManager, NSArray, NSAttributedString, NSEdgeInsets, NSNotFound, NSNotification, NSPoint, NSRange, NSRangePointer, NSRect, NSSize, NSString, NSUInteger};
 use objc2_quartz_core::{CALayer, CATransaction};
 use std::{
     any::Any,
@@ -162,7 +162,14 @@ define_class!(
         #[unsafe(method(applicationDidFinishLaunching:))]
         fn launched(&self, _: &NSNotification) {
             let four = |s: &[u8; 4]| u32::from_be_bytes(*s);
-            let how = NSAppleEventManager::sharedAppleEventManager().currentAppleEvent().filter(|e| e.eventID() == four(b"oapp")).and_then(|e| e.paramDescriptorForKeyword(four(b"prdt")));
+            let id = |e: &NSAppleEventDescriptor| -> u32 {
+                // SAFETY: a plain question.
+                unsafe { msg_send![e, eventID] }
+            };
+            let how = NSAppleEventManager::sharedAppleEventManager().currentAppleEvent().filter(|e| id(e) == four(b"oapp")).and_then(|e| -> Option<Retained<NSAppleEventDescriptor>> {
+                // SAFETY: a plain question.
+                unsafe { msg_send![&*e, paramDescriptorForKeyword: four(b"prdt")] }
+            });
             AT_LOGIN.store(how.is_some_and(|h| h.enumCodeValue() == four(b"lgit")), Ordering::SeqCst);
             stop();
         }
@@ -343,7 +350,8 @@ define_class!(
         fn equivalent(&self, e: &NSEvent) -> bool {
             let ours = e.modifierFlags().0 & CMD != 0;
             if ours {
-                self.key_down(e);
+                // SAFETY: that is our own.
+                let () = unsafe { msg_send![self, keyDown: e] };
             }
             ours
         }

@@ -193,7 +193,7 @@ impl<S: Stage> App<S> {
         self.panel.letters.k
     }
 
-    fn unit(&self) -> f32 {
+    fn dots(&self) -> f32 {
         self.sys.unit(self.k())
     }
 
@@ -237,7 +237,7 @@ impl<S: Stage> App<S> {
 
     /// Where something in it is, in pixels of the screen.
     fn on_screen(&self, r: crate::paint::Rect) -> [i32; 4] {
-        let ([left, top, ..], k) = (self.sys.frame(), self.unit());
+        let ([left, top, ..], k) = (self.sys.frame(), self.dots());
         [left + (r.x * k).floor() as i32, top + (r.y * k).floor() as i32, (r.w * k).ceil() as i32, (r.h * k).ceil() as i32]
     }
 
@@ -302,7 +302,7 @@ impl<S: Stage> App<S> {
     fn scale(&mut self, k: f32) -> Done {
         let [left, _, right, bottom] = self.sys.frame();
         self.panel.scale(k);
-        let u = self.unit();
+        let u = self.dots();
         let (w, h) = ((WINDOW.0 * u).ceil() as i32, (WINDOW.1 * u).ceil() as i32);
         let (x, y) = ((left + right - w) / 2, bottom - h);
         self.sys.fit(x, y, w, h)?;
@@ -413,7 +413,7 @@ impl<S: Stage> App<S> {
                 json!(true)
             }
             ["move", x, y] => {
-                let ([left, top, ..], by) = (self.sys.frame(), |v: &str| (v.parse::<f32>().unwrap_or(0.0) * self.unit()).round() as i32);
+                let ([left, top, ..], by) = (self.sys.frame(), |v: &str| (v.parse::<f32>().unwrap_or(0.0) * self.dots()).round() as i32);
                 let (x, y) = (left + by(x), top + by(y));
                 json!(self.go(x, y).is_ok())
             }
@@ -429,7 +429,7 @@ impl<S: Stage> App<S> {
 
     /// The panel stays within the part of the screen that is free.
     fn go(&mut self, x: i32, y: i32) -> Done {
-        let (k, c) = (self.unit(), self.shown.rect);
+        let (k, c) = (self.dots(), self.shown.rect);
         let px = |v: f32| (v * k).round() as i32;
         let (mut x, mut y) = (x, y);
         if c.h > 0.0
@@ -448,7 +448,7 @@ impl<S: Stage> App<S> {
 
     /// Takes clicks where the panel is, and lets them through elsewhere.
     pub fn aim(&mut self) {
-        let k = self.unit();
+        let k = self.dots();
         let part = |r: crate::paint::Rect| [(r.x * k).floor() as i32, (r.y * k).floor() as i32, (r.w * k).ceil() as i32, (r.h * k).ceil() as i32];
         let takes = !self.aside && self.wanted;
         let all: Vec<_> = [self.shown.rect, self.shown.menu].into_iter().filter(|r| takes && r.h > 0.0).map(part).collect();
@@ -812,7 +812,7 @@ impl<S: Stage> App<S> {
 
     /// Where the caret is, and how high it is, for what an input method shows there.
     pub fn caret(&mut self) -> [i32; 3] {
-        let ((x, y), k) = (self.panel.caret(), self.unit());
+        let ((x, y), k) = (self.panel.caret(), self.dots());
         [(x * k) as i32, (y * k) as i32, (24.0 * k) as i32]
     }
 }

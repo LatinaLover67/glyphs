@@ -62,8 +62,10 @@ impl job::System for Nowhere {
 #[cfg(unix)]
 pub use {
     flow::{Flow, Todo},
-    view::{H, ROOM, ROUND, W},
+    view::{H, ROOM, W},
 };
+#[cfg(target_os = "macos")]
+pub use view::ROUND;
 /// The pages for the first start, where another program has installed it. `dir` has the settings.
 #[cfg(unix)]
 pub fn first(dir: &Path, k: f32, dark: bool) -> Flow {

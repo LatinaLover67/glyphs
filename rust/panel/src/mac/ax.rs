@@ -31,7 +31,21 @@ fn labelled(role: &str) -> bool {
 const ASKED: [&str; 14] = [
     "AXRole", "AXSubrole", "AXTitle", "AXDescription", "AXPlaceholderValue", "AXValue", "AXEnabled", "AXFocused", "AXPosition", "AXSize", "AXSelected", "AXExpanded", "AXVisibleChildren", "AXChildren",
 ];
-const [ROLE, SUBROLE, TITLE, DESCRIPTION, PLACEHOLDER, VALUE, ENABLED, FOCUSED, POSITION, SIZE, SELECTED, EXPANDED, VISIBLE, CHILDREN]: [usize; 14] = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13];
+// Where each of them is in the answer.
+const ROLE: usize = 0;
+const SUBROLE: usize = 1;
+const TITLE: usize = 2;
+const DESCRIPTION: usize = 3;
+const PLACEHOLDER: usize = 4;
+const VALUE: usize = 5;
+const ENABLED: usize = 6;
+const FOCUSED: usize = 7;
+const POSITION: usize = 8;
+const SIZE: usize = 9;
+const SELECTED: usize = 10;
+const EXPANDED: usize = 11;
+const VISIBLE: usize = 12;
+const CHILDREN: usize = 13;
 
 /// How long an app may take for one answer, and all of them together.
 const PATIENCE: f32 = 0.25;

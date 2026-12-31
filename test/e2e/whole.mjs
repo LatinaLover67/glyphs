@@ -6,6 +6,7 @@ import { spawn } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { lines, openBench as open, person as somebody, wayland, windows } from './desk.mjs';
 
 const [program, wav = '', only = ''] = process.argv.slice(2);
 const shots = resolve('test/e2e/output');
@@ -19,30 +20,11 @@ async function until(what, probe, ms = 8000) {
     await sleep(15);
   }
 }
-function lines(child, on) {
-  let rest = '';
-  child.stdout.setEncoding('utf8').on('data', (d) => {
-    const all = (rest + d).split(/\r?\n/);
-    rest = all.pop();
-    all.filter(Boolean).forEach(on);
-  });
-}
-
-// ---- The person at the desk ------------------------------------------------------------------------------------------
-const desk = spawn('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', 'test/e2e/person.ps1'], { stdio: ['pipe', 'pipe', 'inherit'] });
-const answers = [];
-lines(desk, (l) => answers.shift()?.(JSON.parse(l)));
-const there = new Promise((r) => answers.push(r));
-const person = (what) => new Promise((ok, no) => {
-  answers.push((v) => (v?.error ? no(new Error(v.error)) : ok(v)));
-  desk.stdin.write(`${what}\n`);
-});
-
 // ---- The window it works in --------------------------------------------------------------------------------------------
 const events = [];
 let bench;
 async function openBench() {
-  bench = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-STA', '-Command', readFileSync('test/e2e/target.ps1', 'utf8')], { windowsHide: true, stdio: ['ignore', 'pipe', 'inherit'] });
+  bench = open();
   lines(bench, (l) => l.startsWith('{') && events.push(JSON.parse(l)));
   return (await until('test bench', () => last('ready'), 20_000)).data;
 }
@@ -52,6 +34,7 @@ const count = (event, data) => events.filter((e) => e.event === event && (data =
 // ---- Glyphs ----------------------------------------------------------------------------------------------------------------
 const began = Date.now(), errors = [], opened = [], chats = [], clips = [];
 let steps = [], writes = '', cuts = 0, asked = 0;
+const person = await somebody(program);
 const app = spawn(program, ['proof', mkdtempSync(join(tmpdir(), 'glyphs-e2e-'))], { stdio: ['pipe', 'pipe', 'pipe'], env: { ...process.env, ...(wav && { GLYPHS_SOUND: resolve(wav) }) } });
 let half = '';
 app.stderr.setEncoding('utf8').on('data', (d) => { const all = (half + d).split(/\r?\n/); half = all.pop(); errors.push(...all.filter(Boolean)); });
@@ -120,10 +103,9 @@ async function check(name, run) {
     console.log(`FAIL  ${name}\n      ${e.message.split('\n').slice(0, 12).join('\n      ')}\n      state: ${JSON.stringify({ phase: s.phase, status: s.status, question: s.question, voice: s.voice, rects: s.rects, messages: s.messages?.slice(-3).map((m) => m.text.slice(0, 600)), error: s.error })}\n      said: ${errors.slice(-6).join(' | ')}`);
   }
 }
-const finish = (code) => { for (const p of [app, bench, desk]) p?.kill(); process.exit(code); };
-setTimeout(() => { console.log(`FAIL  the run took too long; ${errors.slice(-8).join(' | ')}`); finish(2); }, 170_000).unref();
+const finish = (code) => { for (const p of [app, bench, person]) p?.kill(); process.exit(code); };
+setTimeout(() => { console.log(`FAIL  the run took too long; ${errors.slice(-8).join(' | ')}`); finish(2); }, windows ? 170_000 : 280_000).unref();
 
-await there;
 await until('the panel', async () => { const s = await state(); return s.visible && s.rects.length; }, 15_000);
 console.log(`the panel was there after ${Date.now() - began} ms`);
 await sleep(400);
@@ -131,7 +113,8 @@ await sleep(400);
 await check('first run: it asks for Claude, and opens things even before that', async () => {
   assert.match((await panel('seen')).hint, /Connect Claude to start/);
   const s = await state();
-  assert.deepEqual([s.claude.status, s.local.status, s.glass], ['absent', 'absent', true]);
+  assert.deepEqual([s.claude.status, s.local.status], ['absent', 'absent']);
+  if (process.platform !== 'linux') assert.ok(s.glass, 'the system does not blur what is behind the panel');
   await save('panel-first-run');
   await ask('send', { text: 'open google docs in my browser' });
   await idle();
@@ -188,6 +171,13 @@ await check('the settings close, and nothing of them stays', async () => {
   }
   await dialog('close');
   await until('them to be closed', async () => !(await state()).settings);
+});
+
+if (wayland) await check('the desktop gives its permission', async () => {
+  let done = false;
+  const asked = ask('call', { side: 'settings', what: 'permissions:request', with: ['control'] }).finally(() => { done = true; });
+  for (let i = 0; i < 8 && !done; i++) { await sleep(1500); if (!done) await person('allow'); }
+  return JSON.stringify(await Promise.race([asked, sleep(4000)]) ?? 'no answer');
 });
 
 const ready = await openBench();
@@ -290,7 +280,7 @@ await check('a key press takes control at once, mid-word; Hand back resumes', as
     (m) => { assert.match(m.told, /handed control back/); return { text: 'You stopped me part way.' }; });
   await until('typing', () => count('body') > start + 25);
   const t = Date.now();
-  await person('key 135');
+  await person('key shift');
   await until('user control', async () => (await phase()) === 'user');
   const took = Date.now() - t, at = count('body');
   await sleep(350);
@@ -306,10 +296,10 @@ await check('Esc twice stops everything', async () => {
   const start = count('body');
   await task('Type forever', () => ({ calls: [['click', { called: 'Message body' }], ['type_text', { text: 'xyz '.repeat(400) }]] }));
   await until('typing', () => count('body') > start + 20);
-  await person('key 27');
+  await person('key escape');
   await sleep(60);
   const t = Date.now();
-  await person('key 27');
+  await person('key escape');
   await idle();
   const took = Date.now() - t, at = count('body');
   await sleep(300);

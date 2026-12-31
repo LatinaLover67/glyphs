@@ -16,7 +16,8 @@ pub enum Taken {
 /// What can be dropped on the panel.
 pub fn kinds() -> Retained<NSArray<NSPasteboardType>> {
     // SAFETY: the names are there for as long as the system is.
-    NSArray::from_slice(unsafe { &[NSPasteboardTypeFileURL, NSPasteboardTypePNG, NSPasteboardTypeTIFF] })
+    let all = unsafe { [NSPasteboardTypeFileURL, NSPasteboardTypePNG, NSPasteboardTypeTIFF] };
+    NSArray::from_slice(&all)
 }
 
 fn path_of(url: &NSURL) -> Option<Given> {
