@@ -8,6 +8,7 @@ use crate::{
     files,
     paint::Rgba,
     panel::{Hit, Panel, ROOM, Shown, WINDOW},
+    sheet::Sheet,
     state::State,
 };
 use serde::Deserialize;
@@ -22,13 +23,10 @@ use windows::{
     System::DispatcherQueueController,
     UI::Composition::{Compositor, Desktop::DesktopWindowTarget, RectangleClip, SpriteVisual},
     Win32::{
-        Foundation::{COLORREF, GlobalFree, HANDLE, HGLOBAL, HWND, LPARAM, LRESULT, POINT, RECT, SIZE, WPARAM},
+        Foundation::{COLORREF, GlobalFree, HANDLE, HGLOBAL, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM},
         Graphics::{
             Dwm::{DWMWA_USE_HOSTBACKDROPBRUSH, DwmFlush, DwmSetWindowAttribute},
-            Gdi::{
-                AC_SRC_ALPHA, AC_SRC_OVER, BITMAPINFO, BITMAPINFOHEADER, BLENDFUNCTION, CreateCompatibleDC, CreateDIBSection, DIB_RGB_COLORS, DeleteDC,
-                DeleteObject, GetMonitorInfoW, HBITMAP, HDC, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromPoint, SelectObject,
-            },
+            Gdi::{GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromPoint},
         },
         System::{
             DataExchange::{CloseClipboard, EmptyClipboard, GetClipboardData, OpenClipboard, SetClipboardData},
@@ -145,36 +143,6 @@ impl Glass {
     }
 }
 
-/// A picture that Windows can show.
-struct Sheet {
-    dc: HDC,
-    map: HBITMAP,
-    bits: *mut u8,
-    size: SIZE,
-}
-
-impl Sheet {
-    fn new(w: i32, h: i32) -> Result<Self> {
-        unsafe {
-            let dc = CreateCompatibleDC(None);
-            let head = BITMAPINFOHEADER { biSize: size_of::<BITMAPINFOHEADER>() as u32, biWidth: w, biHeight: -h, biPlanes: 1, biBitCount: 32, ..Default::default() };
-            let mut bits: *mut c_void = std::ptr::null_mut();
-            let map = CreateDIBSection(None, &BITMAPINFO { bmiHeader: head, ..Default::default() }, DIB_RGB_COLORS, &mut bits, None, 0)?;
-            SelectObject(dc, map.into());
-            Ok(Self { dc, map, bits: bits.cast(), size: SIZE { cx: w, cy: h } })
-        }
-    }
-}
-
-impl Drop for Sheet {
-    fn drop(&mut self) {
-        unsafe {
-            let _ = DeleteDC(self.dc);
-            let _ = DeleteObject(self.map.into());
-        }
-    }
-}
-
 struct App {
     win: HWND,
     /// Lies on top and only shows. Whatever happens on it reaches the one below.
@@ -235,19 +203,10 @@ impl App {
         let s = self.panel.frame(now);
         self.moving = s.moving;
         let from = self.panel.picture();
-        let (w, h) = (from.width() as i32, from.height() as i32);
-        if self.sheet.as_ref().is_none_or(|s| (s.size.cx, s.size.cy) != (w, h)) {
-            self.sheet = Some(Sheet::new(w, h)?);
-        }
-        let sheet = self.sheet.as_ref().expect("made above");
-        // Safety: the bitmap was made with exactly this many bytes, and only this thread uses it.
-        let to = unsafe { std::slice::from_raw_parts_mut(sheet.bits, from.data().len()) };
-        for (t, f) in to.as_chunks_mut::<4>().0.iter_mut().zip(from.data().as_chunks::<4>().0) {
-            *t = [f[2], f[1], f[0], f[3]];
-        }
+        let sheet = Sheet::take(self.sheet.take(), from)?;
         let solid = if self.aside { 0.25 } else { 1.0 };
-        let blend = BLENDFUNCTION { BlendOp: AC_SRC_OVER as u8, BlendFlags: 0, SourceConstantAlpha: (solid * 255.0) as u8, AlphaFormat: AC_SRC_ALPHA as u8 };
-        unsafe { UpdateLayeredWindow(self.picture, None, None, Some(&sheet.size), Some(sheet.dc), Some(&POINT::default()), COLORREF(0), Some(&blend), ULW_ALPHA)? };
+        sheet.show(self.picture, None, solid)?;
+        self.sheet = Some(sheet);
         if s != self.shown || self.check {
             if let Some(g) = &self.glass {
                 g.shape(&s, self.k(), if self.panel.solid { 0.0 } else { s.opacity * solid })?;

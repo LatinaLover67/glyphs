@@ -393,6 +393,31 @@ export class PanelWindow {
   }
 }
 
+/** What happens somewhere on the desktop, as the display counts it on which it happens. Without a display it is for all of them. */
+export function onDisplay(event: OverlayEvent, desktop: Desktop): [OverlayEvent, Electron.Display?] {
+  const at = <T extends Point>(p: T, d: Electron.Display): T => ({ ...p, x: p.x - d.bounds.x, y: p.y - d.bounds.y });
+  switch (event.t) {
+    case 'cursor':
+    case 'press': {
+      const d = desktop.displayAt(event);
+      return [at(event, d), d];
+    }
+    case 'target': {
+      if (!event.rect) return [event];
+      const d = desktop.displayAt({ x: event.rect.x + event.rect.width / 2, y: event.rect.y + event.rect.height / 2 });
+      return [{ t: 'target', rect: at(event.rect, d) }, d];
+    }
+    case 'draw': {
+      const first = event.shapes[0]!, d = desktop.displayAt('x1' in first ? { x: first.x1, y: first.y1 } : first);
+      return [{ ...event, shapes: event.shapes.map((s) => (s.kind === 'arrow'
+        ? { ...s, x1: s.x1 - d.bounds.x, y1: s.y1 - d.bounds.y, x2: s.x2 - d.bounds.x, y2: s.y2 - d.bounds.y }
+        : at(s, d))) }, d];
+    }
+    default:
+      return [event];
+  }
+}
+
 /** One click-through window per display for the agent's cursor and drawings. */
 export class Overlays implements OverlayPort {
   private readonly windows = new Map<number, BrowserWindow>();
@@ -464,48 +489,18 @@ export class Overlays implements OverlayPort {
     });
   }
 
-  private localise<T extends Point>(p: T, d: Electron.Display): T {
-    return { ...p, x: p.x - d.bounds.x, y: p.y - d.bounds.y };
-  }
-
   send(event: OverlayEvent): void {
-    switch (event.t) {
-      case 'cursor':
-      case 'press': {
-        const d = this.desktop.displayAt(event);
-        if (event.t === 'cursor' && this.lastDisplay && this.lastDisplay !== d.id) {
-          this.windows.get(this.lastDisplay)?.webContents.send('overlay', { t: 'mode', mode: 'off' } satisfies OverlayEvent);
-        }
-        this.lastDisplay = d.id;
-        return this.post(d, this.localise(event, d));
-      }
-      case 'target': {
-        if (!event.rect) return this.broadcast(event);
-        const d = this.desktop.displayAt({ x: event.rect.x + event.rect.width / 2, y: event.rect.y + event.rect.height / 2 });
-        return this.post(d, { t: 'target', rect: this.localise(event.rect, d) });
-      }
-      case 'draw': {
-        const first = event.shapes[0];
-        if (!first) return this.send({ t: 'clear' });
-        this.drawings = true;
-        const d = this.desktop.displayAt('x1' in first ? { x: first.x1, y: first.y1 } : first);
-        const shapes = event.shapes.map((s) =>
-          s.kind === 'arrow'
-            ? { ...s, x1: s.x1 - d.bounds.x, y1: s.y1 - d.bounds.y, x2: s.x2 - d.bounds.x, y2: s.y2 - d.bounds.y }
-            : this.localise(s, d));
-        return this.post(d, { ...event, shapes });
-      }
-      case 'clear':
-        this.drawings = false;
-        this.broadcast(event);
-        return this.rest();
-      case 'mode':
-        this.working = event.mode !== 'off';
-        this.broadcast(event);
-        return this.rest();
-      default:
-        return this.broadcast(event);
+    if (event.t === 'draw' && !event.shapes.length) event = { t: 'clear' };
+    const [local, d] = onDisplay(event, this.desktop);
+    if (event.t === 'cursor' && this.lastDisplay && this.lastDisplay !== d!.id) {
+      this.windows.get(this.lastDisplay)?.webContents.send('overlay', { t: 'mode', mode: 'off' } satisfies OverlayEvent);
     }
+    if (event.t === 'cursor' || event.t === 'press') this.lastDisplay = d!.id;
+    if (event.t === 'draw' || event.t === 'clear') this.drawings = event.t === 'draw';
+    if (event.t === 'mode') this.working = event.mode !== 'off';
+    if (d) this.post(d, local);
+    else this.broadcast(event);
+    if (event.t === 'clear' || event.t === 'mode') this.rest();
   }
 
   private broadcast(event: OverlayEvent): void {

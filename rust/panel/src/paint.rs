@@ -147,9 +147,22 @@ impl Layer {
     }
 
     pub fn round_gradient(&mut self, r: Rect, radius: f32, from: (f32, f32), to: (f32, f32), stops: &[(f32, Rgba)]) {
-        if let (Some(p), Some(shader)) = (rounded(r, [radius; 4]), Self::gradient(from, to, stops)) {
+        if let Some(p) = rounded(r, [radius; 4]) {
+            self.path_gradient(&p, from, to, stops);
+        }
+    }
+
+    pub fn path_gradient(&mut self, p: &Path, from: (f32, f32), to: (f32, f32), stops: &[(f32, Rgba)]) {
+        if let Some(shader) = Self::gradient(from, to, stops) {
             let at = self.at();
-            self.px.fill_path(&p, &Paint { shader, anti_alias: true, ..Paint::default() }, FillRule::Winding, at, None);
+            self.px.fill_path(p, &Paint { shader, anti_alias: true, ..Paint::default() }, FillRule::Winding, at, None);
+        }
+    }
+
+    pub fn line_gradient(&mut self, p: &Path, width: f32, from: (f32, f32), to: (f32, f32), stops: &[(f32, Rgba)]) {
+        if let Some(shader) = Self::gradient(from, to, stops) {
+            let at = self.at();
+            self.px.stroke_path(p, &Paint { shader, anti_alias: true, ..Paint::default() }, &Stroke { width, ..Stroke::default() }, at, None);
         }
     }
 

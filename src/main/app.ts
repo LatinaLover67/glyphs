@@ -20,6 +20,7 @@ import { TimerDesk } from './timers.ts';
 import { AppLauncher, type LauncherDeps } from '../services/apps/launcher.ts';
 import { PerceptionService } from '../services/capture/perception.ts';
 import type { CaptureCalls } from '../services/capture/protocol.ts';
+import { RustOverlays } from './rust-over.ts';
 import { RustEyes } from '../services/capture/rust-eyes.ts';
 import { RustVoice } from '../services/voice/rust-voice.ts';
 import { Claude, type ClaudeOptions } from '../services/claude/claude.ts';
@@ -251,11 +252,12 @@ export async function startApp(options: AppOptions) {
   };
   const missingHere = (): string | null => wayland?.missing() ?? missingForControl();
   const permissions = (): PermissionInfo[] | Promise<PermissionInfo[]> => wayland?.list() ?? listPermissions();
-  const overlays = new Overlays(paths, roles, settings.get, desktop);
   const onLayout = (rects: Rect[], focused: boolean): void => input.setZones(rects, focused);
   /** What is written in Rust: the panel, the eyes, and the ears with the voice. */
   const program = join(dist, 'glyphs-panel.exe').replace('app.asar', 'app.asar.unpacked');
   const inRust = process.platform === 'win32' && process.env.GLYPHS_SENSES !== 'page' && existsSync(program);
+  const pages = (): Overlays => new Overlays(paths, roles, settings.get, desktop);
+  const overlays: Overlays | RustOverlays = inRust ? new RustOverlays(program, settings.get, desktop, pages) : pages();
   const panel: Panel = new Panel({
     program,
     page: () => new PanelWindow(paths, roles, settings.get(), onLayout),
@@ -724,6 +726,7 @@ export async function startApp(options: AppOptions) {
     uiTree.stop();
     eyes?.dispose();
     sight?.dispose();
+    if (overlays instanceof RustOverlays) overlays.dispose();
     hears?.dispose();
     speaker.stop();
     local.stop();

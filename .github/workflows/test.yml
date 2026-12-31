@@ -453,17 +453,22 @@ jobs:
         run: |
           sudo apt-get update -qq > /dev/null; sudo apt-get install -y -qq imagemagick > /dev/null 2>&1
           node test/ci/panel.mjs rust/panel/target/release/glyphs-panel pictures > pictures.txt 2>&1 || BAD=1
+          node test/ci/over.mjs rust/panel/target/release/glyphs-panel pictures >> pictures.txt 2>&1 || BAD=1
           node test/ci/report.mjs Pictures pictures.txt
           cd shots
           montage rest-light.png works-light.png asks-light.png hears-dark.png works-dark.png says-dark.png -tile 3x2 -geometry +0+0 -background '#7d93ad' all.png
           montage list-light.png absent-light.png update-light.png list-dark.png gets-dark.png update-dark.png -tile 3x2 -geometry +0+0 -background '#7d93ad' new.png
+          montage over-flies.png over-draws.png over-drawn.png over-asks.png -tile 2x2 -geometry +4+4 -background '#7d93ad' over.png
           test -z "$BAD"
+      - name: What lies over the screen
+        if: always() && runner.os == 'Linux'
+        run: node test/ci/report.mjs Over shots/over.png 20
       - name: What they look like
         if: always() && runner.os == 'Linux'
-        run: node test/ci/report.mjs All shots/all.png 20
+        run: node test/ci/report.mjs All shots/all.png 12
       - name: What the new parts look like
         if: always() && runner.os == 'Linux'
-        run: node test/ci/report.mjs New shots/new.png 20
+        run: node test/ci/report.mjs New shots/new.png 12
       - name: For real
         if: runner.os == 'Windows'
         run: |
@@ -471,10 +476,15 @@ jobs:
           powershell -NoProfile -Command '(New-Object -ComObject Shell.Application).MinimizeAll()'
           node test/ci/panel.mjs rust/panel/target/release/glyphs-panel.exe real > real.txt 2>&1 || BAD=1
           node test/ci/report.mjs Real real.txt
+          node test/ci/over.mjs rust/panel/target/release/glyphs-panel.exe real > over.txt 2>&1 || BAD=1
+          node test/ci/report.mjs "Over the screen" over.txt
           test -z "$BAD"
       - name: What it looked like
         if: always() && runner.os == 'Windows'
         run: node test/ci/report.mjs Real shots/real.jpg 20
+      - name: What lay over the screen
+        if: always() && runner.os == 'Windows'
+        run: node test/ci/report.mjs "Over the screen" shots/over-real.jpg 20
 
       - name: Pass it on
         if: always() && runner.os == 'Windows'
