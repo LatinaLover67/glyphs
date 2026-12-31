@@ -46,6 +46,8 @@ pub type Tap = unsafe extern "C" fn(Ref, u32, Ref, *mut c_void) -> Ref;
 unsafe extern "C" {
     static kCFBooleanTrue: Ref;
     static kCFTypeArrayCallBacks: c_void;
+    static kCFTypeDictionaryKeyCallBacks: c_void;
+    static kCFTypeDictionaryValueCallBacks: c_void;
     pub static kCFRunLoopDefaultMode: Ref;
     pub static kCFRunLoopCommonModes: Ref;
     fn CFRelease(v: Ref);
@@ -70,6 +72,13 @@ unsafe extern "C" {
     pub fn CFRunLoopGetCurrent() -> Ref;
     pub fn CFRunLoopAddSource(l: Ref, source: Ref, mode: Ref);
     pub fn CFRunLoopRunInMode(mode: Ref, seconds: f64, once: u8) -> i32;
+    fn CFRunLoopGetMain() -> Ref;
+    fn CFRunLoopAddTimer(l: Ref, timer: Ref, mode: Ref);
+    fn CFRunLoopTimerCreate(from: Ref, at: f64, every: f64, how: c_ulong, order: c_long, then: unsafe extern "C" fn(Ref, *mut c_void), with: Ref) -> Ref;
+    fn CFRunLoopTimerSetNextFireDate(timer: Ref, at: f64);
+    fn CFAbsoluteTimeGetCurrent() -> f64;
+    fn CFDictionaryCreate(from: Ref, keys: *const Ref, values: *const Ref, n: c_long, how: Ref, what: Ref) -> Ref;
+    fn CFDataCreate(from: Ref, bytes: *const u8, n: c_long) -> Ref;
 }
 
 #[link(name = "CoreGraphics", kind = "framework")]
@@ -102,11 +111,15 @@ unsafe extern "C" {
     pub fn CGDisplayCopyDisplayMode(id: u32) -> Ref;
     pub fn CGDisplayModeGetPixelWidth(mode: Ref) -> usize;
     pub fn CGDisplayModeGetWidth(mode: Ref) -> usize;
+    fn CGColorSpaceCreateDeviceRGB() -> Ref;
+    fn CGDataProviderCreateWithCFData(data: Ref) -> Ref;
+    fn CGImageCreate(w: usize, h: usize, bits: usize, pixel: usize, row: usize, colours: Ref, how: u32, from: Ref, decode: Ref, smooth: bool, intent: i32) -> Ref;
 }
 
 #[link(name = "ApplicationServices", kind = "framework")]
 unsafe extern "C" {
     pub fn AXIsProcessTrusted() -> u8;
+    fn AXIsProcessTrustedWithOptions(how: Ref) -> u8;
     pub fn AXUIElementCreateApplication(pid: i32) -> Ref;
     pub fn AXUIElementCreateSystemWide() -> Ref;
     pub fn AXUIElementSetMessagingTimeout(of: Ref, seconds: f32) -> i32;
@@ -210,6 +223,76 @@ pub fn pair(r: Ref, kind: u32) -> [f64; 2] {
         unsafe { AXValueGetValue(r, kind, to.as_mut_ptr().cast()) };
     }
     to
+}
+
+/// Something on the main thread that is due again and again, whenever it is told.
+pub struct Timer(Own);
+impl Timer {
+    pub fn new(then: unsafe extern "C" fn(Ref, *mut c_void)) -> Timer {
+        // SAFETY: it belongs to the main thread from now on, and never ends by itself.
+        unsafe {
+            let t = CFRunLoopTimerCreate(std::ptr::null(), FAR, FAR, 0, 0, then, std::ptr::null());
+            CFRunLoopAddTimer(CFRunLoopGetMain(), t, kCFRunLoopCommonModes);
+            Timer(Own(t))
+        }
+    }
+    /// None: not before it is told again.
+    pub fn after(&self, ms: Option<u64>) {
+        // SAFETY: it is there for as long as this is.
+        unsafe { CFRunLoopTimerSetNextFireDate(self.0.of(), ms.map_or(FAR, |ms| CFAbsoluteTimeGetCurrent() + ms as f64 / 1000.0)) }
+    }
+}
+/// In seconds, about three hundred years.
+const FAR: f64 = 1e10;
+
+/// A picture of ours as one of the system.
+pub fn picture(p: &tiny_skia::Pixmap) -> Option<Own> {
+    let (w, h) = (p.width() as usize, p.height() as usize);
+    // SAFETY: the data is copied, and has this size.
+    unsafe {
+        let data = Own::new(CFDataCreate(std::ptr::null(), p.data().as_ptr(), p.data().len() as c_long))?;
+        let (from, colours) = (Own::new(CGDataProviderCreateWithCFData(data.of()))?, Own::new(CGColorSpaceCreateDeviceRGB())?);
+        // 1: see-through is the last of the four, and the others are weakened by it already.
+        Own::new(CGImageCreate(w, h, 8, 32, w * 4, colours.of(), 1, from.of(), std::ptr::null(), true, 0))
+    }
+}
+
+/// How sharp the sharpest screen is.
+pub fn sharpness() -> f32 {
+    displays().into_iter().map(|d| d.k).fold(1.0, f32::max)
+}
+pub struct Shown {
+    pub id: u32,
+    pub at: CGRect,
+    /// So many pixels are one point.
+    pub k: f32,
+}
+/// The screens, the main one first.
+pub fn displays() -> Vec<Shown> {
+    let (mut all, mut n) = ([0u32; 16], 0);
+    // SAFETY: there is room for so many.
+    unsafe {
+        CGGetActiveDisplayList(16, all.as_mut_ptr(), &mut n);
+        all.iter()
+            .take(n as usize)
+            .map(|id| {
+                let k = Own::new(CGDisplayCopyDisplayMode(*id)).map_or(1.0, |m| CGDisplayModeGetPixelWidth(m.of()) as f32 / CGDisplayModeGetWidth(m.of()).max(1) as f32);
+                Shown { id: *id, at: CGDisplayBounds(*id), k: k.max(1.0) }
+            })
+            .collect()
+    }
+}
+
+/// The question of the system whether this program may use the mouse, the keyboard and the controls of others.
+pub fn ask_for_control() {
+    let (key, value) = (words("AXTrustedCheckOptionPrompt"), on());
+    // SAFETY: one of each, and all of it outlives the question.
+    unsafe {
+        let how = Own::new(CFDictionaryCreate(std::ptr::null(), &key.of(), &value, 1, &raw const kCFTypeDictionaryKeyCallBacks as Ref, &raw const kCFTypeDictionaryValueCallBacks as Ref));
+        if let Some(how) = how {
+            AXIsProcessTrustedWithOptions(how.of());
+        }
+    }
 }
 
 /// Where the program of a process is.

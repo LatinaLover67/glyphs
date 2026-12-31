@@ -48,6 +48,10 @@ pub fn name_of(vk: u16, beyond: bool) -> Option<String> {
 pub trait Frame {
     /// How sharp the screen is. 1 is 100%.
     fn k(&self) -> f32;
+    /// So many units of the screen are one point of the page. A Mac counts in points, however sharp the screen is.
+    fn unit(&self) -> f32 {
+        self.k()
+    }
     /// It fills the screen.
     fn large(&self) -> bool;
     /// Light or dark. True when the system blurs what is behind it.
@@ -185,7 +189,7 @@ impl<F: Frame> App<F> {
             }
             // Where something is on the screen.
             "at" => {
-                let (k, (x, y)) = (self.sys.k(), self.sys.corner());
+                let (k, (x, y)) = (self.sys.unit(), self.sys.corner());
                 self.page.spot_of(&what).map_or(Value::Null, |r| json!([x + (r.x * k) as i32, y + (r.y * k) as i32, (r.w * k) as i32, (r.h * k) as i32]))
             }
             t => return Err(format!("no test is called {t}")),
@@ -301,7 +305,7 @@ impl<F: Frame> App<F> {
 
     /// Where the caret is, and how high it is, for what an input method shows there.
     pub fn caret(&mut self) -> [i32; 3] {
-        let ((x, y), k) = (self.page.caret_at(), self.sys.k());
+        let ((x, y), k) = (self.page.caret_at(), self.sys.unit());
         [(x * k) as i32, (y * k) as i32, (24.0 * k) as i32]
     }
 

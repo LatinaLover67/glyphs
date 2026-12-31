@@ -86,7 +86,7 @@ impl Eyes {
         Err(format!("No picture of the screen.{why}"))
     }
     fn slow(&self) -> bool {
-        self.way + 1 == WAYS.len()
+        WAYS.len() > 1 && self.way + 1 == WAYS.len()
     }
 
     fn look(&mut self) {

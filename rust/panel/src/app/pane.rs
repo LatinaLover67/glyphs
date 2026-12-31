@@ -208,6 +208,10 @@ impl Pane {
         }
     }
 
+    pub fn let_go(&self) {
+        window::news(&json!({ "back": true }));
+    }
+
     /// Fades for one action of the agent, and lets it through. What comes back undoes it.
     pub fn step_aside(self: &Arc<Self>, points: &[Point], d: &Desktop) -> Box<dyn FnOnce() + Send> {
         let boxes = self.boxes();

@@ -52,6 +52,15 @@ pub fn held(flags: usize, vk: i32) -> bool {
     } != 0
 }
 
+/// With Cmd the arrows go to the ends, for which others have keys of their own.
+pub fn jump(vk: u16, flags: usize) -> u16 {
+    match vk {
+        0x25 | 0x26 if flags & CMD != 0 => 0x24,
+        0x27 | 0x28 if flags & CMD != 0 => 0x23,
+        _ => vk,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -63,5 +72,6 @@ mod tests {
         assert_eq!(number(0, "ф"), (0x41, String::new()));
         assert_eq!((number(62, ""), number(120, "")), ((0x11, "ControlRight".into()), (0x71, "F2".into())));
         assert!(held(CMD, 0x11) && !held(ALT, 0x11));
+        assert_eq!((jump(0x25, CMD), jump(0x25, ALT)), (0x24, 0x25));
     }
 }

@@ -39,6 +39,8 @@ pub trait Around: Send + Sync {
     fn past(&self, _: Point) -> Option<Point> {
         None
     }
+    /// Our panel has the keyboard, although another app is in front, and gives it back.
+    fn let_go(&self) {}
     /// Waiting for the hand of the user to come to rest.
     fn yields(&self, on: bool);
     /// The user clicked or typed somewhere else.
@@ -250,6 +252,13 @@ impl Hands {
     }
     /// What is typed goes to the window in front. If that is ours, the one before it gets the keyboard back.
     fn give_back(&self) {
+        if cfg!(target_os = "macos") && self.k.lock().unwrap().typing {
+            self.a.let_go();
+            let until = Instant::now() + Duration::from_millis(400);
+            while self.k.lock().unwrap().typing && Instant::now() < until {
+                std::thread::sleep(Duration::from_millis(5));
+            }
+        }
         let all = self.windows();
         if all.iter().any(|w| w.focused && !is_ours(w.pid)) {
             return;

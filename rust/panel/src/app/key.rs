@@ -158,6 +158,11 @@ pub fn watch(code: impl Fn() -> i32 + Send + 'static, on: impl Fn(Said) + Send +
         }
     }, on);
 }
+#[cfg(target_os = "macos")]
+pub fn watch(code: impl Fn() -> i32 + Send + 'static, on: impl Fn(Said) + Send + 'static) {
+    // SAFETY: it only asks. 1: the keys themselves, not what programs send.
+    turn(code, |_| |k| unsafe { crate::mac::cf::CGEventSourceKeyState(1, k as u16) }, on);
+}
 
 /// `look` says what is down at that moment.
 fn turn<D: Fn(i32) -> bool>(code: impl Fn() -> i32 + Send + 'static, look: impl Fn(i32) -> D + Send + 'static, on: impl Fn(Said) + Send + 'static) {

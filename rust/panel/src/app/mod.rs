@@ -13,7 +13,6 @@ mod engine_tests;
 pub mod eyes;
 pub mod given;
 pub mod hands;
-#[cfg(any(windows, target_os = "linux"))]
 pub mod home;
 pub mod keep;
 pub mod key;
@@ -28,6 +27,8 @@ pub mod pane;
 pub mod part;
 #[cfg(target_os = "linux")]
 pub use crate::linux::{pc, plain, shell};
+#[cfg(target_os = "macos")]
+pub use crate::mac::{pc, plain, shell};
 #[cfg(windows)]
 pub mod pc;
 #[cfg(windows)]
@@ -35,9 +36,7 @@ pub mod plain;
 #[cfg(unix)]
 pub mod pictures;
 pub mod ports;
-#[cfg(any(windows, target_os = "linux"))]
 pub mod proof;
-#[cfg(any(windows, target_os = "linux"))]
 pub mod said;
 pub mod server;
 pub mod session;
@@ -50,7 +49,6 @@ pub mod trouble;
 pub mod updater;
 pub mod voice;
 pub mod web;
-#[cfg(any(windows, target_os = "linux"))]
 pub mod whole;
 #[cfg(windows)]
 pub mod wic;
@@ -73,7 +71,6 @@ const AFTER: &str = "--after=";
 const LONG_ENOUGH_S: u64 = 60;
 
 /// A fault ends the whole program, so that nothing goes on half broken. Then it starts anew.
-#[cfg(any(windows, target_os = "linux"))]
 fn come_back(dir: &std::path::Path, pane: std::sync::Arc<pane::Pane>) {
     let (born, log) = (std::time::Instant::now(), dir.join("fault.txt"));
     std::panic::set_hook(Box::new(move |why| {
@@ -129,8 +126,14 @@ fn folders() -> Result<(std::path::PathBuf, std::path::PathBuf), String> {
     Ok((d.clone(), d))
 }
 
+#[cfg(target_os = "macos")]
+fn folders() -> Result<(std::path::PathBuf, std::path::PathBuf), String> {
+    let d = pc::home().join("Library/Application Support/Glyphs");
+    Ok((d.clone(), d))
+}
+
 /// What the window with the first steps has to know: where the settings are, and whether it is dark.
-#[cfg(target_os = "linux")]
+#[cfg(unix)]
 pub fn welcome(run: impl FnOnce(&std::path::Path, bool) -> Result<(), String>) -> Result<(), String> {
     let dir = folders()?.0;
     let all: serde_json::Value = std::fs::read(dir.join("settings.json")).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
@@ -143,7 +146,6 @@ pub fn welcome(run: impl FnOnce(&std::path::Path, bool) -> Result<(), String>) -
 }
 
 /// Glyphs itself. `proof` is a folder for a test, which gets a profile of its own there.
-#[cfg(any(windows, target_os = "linux"))]
 pub fn run(args: &[String], check: bool, proof: Option<&str>) -> Result<(), String> {
     use std::{path::PathBuf, sync::Arc};
     let has = |a: &str| args.iter().any(|b| b == a);
@@ -163,6 +165,10 @@ pub fn run(args: &[String], check: bool, proof: Option<&str>) -> Result<(), Stri
     if own.is_none() && (!shell::alone(&dir, args) || has(QUIT)) {
         return Ok(());
     }
+    #[cfg(target_os = "macos")]
+    let by_itself = shell::begin()?;
+    #[cfg(not(target_os = "macos"))]
+    let by_itself = false;
     let helper = std::env::var_os("GLYPHS_HANDS").filter(|_| own.is_some()).map(PathBuf::from);
     let me = std::env::current_exe().unwrap_or_default();
     let helper = helper.unwrap_or_else(|| if cfg!(windows) { me.with_file_name("helper.exe") } else { me });
@@ -171,7 +177,7 @@ pub fn run(args: &[String], check: bool, proof: Option<&str>) -> Result<(), Stri
         dir: dir.clone(),
         heavy,
         real: own.is_none(),
-        hidden: has(HIDDEN) || check,
+        hidden: has(HIDDEN) || check || by_itself,
         installer: setup::line_in(args),
         helper,
         sound: std::env::var("GLYPHS_SOUND").ok().filter(|_| own.is_some()),
@@ -180,6 +186,11 @@ pub fn run(args: &[String], check: bool, proof: Option<&str>) -> Result<(), Stri
     let on = app.clone();
     shell::open(&dir, own.is_none(), move |n| on.news(n)).map_err(|e| e.to_string())?;
     app.start()?;
+    #[cfg(target_os = "macos")]
+    {
+        let a = app.clone();
+        shell::at_the_end(move || a.end());
+    }
     if own.is_none() {
         come_back(&dir, app.pane.clone());
         #[cfg(target_os = "linux")]

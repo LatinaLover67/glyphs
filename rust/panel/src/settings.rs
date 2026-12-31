@@ -650,7 +650,8 @@ impl Settings {
         // They are the first ones for the keyboard.
         first.append(&mut self.spots);
         self.spots = first;
-        for (i, name) in ["minimise", "maximise", "close"].into_iter().enumerate() {
+        // A Mac puts its own on every window.
+        for (i, name) in ["minimise", "maximise", "close"].into_iter().enumerate().filter(|_| !cfg!(target_os = "macos")) {
             let r = Rect::new(self.size.0 - CAPTION.0 * (3 - i) as f32, 0.0, CAPTION.0, CAPTION.1);
             let warm = self.warmth(name);
             sheet.round(r, 0.0, if i == 2 { Rgba::hex(0xc42b1c).fade(warm) } else { l.fill.fade(warm) });
@@ -773,7 +774,7 @@ impl Settings {
     /// One of the buttons of the window: 0 to 2. The system wants to know about them.
     pub fn caption(&self, x: f32, y: f32) -> Option<usize> {
         let from = x - (self.size.0 - 3.0 * CAPTION.0);
-        ((0.0..CAPTION.1).contains(&y) && from >= 0.0).then_some((from / CAPTION.0) as usize).filter(|i| *i < 3)
+        (!cfg!(target_os = "macos") && (0.0..CAPTION.1).contains(&y) && from >= 0.0).then_some((from / CAPTION.0) as usize).filter(|i| *i < 3)
     }
 
     /// A place that moves the window.

@@ -4,7 +4,6 @@
 //! into a file, anywhere. `same` is for a test, see `mind`. It also installs and removes itself, see `install`.
 #![cfg_attr(windows, windows_subsystem = "windows")]
 #![cfg_attr(not(windows), allow(dead_code))]
-#[cfg(any(windows, target_os = "linux"))]
 mod above;
 #[cfg(unix)]
 mod act;
@@ -15,12 +14,10 @@ mod ease;
 mod field;
 #[cfg(windows)]
 mod files;
-#[cfg(any(windows, target_os = "linux"))]
 mod gift;
 #[cfg(windows)]
 mod glass;
 mod glow;
-#[cfg(any(windows, target_os = "linux"))]
 mod hear;
 mod install;
 mod leaf;
@@ -29,7 +26,8 @@ mod line;
 #[cfg(target_os = "linux")]
 mod linux;
 mod look;
-#[cfg(any(windows, target_os = "linux"))]
+#[cfg(target_os = "macos")]
+mod mac;
 mod mic;
 mod mind;
 #[cfg(windows)]
@@ -37,7 +35,6 @@ mod over;
 mod page;
 mod paint;
 mod panel;
-#[cfg(any(windows, target_os = "linux"))]
 mod say;
 #[cfg(windows)]
 mod see;
@@ -52,7 +49,6 @@ mod still;
 mod text;
 #[cfg(windows)]
 mod tools;
-#[cfg(any(windows, target_os = "linux"))]
 mod watch;
 #[cfg(windows)]
 mod window;
@@ -60,6 +56,8 @@ mod wire;
 
 #[cfg(target_os = "linux")]
 use linux::{line, over, see, settings_window, tools, window};
+#[cfg(target_os = "macos")]
+use mac::{line, over, see, settings_window, tools, window};
 use std::process::ExitCode;
 
 fn picture(args: &[String]) -> Result<(), String> {
@@ -166,19 +164,16 @@ fn main() -> ExitCode {
         Some("settings") => settings_window::run(args.get(1).map(String::as_str)).map_err(|e| e.to_string()),
         #[cfg(windows)]
         Some("choose") => files::dialog(args.get(1).and_then(|a| a.parse().ok()).unwrap_or(0)).map_err(|e| e.to_string()),
-        #[cfg(target_os = "linux")]
+        #[cfg(unix)]
         Some("settings") => settings_window::run(),
-        #[cfg(any(windows, target_os = "linux"))]
         Some("see") => {
             watch::run();
             Ok(())
         }
-        #[cfg(any(windows, target_os = "linux"))]
         Some("hear") => {
             hear::run(args.get(1).cloned());
             Ok(())
         }
-        #[cfg(any(windows, target_os = "linux"))]
         Some("draw") => over::run().map_err(|e| e.to_string()),
         #[cfg(windows)]
         Some("read") => app::wic::lock_away().map_err(|e| e.message()).and_then(|()| app::given::run(&app::wic::paint)),
@@ -191,21 +186,23 @@ fn main() -> ExitCode {
         }
         #[cfg(target_os = "linux")]
         Some(app::WELCOME) => app::welcome(linux::welcome::run),
+        #[cfg(target_os = "macos")]
+        Some("controls") => {
+            mac::ax::run();
+            Ok(())
+        }
+        #[cfg(target_os = "macos")]
+        Some(app::WELCOME) => app::welcome(mac::welcome::run),
+        #[cfg(target_os = "macos")]
+        Some("act") => mac::act(),
         #[cfg(target_os = "linux")]
         Some("act") => linux::act(std::path::Path::new(args.get(1).map_or("", String::as_str))),
-        #[cfg(any(windows, target_os = "linux"))]
         Some("proof") => app::run(&[], false, args.get(1).map(String::as_str)),
-        #[cfg(any(windows, target_os = "linux"))]
         Some("--self-check") => app::run(&args, true, None),
         // As Glyphs.exe it is the app itself. Until then the app starts it for its panel.
-        #[cfg(any(windows, target_os = "linux"))]
         Some("app") => app::run(&args[1..], false, None),
-        #[cfg(any(windows, target_os = "linux"))]
         _ if std::env::current_exe().is_ok_and(|e| e.file_stem().is_some_and(|n| n.eq_ignore_ascii_case("glyphs"))) => app::run(&args, false, None),
-        #[cfg(any(windows, target_os = "linux"))]
         _ => window::run().map_err(|e| e.to_string()),
-        #[cfg(not(any(windows, target_os = "linux")))]
-        _ => Err("for now, there is no window on this system".into()),
     };
     match done {
         Ok(()) => ExitCode::SUCCESS,

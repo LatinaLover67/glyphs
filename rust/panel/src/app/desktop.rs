@@ -179,17 +179,27 @@ mod linux_ {
     }
 }
 
-#[cfg(not(any(windows, target_os = "linux")))]
-pub fn now() -> Desktop {
-    Desktop::default()
-}
-#[cfg(not(any(windows, target_os = "linux")))]
-pub fn at(_: Point) -> u32 {
-    0
-}
-#[cfg(not(any(windows, target_os = "linux")))]
-pub fn cursor() -> Point {
-    Point::default()
+/// On a Mac everything counts in points, however sharp a screen is.
+#[cfg(target_os = "macos")]
+pub use mac_::{at, cursor, now};
+
+#[cfg(target_os = "macos")]
+mod mac_ {
+    use super::{Desktop, Display, Point};
+    use crate::mac::cf;
+
+    /// The screens as they are at this moment.
+    pub fn now() -> Desktop {
+        Desktop(cf::displays().into_iter().enumerate().map(|(i, d)| Display { id: d.id.to_string(), primary: i == 0, pixels: d.at.into(), scale: 1.0 }).collect())
+    }
+    pub fn cursor() -> Point {
+        cf::mouse().into()
+    }
+    /// Which program has the window at that place.
+    pub fn at(p: Point) -> u32 {
+        let on = |w: &cf::Seen| w.alpha > 0.0 && p.x >= w.at.x && p.y >= w.at.y && p.x < w.at.x + w.at.width && p.y < w.at.y + w.at.height;
+        cf::windows().into_iter().find(on).map_or(0, |w| w.pid as u32)
+    }
 }
 
 #[cfg(test)]

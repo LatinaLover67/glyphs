@@ -1067,6 +1067,9 @@ impl hands::Around for App {
         use crate::linux::x::{gnome, wayland};
         if wayland() && gnome() { self.pane.beside(at, &desktop::now()) } else { None }
     }
+    fn let_go(&self) {
+        self.pane.let_go();
+    }
     fn yields(&self, on: bool) {
         if self.engine().running() {
             of(&self.drawings).send(Over::Mode { mode: if on { "yielding" } else { "working" } });
