@@ -698,14 +698,14 @@ impl View {
         }
         let words = self.load_words.clone();
         let b = self.letters.block(&words, SMALL, WIDE, Fit::End);
-        let cells: Vec<f32> = self.count.iter().map(|c| self.cell(c.0)).collect();
+        let all = self.count.clone();
+        let cells: Vec<f32> = all.iter().map(|c| self.cell(c.0)).collect();
         let mut x = (W - cells.iter().sum::<f32>() - if words.is_empty() { 0.0 } else { b.w }) / 2.0;
         let y = y + 26.0;
         if !words.is_empty() {
             self.letters.draw(to, &b, x, y, l.muted);
             x += b.w;
         }
-        let all = self.count.clone();
         for (&(new, old, at), w) in all.iter().zip(&cells) {
             let t = self.now - at;
             let (e, gone) = (ease(SETTLE, t / 0.24), ease(AWAY, t / 0.16));
