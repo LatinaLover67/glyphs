@@ -1,18 +1,16 @@
-/** Whether the speech model understands what the microphone part hands over, in a quiet and in a noisy room: understood.ts <glyphs-panel.exe> <folder> */
+/** Whether the speech model understands what the microphone part hands over, in a quiet and in a noisy room: understood.mjs <glyphs-panel.exe> <folder> */
 import { execFileSync, spawn } from 'node:child_process';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createInterface } from 'node:readline';
 import { join, resolve } from 'node:path';
-import { LocalModel } from '../../src/services/local/model.ts';
-import { wakes } from '../../src/services/voice/intents.ts';
 
-const program = resolve(process.argv[2]!), dir = resolve(process.argv[3]!), RATE = 48_000;
+const program = resolve(process.argv[2]), dir = resolve(process.argv[3]), RATE = 48_000;
 mkdirSync(dir, { recursive: true });
 const sentences = ['Hey Glyphs, wake up.', 'Open my email and find the last one from the bank.', 'Search YouTube for piano music and play the first one.', 'What is the weather like in Chicago tomorrow?', 'Close this window and turn the volume down.', 'Write a short reply that says I will be late.', 'Remind me in ten minutes to check the oven.', 'Scroll down and click on the blue button.'];
-const plain = (s: string): string => s.toLowerCase().replace(/[^a-z0-9 ]/g, '').replace(/\bten\b/, '10').replace(/\s+/g, ' ').trim();
+const plain = (s) => s.toLowerCase().replace(/[^a-z0-9 ]/g, '').replace(/\bten\b/, '10').replace(/\s+/g, ' ').trim();
 /** Its name may be spelled in any way that wakes Glyphs. Everything else has to be right to the letter. */
-const same = (got: string, i: number): boolean => (i ? plain(got) === plain(sentences[i]!) : wakes(got) === '');
-const wav = (s: Float32Array, rate = RATE): Buffer => {
+const same = (got, i) => (i ? plain(got.text) === plain(sentences[i]) : got.wakes === '');
+const wav = (s, rate = RATE) => {
   const b = Buffer.alloc(44 + s.length * 2);
   b.write('RIFF'); b.writeUInt32LE(36 + s.length * 2, 4); b.write('WAVEfmt ', 8); b.writeUInt32LE(16, 16); b.writeUInt16LE(1, 20); b.writeUInt16LE(1, 22);
   b.writeUInt32LE(rate, 24); b.writeUInt32LE(rate * 2, 28); b.writeUInt16LE(2, 32); b.writeUInt16LE(16, 34); b.write('data', 36); b.writeUInt32LE(s.length * 2, 40);
@@ -21,10 +19,10 @@ const wav = (s: Float32Array, rate = RATE): Buffer => {
 };
 
 /** A fan, and somebody typing. */
-function room(n: number, fan: number, keys: number, seed: number): Float32Array {
+function room(n, fan, keys, seed) {
   const out = new Float32Array(n);
   let low = 0, x = seed;
-  const chance = (): number => (x = (Math.imul(x, 1_664_525) + 1_013_904_223) >>> 0) / 2 ** 32 * 2 - 1;
+  const chance = () => (x = (Math.imul(x, 1_664_525) + 1_013_904_223) >>> 0) / 2 ** 32 * 2 - 1;
   for (let i = 0, click = 0; i < n; i++) {
     low = low * 0.985 + chance() * 0.12;
     if (i % 9600 === 0) click = 1;
@@ -43,31 +41,40 @@ const said = sentences.map((text, i) => {
   return out;
 });
 
-type News = { t?: string; id?: number; value?: { wav: string }; on?: boolean };
 /** Through the part in Rust, as if somebody spoke into the microphone. */
-function through(file: string, noise: boolean, ms: number, how: 'start' | 'attend'): Promise<{ wav: Buffer | null; news: News[] }> {
+function through(file, noise, ms, how) {
   return new Promise((done) => {
-    const p = spawn(program, ['hear', file], { stdio: ['pipe', 'pipe', 'ignore'] }), news: News[] = [];
-    const ask = (id: number, t: string): void => void p.stdin.write(`${JSON.stringify({ id, t, deviceId: '', captions: false, noise })}\n`);
+    const p = spawn(program, ['hear', file], { stdio: ['pipe', 'pipe', 'ignore'] }), news = [];
+    const ask = (id, t) => void p.stdin.write(`${JSON.stringify({ id, t, deviceId: '', captions: false, noise })}\n`);
     createInterface({ input: p.stdout }).on('line', (l) => {
-      const m = JSON.parse(l) as News;
+      const m = JSON.parse(l);
       news.push(m);
       // Many of them start at once, so the time counts from when it listens.
       if (m.id === 1) setTimeout(() => ask(2, how === 'start' ? 'finish' : 'ignore'), ms);
-      if (m.id === 2) { p.stdin.end(); done({ wav: how === 'start' ? Buffer.from(m.value!.wav, 'base64') : null, news }); }
+      if (m.id === 2) { p.stdin.end(); done({ wav: how === 'start' ? Buffer.from(m.value.wav, 'base64') : null, news }); }
     });
     ask(1, how);
   });
 }
 
-const rooms: Record<string, (s: Float32Array, i: number) => Float32Array> = {
+const rooms = {
   'a quiet room': (s) => s,
   'a quiet microphone': (s) => s.map((v) => v * 0.04),
-  'a loud fan': (s, i) => room(s.length, 0.07, 0, i + 1).map((v, k) => v + s[k]! * 0.5),
-  'a fan and typing': (s, i) => room(s.length, 0.03, 0.12, i + 1).map((v, k) => v + s[k]! * 0.5),
+  'a loud fan': (s, i) => room(s.length, 0.07, 0, i + 1).map((v, k) => v + s[k] * 0.5),
+  'a fan and typing': (s, i) => room(s.length, 0.03, 0.12, i + 1).map((v, k) => v + s[k] * 0.5),
 };
-const model = new LocalModel({ dir: join(dir, 'models'), fetch, onState: () => {} });
-const clip = (name: string, sound: Float32Array): { file: string; sound: Float32Array; ms: number } => {
+/** The speech model, by Glyphs' own hand. It writes down one recording after the other. */
+const pen = spawn(program, ['write', join(dir, 'models')], { stdio: ['pipe', 'pipe', 'inherit'] }), lines = createInterface({ input: pen.stdout })[Symbol.asyncIterator]();
+let clips = 0;
+async function transcribe(sound) {
+  const file = join(dir, `clip-${clips++}.wav`);
+  writeFileSync(file, sound);
+  pen.stdin.write(`${file}\n`);
+  const { value, done } = await lines.next();
+  if (done) throw new Error('The speech model has ended.');
+  return JSON.parse(value);
+}
+const clip = (name, sound) => {
   const file = join(dir, `${name.replaceAll(' ', '-')}.wav`);
   writeFileSync(file, wav(sound));
   return { file, sound, ms: sound.length / RATE * 1000 + 250 };
@@ -76,38 +83,36 @@ const spoken = Object.entries(rooms).flatMap(([name, make]) => [0, 40, 80].flatM
 // The key is held, and nobody says anything.
 const empty = [0, 0.03, 0.07].flatMap((fan) => [0, 0.12].flatMap((keys) => [1.5, 2.5, 4].map((seconds, i) => ({ name: `fan ${fan}, keys ${keys}`, seconds, ...clip(`none ${fan} ${keys} ${i}`, room(RATE * seconds, fan, keys, 7 + i)) }))));
 /** Not more than the machine can take, or sound would go missing. */
-async function some<T, R>(all: T[], n: number, go: (x: T) => Promise<R>): Promise<R[]> {
-  const out: R[] = [];
+async function some(all, n, go) {
+  const out = [];
   let at = 0;
-  await Promise.all(Array.from({ length: n }, async () => { while (at < all.length) { const k = at++; out[k] = await go(all[k]!); } }));
+  await Promise.all(Array.from({ length: n }, async () => { while (at < all.length) { const k = at++; out[k] = await go(all[k]); } }));
   return out;
 }
 const [heard, nobody] = await Promise.all([
   some(spoken, 40, async (c) => ({ ...c, ...await through(c.file, true, c.ms, 'start') })),
   some(empty, 18, async (c) => ({ ...c, ...await through(c.file, true, c.ms, 'start') })),
-  model.install(),
 ]);
-if (!model.state.hears) throw new Error(model.state.error);
 let bad = 0;
-const fail = (what: string): void => { bad++; console.log(`BAD  ${what}`); };
+const fail = (what) => { bad++; console.log(`BAD  ${what}`); };
 for (const name of Object.keys(rooms)) {
   const score = { directly: 0, 'through the microphone part': 0 };
   let all = 0, none = 0;
   for (const h of heard.filter((x) => x.name === name)) {
     all++;
-    const s = h.sound, direct = wav(s.slice(0, Math.floor(s.length / 3)).map((_, k) => (s[k * 3]! + s[k * 3 + 1]! + s[k * 3 + 2]!) / 3), 16_000);
-    const got = await model.transcribe(h.wav!, 'en');
-    score.directly += Number(same(await model.transcribe(direct, 'en'), h.i));
+    const s = h.sound, direct = wav(s.slice(0, Math.floor(s.length / 3)).map((_, k) => (s[k * 3] + s[k * 3 + 1] + s[k * 3 + 2]) / 3), 16_000);
+    const got = await transcribe(h.wav);
+    score.directly += Number(same(await transcribe(direct), h.i));
     score['through the microphone part'] += Number(same(got, h.i));
-    if (!got) none++;
-    if (!same(got, h.i)) console.log(`     ${name}: "${sentences[h.i]}" became "${got}"`);
+    if (!got.text) none++;
+    if (!same(got, h.i)) console.log(`     ${name}: "${sentences[h.i]}" became "${got.text}"`);
   }
   for (const [k, n] of Object.entries(score)) console.log(`${name}, ${k}: ${n} of ${all}`);
   if (none) fail(`${name}: nothing at all was understood ${none} times`);
   if (score['through the microphone part'] < score.directly - 2) fail(`${name}: the microphone part does harm`);
 }
 for (const n of nobody) {
-  const got = await model.transcribe(n.wav!, 'en');
+  const got = (await transcribe(n.wav)).text;
   console.log(`${got ? '     ' : 'ok   '}nobody speaks, ${n.name}, ${n.seconds} s: "${got}"`);
   if (got) fail('words were made up');
 }
@@ -122,6 +127,6 @@ for (const { news } of await Promise.all([true, false].map((n) => through(none, 
   console.log(`${n > 1 ? 'BAD ' : 'ok  '} a fan alone: ${n} times mistaken for a voice`);
 }
 if (process.platform === 'win32') console.log('speech program:', execFileSync('powershell', ['-NoProfile', '-Command', "Get-Process llama-server | % { '{0:N0} MB in memory, {1:N0} MB reserved' -f ($_.WorkingSet64/1MB), ($_.PrivateMemorySize64/1MB) }"], { encoding: 'utf8' }).trim());
-model.stop();
+pen.stdin.end();
 console.log(bad ? `${bad} BAD` : 'ALL GOOD');
 process.exit(bad ? 1 : 0);

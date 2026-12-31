@@ -159,7 +159,7 @@ fn main() -> ExitCode {
         Some("set") => set(&args[1..]),
         Some("pack") => install::pack(&args[1..]),
         Some("pages") => install::pages(&args[1..]),
-        Some("same") => mind::same::run(),
+        Some("write") => app::proof::write(args.get(1).map_or("", String::as_str)),
         #[cfg(windows)]
         Some("settings") => settings_window::run(args.get(1).map(String::as_str)).map_err(|e| e.to_string()),
         #[cfg(windows)]

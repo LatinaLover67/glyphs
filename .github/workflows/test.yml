@@ -1,5 +1,5 @@
 # Runs Glyphs for real on every system. "[only app]" in the message of a commit runs a part of it:
-# app, wayland, packages, macs, panel, check, installer, setup or published.
+# app, wayland, packages, macs, panel, types, installer, setup or published.
 name: Test
 
 on:
@@ -405,62 +405,6 @@ jobs:
           node test/ci/report.mjs "Installs ${{ matrix.on }} ${{ matrix.kind }} ${{ matrix.arch }}" /tmp/said.txt
           test ! -e bad.txt
 
-  # Only whether it compiles, for both systems on one machine, and what its own tests say. For work in between.
-  check:
-    if: contains(github.event.head_commit.message, '[only check]')
-    strategy:
-      fail-fast: false
-      matrix:
-        for: [Windows, Linux]
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
-        with:
-          node-version: 26
-      - env:
-          CARGO_TERM_COLOR: never
-        run: |
-          node rust/build.mjs --only-font
-          cd rust/panel; cargo generate-lockfile > /dev/null 2>&1
-          tidy() { grep -vE '^ *(Compiling|Downloaded|Downloading|Updating|Locking|Adding|Checking) |^test .* ok$' "$1" > "$1.short" || true; (cd ../.. && node test/ci/report.mjs "$2" "rust/panel/$1.short"); }
-          if [ ${{ matrix.for }} = Windows ]; then
-            rustup target add x86_64-pc-windows-msvc > /dev/null 2>&1
-            cargo clippy --target x86_64-pc-windows-msvc --all-targets --message-format short -- -D warnings > w.txt 2>&1 || touch bad
-            tidy w.txt "For Windows"
-          else
-            cargo clippy --all-targets --message-format short -- -D warnings > c.txt 2>&1 || touch bad
-            tidy c.txt "For Linux"
-            cargo test > l.txt 2>&1 || touch bad
-            tidy l.txt "Its tests"
-            (cd ../..; npm ci --ignore-scripts --no-audit --no-fund > /dev/null 2>&1)
-            if cargo build > /dev/null 2>&1; then (cd ../..; node test/ci/same.mjs rust/panel/target/debug/glyphs-panel > same.txt 2>&1 || touch rust/panel/bad; node test/ci/report.mjs "Same rules" same.txt); fi
-          fi
-          test ! -e bad
-      # Every page of the installer, light and dark.
-      - name: The installer
-        if: always() && matrix.for == 'Linux'
-        run: |
-          exe=rust/panel/target/debug/glyphs-panel; test -e $exe
-          for look in light dark; do $exe pages shots/$look 1 $look; done
-          sudo apt-get update -qq > /dev/null; sudo apt-get install -y -qq imagemagick > /dev/null 2>&1
-          cd shots
-          montage light/{welcome,options,options-typed,work,older,here}.png -tile 3x2 -geometry +0+0 one.png
-          montage light/{colour,key,key-other,claude,claude-get,claude-ok}.png -tile 3x2 -geometry +0+0 two.png
-          montage dark/{welcome,options,colour,key,done-voice,remove}.png -tile 3x2 -geometry +0+0 three.png
-          montage light/{privacy,privacy-further,privacy-end,repaired,done,failed}.png -tile 3x2 -geometry +0+0 four.png
-      - if: always() && matrix.for == 'Linux'
-        run: node test/ci/report.mjs One shots/one.png 12
-      - if: always() && matrix.for == 'Linux'
-        run: node test/ci/report.mjs Two shots/two.png 12
-      - if: always() && matrix.for == 'Linux'
-        run: node test/ci/report.mjs Three shots/three.png 12
-      - if: always() && matrix.for == 'Linux'
-        run: node test/ci/report.mjs Four shots/four.png 12
-
   # Whether it can be built at all, in a minute or two. For whoever writes it without having Rust.
   types:
     if: ${{ contains(github.event.head_commit.message, '[only types]') }}
@@ -542,15 +486,6 @@ jobs:
           grep -vE '^ *(Compiling|Downloaded|Downloading|Updating|Locking|Adding|Checking) ' ../../build.txt > ../../short.txt || true
           ls -l target/release/glyphs-panel* >> ../../short.txt 2>/dev/null || true
           cd ../.. && node test/ci/report.mjs "Build ${{ runner.os }}" short.txt
-          test -z "$BAD"
-      # The rules in Rust are to say what those in TypeScript say.
-      - name: The same rules
-        if: always()
-        run: |
-          npm ci --ignore-scripts --no-audit --no-fund > /dev/null 2>&1
-          EXE=; [ "$RUNNER_OS" = Windows ] && EXE=.exe
-          node test/ci/same.mjs "rust/panel/target/release/glyphs-panel$EXE" > same.txt 2>&1 || BAD=1
-          node test/ci/report.mjs "Same rules ${{ runner.os }}" same.txt
           test -z "$BAD"
       - name: What it was built from
         if: always() && runner.os == 'Linux'
@@ -683,7 +618,7 @@ jobs:
       - name: What is understood of it
         if: "!cancelled()"
         run: |
-          timeout 600 node test/ci/understood.ts rust/panel/target/release/glyphs-panel.exe ../understood > understood.txt 2>&1 || BAD=1
+          timeout 600 node test/ci/understood.mjs rust/panel/target/release/glyphs-panel.exe ../understood > understood.txt 2>&1 || BAD=1
           node test/ci/report.mjs Understood understood.txt
           test -z "$BAD"
       - name: What it saw

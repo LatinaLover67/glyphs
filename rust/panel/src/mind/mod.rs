@@ -19,7 +19,8 @@ pub mod quick;
 pub mod request;
 pub mod risk;
 pub mod routines;
-pub mod same;
+#[cfg(test)]
+mod same;
 pub mod story;
 pub mod sound;
 pub mod sums;

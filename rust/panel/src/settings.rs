@@ -1034,7 +1034,7 @@ impl Settings {
         self.recording.is_some()
     }
 
-    /// A key while one is asked for, with the names that Electron and browsers give them.
+    /// A key while one is asked for, with the names that browsers give them.
     pub fn record(&mut self, code: &str, ctrl: bool, alt: bool, shift: bool) {
         let Some(id) = self.recording.clone() else { return };
         self.moving = true;

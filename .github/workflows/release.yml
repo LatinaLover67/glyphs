@@ -182,12 +182,12 @@ jobs:
         with:
           node-version: 26
 
-      - name: Check and build
+      - name: Build
+        env:
+          MACOSX_DEPLOYMENT_TARGET: '13.0'
         run: |
-          npm ci --no-audit --no-fund
-          npm run check
-          npm test
-          if [ "$(uname)" = Linux ]; then sudo apt-get update -q > /dev/null; sudo apt-get install -qy --no-install-recommends rpm squashfs-tools zstd > /dev/null; fi
+          if [ "$(uname)" = Linux ]; then sudo apt-get update -q > /dev/null; sudo apt-get install -qy --no-install-recommends rpm squashfs-tools zstd libxkbcommon-x11-0 > /dev/null; fi
+          node rust/build.mjs
           node scripts/pack.mjs
           if [ "$(uname)" = Linux ]; then
             node rust/build.mjs install
@@ -338,7 +338,6 @@ jobs:
           merge-multiple: true
           path: parts
       - run: |
-          npm ci --no-audit --no-fund
           node scripts/universal.mjs --x64=parts/Glyphs-mac-x64.zip --arm64=parts/Glyphs-mac-arm64.zip
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

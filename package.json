@@ -7,34 +7,13 @@
   "private": true,
   "updates": "LatinaLover67/glyphs",
   "type": "module",
-  "main": "dist/main.cjs",
   "scripts": {
-    "build": "node scripts/build.mjs",
-    "start": "node scripts/build.mjs --dev && electron .",
-    "check": "tsc -p .",
-    "test": "node --test \"test/unit/*.test.ts\"",
-    "test:e2e": "bash test/e2e/run.sh",
-    "package": "node scripts/package.mjs",
+    "build": "node rust/build.mjs",
+    "package": "node scripts/pack.mjs",
     "windows": "node scripts/windows.mjs",
     "release": "node scripts/release.mjs"
   },
-  "dependencies": {
-    "@fontsource-variable/instrument-sans": "5.3.1",
-    "koffi": "3.5.1",
-    "react": "19.3.1",
-    "react-dom": "19.3.1",
-    "zod": "4.6.7"
-  },
   "devDependencies": {
-    "@electron/fuses": "2.1.3",
-    "@electron/packager": "20.3.1",
-    "@electron/universal": "3.0.6",
-    "@types/node": "26.6.12",
-    "@types/react": "19.3.4",
-    "@types/react-dom": "19.3.0",
-    "electron": "45.8.2",
-    "esbuild": "0.28.2",
-    "resedit": "2.0.3",
-    "typescript": "7.1.2"
+    "resedit": "2.0.3"
   }
 }
