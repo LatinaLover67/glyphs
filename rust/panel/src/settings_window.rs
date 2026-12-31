@@ -2,7 +2,7 @@
 //!
 //! In, each with an id: {"t":"set","settings":…,"state":…,"lists":…}, {"t":"look","dark":true,"solid":false,"still":false},
 //! {"t":"go","section":"voice"}, {"t":"front"}. Out: {"t":"do","what":"settings:set","with":[…]} with the names the app's own
-//! windows use, "lesson" for something that was taught, {"t":"focus"} and {"t":"closed"}.
+//! windows use, {"t":"focus"} and {"t":"closed"}.
 use crate::{
     field::Step,
     settings::{Key, LEAST, SIZE, Settings},

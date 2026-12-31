@@ -198,17 +198,9 @@ async function main(): Promise<void> {
     local: { status: 'ready', hears: true, done: 1, total: 504_000_000, error: '' },
   });
 
-  await check('what is taught in Settings or in the chat is used', async () => {
-    f.openSettings('teach');
-    const win = await until('settings', f.getSettingsWindow);
-    await until('settings page', () => js<boolean>(win, `!!document.querySelector('#then')`).catch(() => false));
-    await js(win, `(() => {
-      const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
-      for (const [id, v] of [['when', 'homework'], ['then', 'open Google Classroom']]) { const i = document.getElementById(id); set.call(i, v); i.dispatchEvent(new Event('input', { bubbles: true })); }
-    })()`);
-    await sleep(80);
-    await js(win, `document.querySelector('form.teach').requestSubmit()`);
-    await until('the lesson', () => f.settings.get().lessons.length === 1);
+  await check('what is taught in the chat is used, and Settings show it', async () => {
+    f.engine.send('When I say homework, open Google Classroom');
+    await idle();
     assert.deepEqual(f.settings.get().lessons, [{ when: 'homework', then: 'open Google Classroom' }]);
     f.engine.send('Homework!');
     await idle();
@@ -217,6 +209,12 @@ async function main(): Promise<void> {
     await idle();
     assert.equal(f.settings.get().lessons.length, 2);
     await savePanel('panel-taught');
+    f.openSettings('memory');
+    const win = await until('settings', f.getSettingsWindow);
+    const forget = `document.querySelector('#memory [aria-label="Forget music"]')`;
+    await until('what it remembers', () => js<boolean>(win, `!!${forget} && document.querySelector('#memory > button').ariaExpanded === 'true'`).catch(() => false));
+    await js(win, `${forget}.click()`);
+    await until('it to be forgotten', () => f.settings.get().lessons.length === 1);
     await f.engine.newConversation();
   });
 
@@ -241,7 +239,7 @@ async function main(): Promise<void> {
 
   const win = f.getSettingsWindow();
   if (win) {
-    for (const id of ['model', 'teach', 'voice', 'control', 'privacy']) {
+    for (const id of ['model', 'voice', 'control', 'privacy']) {
       await js(win, `document.getElementById('${id}').scrollIntoView({ block: 'start', behavior: 'instant' })`);
       await sleep(200);
       await save(win, `settings-${id}`);

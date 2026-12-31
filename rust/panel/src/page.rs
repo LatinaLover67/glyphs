@@ -17,7 +17,6 @@ pub enum Act {
     /// Waits for a key to be pressed.
     Record,
     Type,
-    Teach,
     /// A place on the line of all colours. True for the one of the cursor.
     Hue(bool),
 }
@@ -58,7 +57,6 @@ pub enum Item {
     Fold { id: &'static str, title: String, now: Now, items: Vec<Item> },
     /// Something that is being fetched, or has to be.
     Fetch { title: String, text: String, part: Option<f32>, error: String, with: Vec<Control> },
-    Form,
     Inks(bool),
 }
 
@@ -68,7 +66,7 @@ pub struct Section {
     pub items: Vec<Item>,
 }
 
-pub const SECTIONS: [(&str, &str); 6] = [("model", "Claude"), ("teach", "Teach"), ("voice", "Voice"), ("control", "Control"), ("privacy", "Privacy"), ("app", "App")];
+pub const SECTIONS: [(&str, &str); 5] = [("model", "Claude"), ("voice", "Voice"), ("control", "Control"), ("privacy", "Privacy"), ("app", "App")];
 
 pub const INKS: [(&str, &str); 10] = [
     ("#8b3dff", "Purple"),
@@ -260,33 +258,31 @@ impl Facts {
         all
     }
 
-    fn teach(&self) -> Vec<Item> {
-        let mut all = vec![Item::Lead("You can also just say it: “When I say homework, open Google Classroom.” Leave the first field empty for something it should always do.".into())];
-        let lessons = list(&self.settings, "/lessons");
-        for (i, l) in lessons.iter().enumerate() {
+    /// What was said to be remembered, and tasks that worked.
+    fn memory(&self) -> Option<Item> {
+        let (lessons, known) = (list(&self.settings, "/lessons"), list(&self.lists, "/memory"));
+        let forget = |act| Control::Button("Forget".into(), false, act);
+        let mut items: Vec<Item> = lessons.iter().enumerate().map(|(i, l)| {
             let when = text(l, "/when");
             let rest: Vec<&Value> = lessons.iter().enumerate().filter(|(n, _)| *n != i).map(|(_, l)| l).collect();
-            let forget = Control::Button("Forget".into(), false, Act::Save(json!({ "lessons": rest })));
-            all.push(row(if when.is_empty() { "Always".into() } else { format!("“{when}”") }, text(l, "/then"), forget));
+            row(if when.is_empty() { "Always".into() } else { format!("“{when}”") }, text(l, "/then"), forget(Act::Save(json!({ "lessons": rest }))))
+        }).collect();
+        items.extend(known.iter().map(|k| {
+            let steps: Vec<&str> = list(k, "/steps").iter().filter_map(Value::as_str).collect();
+            row(capital(text(k, "/ask")), steps.join(", "), forget(Act::Call("memory:forget", vec![k["ask"].clone()])))
+        }));
+        if known.len() > 1 {
+            items.push(row("All tasks that worked", "", button("Forget all", "memory:forget")));
         }
-        all.push(Item::Form);
-        all.push(self.switch("remember", "Remember tasks that worked", "It does them again right away, and asks Claude only when something on the screen is different. Kept on this computer."));
-        let known = list(&self.lists, "/memory");
-        if !known.is_empty() {
-            let mut items: Vec<Item> = known.iter().map(|k| {
-                let steps: Vec<&str> = list(k, "/steps").iter().filter_map(Value::as_str).collect();
-                row(capital(text(k, "/ask")), steps.join(", "), Control::Button("Forget".into(), false, Act::Call("memory:forget", vec![k["ask"].clone()])))
-            }).collect();
-            if known.len() > 1 {
-                items.push(row("All of them", "", button("Forget all", "memory:forget")));
-            }
-            all.push(Item::Fold { id: "memory", title: "Remembered tasks".into(), now: words(known.len().to_string()), items });
-        }
+        let many = lessons.len() + known.len();
+        (many > 0).then(|| Item::Fold { id: "memory", title: "What it remembers".into(), now: words(many.to_string()), items })
+    }
+
+    fn timers(&self) -> Item {
         let timers = list(&self.lists, "/timers");
         let mut items = vec![Item::Lead("Just say it: “Remind me at 5 to call Mom”, “Set a timer for 10 minutes”, or “Open my homework every weekday at 4”. The computer has to be on. A timed task asks you before it sends, buys or deletes anything.".into())];
         items.extend(timers.iter().map(|t| row(capital(text(t, "/what")), capital(text(t, "/when")), Control::Button("Remove".into(), false, Act::Call("timers:remove", vec![t["id"].clone()])))));
-        all.push(Item::Fold { id: "timers", title: "Reminders and timed tasks".into(), now: words(if timers.is_empty() { "None".into() } else { timers.len().to_string() }), items });
-        all
+        Item::Fold { id: "timers", title: "Reminders and timed tasks".into(), now: words(if timers.is_empty() { "None".into() } else { timers.len().to_string() }), items }
     }
 
     /// Getting what writes down speech. Nothing to see once it is there.
@@ -380,6 +376,7 @@ impl Facts {
             self.pick("control/cursorSpeed", "Cursor speed", "", [("slow", "Slow, easy to follow"), ("natural", "Natural"), ("fast", "Fast"), ("instant", "Instant")]),
             self.pick("control/afterTakeover", "When I click or type elsewhere", "", [("wait", "Wait until I hand back"), ("resume", "Carry on after 5 seconds")]),
             Item::Fold { id: "asks", title: "Ask me before".into(), now: words(if on == RISKS.len() { "Anything risky".into() } else { format!("{} of {}", on + 2, RISKS.len() + 2) }), items: asks },
+            self.timers(),
             Item::Fold {
                 id: "more-control",
                 title: "More".into(),
@@ -403,6 +400,8 @@ impl Facts {
         if self.set("privacy/history") != "off" {
             all.push(self.switch("privacy/keepScreenshots", "Include screenshots", ""));
         }
+        all.push(self.switch("remember", "Remember tasks that worked", "It does them again right away, and asks Claude only when something on the screen is different. Kept on this computer."));
+        all.extend(self.memory());
         let rights = list(&self.lists, "/permissions");
         let mut items: Vec<Item> = rights.iter().map(|p| {
             let status = text(p, "/status");
@@ -521,7 +520,6 @@ impl Facts {
             .map(|(id, title)| {
                 let items = match id {
                     "model" => self.model(),
-                    "teach" => self.teach(),
                     "voice" => self.voice(),
                     "control" => self.control(),
                     "privacy" => self.privacy(),
@@ -584,7 +582,7 @@ mod tests {
 
     #[test]
     fn without_anything_it_is_still_a_page() {
-        assert_eq!(Facts::default().sections().len(), 6);
-        assert_eq!(Facts::default().owners()["timers"], "teach");
+        assert_eq!(Facts::default().sections().len(), 5);
+        assert_eq!(Facts::default().owners()["timers"], "control");
     }
 }

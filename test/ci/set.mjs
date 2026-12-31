@@ -33,7 +33,8 @@ if (what === 'pictures') {
   writeFileSync('shots/set-absent.json', JSON.stringify({ settings, state: absent, lists }));
   for (const [name, facts, look, ...use] of [
     ['set-model', 'set', 'light', 'model', 'Account', 'Model'],
-    ['set-teach', 'set', 'dark', 'teach', 'Remembered tasks', 'Do this'],
+    ['set-memory', 'set', 'dark', 'memory'],
+    ['set-timers', 'set', 'light', 'timers'],
     ['set-voice', 'set', 'light', 'voice', 'More', 'Hold to talk'],
     ['set-control', 'set', 'dark', 'control', 'Ask me before', 'Cursor speed'],
     ['set-privacy', 'set', 'light', 'permissions'],
@@ -74,17 +75,19 @@ if (what === 'pictures') {
   await isReady;
   await ask('look', { dark: false, solid: false, still: false });
   await ask('set', { settings, state, lists });
-  await ask('go', { section: 'teach' });
+  await ask('go', { section: 'memory' });
   await ask('front');
   console.log('open after', Date.now() - start, 'ms');
   await wait(1200);
-  check('it goes where it was told to', await test('section') === 'teach');
+  check('it goes where it was told to', await test('section') === 'privacy');
   const [x, y] = await test('at', 'Claude');
   photo('set-real', x - 40, y - 60, 680, 780);
   console.log(use());
-  const front = Number(hands(await middle('When I say'), 'music', '{TAB}', 'open Spotify', '{ENTER}'));
+  await ask('go', { section: 'privacy' });
+  await wait(700);
+  const front = Number(hands(await middle('Black out these apps'), '{END}', '{,} Notes', '{ENTER}'));
   check('it has the keyboard', front === p.pid, front);
-  check('a lesson is taught with mouse and keyboard', await has('lesson', { when: 'music', then: 'open Spotify' }), said);
+  check('a name is written with mouse and keyboard', await has('settings:set', { privacy: { hiddenApps: ['KeePass', 'Signal', 'Notes'] } }), said);
   await ask('go', { section: 'voice' });
   await wait(700);
   hands(await middle('Hold to talk'), '{F8}');

@@ -270,19 +270,15 @@ impl Settings {
         self.spot(pen, id, name, r, act, (r.h / 2.0, 2.0));
     }
 
-    fn entry(&mut self, pen: &mut Pen, id: &'static str, name: &str, hint: &str, r: Rect) {
+    fn entry(&mut self, pen: &mut Pen, id: &'static str, name: &str, r: Rect) {
         let l = look(self.dark);
         let (warm, focused) = (self.warmth(id), self.focus.as_deref() == Some(id));
         if pen.sees(r.y, r.h) {
             pen.to.round(r, r.h / 2.0, l.fill.mix(l.strong, warm));
-            let pad = if r.h > 38.0 { 18.0 } else { 16.0 };
+            let pad = 16.0;
             let (text, at, range) = self.fields.get(id).map_or_else(|| (String::new(), 0, (0, 0)), |f| (f.text.clone(), f.at, f.range()));
             let mut inner = Layer::new(r.w - 2.0 * pad + 4.0, 24.0, pen.to.k);
             let (room, y) = (r.w - 2.0 * pad, (24.0 - BODY.line) / 2.0);
-            if text.is_empty() {
-                let b = self.letters.block(hint, BODY, room, Fit::End);
-                self.letters.draw(&mut inner, &b, 1.0, y, l.muted);
-            }
             let b = self.letters.block(&text, BODY, 20_000.0, Fit::Wrap);
             // The caret is always to be seen, and as much as possible of what is before it.
             let caret = b.caret(at).0;
@@ -355,7 +351,7 @@ impl Settings {
                     self.letters.draw(&mut pen.to, &b, r.x, r.y + (36.0 - HINT.line) / 2.0, c);
                 }
             }
-            Control::Entry => self.entry(pen, "apps", name, "", r),
+            Control::Entry => self.entry(pen, "apps", name, r),
             Control::Key(words, ask) => {
                 let waits = self.recording.as_ref() == Some(&id);
                 let away = if self.shake.0 == id { shaken(self.now - self.shake.1) } else { 0.0 };
@@ -411,23 +407,6 @@ impl Settings {
             x += w + 8.0;
         }
         high
-    }
-
-    fn form(&mut self, pen: &mut Pen, at: &Area, y: f32) -> f32 {
-        let l = look(self.dark);
-        let wide = self.letters.block("Teach", BUTTON, 200.0, Fit::End).w + 34.0;
-        let one = (at.w - wide - 16.0) / 2.5;
-        let away = if self.shake.0 == "then" { shaken(self.now - self.shake.1) } else { 0.0 };
-        self.moving |= self.now - self.shake.1 < 0.38;
-        for (id, name, hint, x, w) in [("when", "When I say", "homework", at.x, one), ("then", "Do this", "open Google Classroom", at.x + one + 8.0 + away, one * 1.5)] {
-            if pen.sees(y, 90.0) {
-                let b = self.letters.block(name, LIVE, w, Fit::End);
-                self.letters.draw(&mut pen.to, &b, x, y + 12.0, l.text);
-            }
-            self.entry(pen, id, name, hint, Rect::new(x, y + 38.3, w, 40.0));
-        }
-        self.button(pen, "teach".into(), ("Teach", "Teach"), Rect::new(at.x + at.w - wide, y + 38.3, wide, 40.0), true, Act::Teach);
-        82.3
     }
 
     fn inks(&mut self, pen: &mut Pen, at: &Area, y: f32, cursor: bool) -> f32 {
@@ -512,7 +491,6 @@ impl Settings {
                 }
                 Item::Row { name, hint, with } => y += self.row(pen, at, y, &name, &hint, with, None, ""),
                 Item::Fetch { title, text, part, error, with } => y += self.row(pen, at, y, &title, &text, with, part, &error),
-                Item::Form => y += self.form(pen, at, y),
                 Item::Inks(cursor) => y += self.inks(pen, at, y, cursor),
                 Item::Fold { id, title, now, items } => y += self.folded(pen, at, y, id, &title, now, items),
             }
@@ -762,7 +740,7 @@ impl Settings {
 
     /// The keyboard writes into one of the fields.
     pub fn writes(&self) -> bool {
-        matches!(self.focus.as_deref(), Some("when" | "then" | "apps"))
+        matches!(self.focus.as_deref(), Some("apps"))
     }
 
     pub fn write(&mut self, text: &str) {
@@ -853,8 +831,7 @@ impl Settings {
     }
 
     fn caret(&mut self, s: &Spot, x: f32, keep: bool) {
-        let pad = if s.r.h > 38.0 { 18.0 } else { 16.0 };
-        let id = match s.id.as_str() { "when" => "when", "then" => "then", _ => "apps" };
+        let (pad, id) = (16.0, "apps");
         let f = self.fields.entry(id).or_default();
         let b = self.letters.block(&f.text, BODY, 20_000.0, Fit::Wrap);
         let shift = if self.focus.as_deref() == Some(id) { (b.caret(f.at).0 - (s.r.w - 2.0 * pad) + 2.0).max(0.0) } else { 0.0 };
@@ -954,24 +931,10 @@ impl Settings {
             Act::Go(id) => self.go(id, self.now),
             Act::List => self.open(s),
             Act::Record => self.recording = Some(s.id.clone()),
-            Act::Teach => self.teach(),
             Act::Type | Act::Hue(_) => {}
             a => self.act(a),
         }
         self.moving = true;
-    }
-
-    fn teach(&mut self) {
-        let get = |f: &HashMap<&str, Field>, id: &str| f.get(id).map_or(String::new(), |f| f.text.trim().to_owned());
-        let (when, then) = (get(&self.fields, "when"), get(&self.fields, "then"));
-        if then.is_empty() {
-            self.shake = ("then".into(), self.now);
-            return self.give(Some("then".into()), false);
-        }
-        self.out.push(("lesson".into(), vec![json!({ "when": when, "then": then })]));
-        self.fields.remove("when");
-        self.fields.remove("then");
-        self.give(Some("when".into()), false);
     }
 
     // ---- The list --------------------------------------------------------------------------------------------
@@ -1053,9 +1016,7 @@ impl Settings {
     pub fn field_mut(&mut self) -> Option<&mut Field> {
         self.typed = self.now;
         self.moving = true;
-        let id = self.focus.as_deref()?;
-        let id = ["when", "then", "apps"].into_iter().find(|i| *i == id)?;
-        Some(self.fields.entry(id).or_default())
+        self.writes().then(|| self.fields.entry("apps").or_default())
     }
 
     /// Where the caret is, for what an input method shows.
@@ -1132,9 +1093,7 @@ impl Settings {
         let s = self.focus.clone().and_then(|f| self.find(&f).cloned());
         match (key, s) {
             (Key::Tab(back), _) => self.tab(back),
-            (Key::Enter, Some(s)) if s.act == Act::Type => {
-                if s.id == "apps" { self.give(None, false) } else { self.teach() }
-            }
+            (Key::Enter, Some(s)) if s.act == Act::Type => self.give(None, false),
             (Key::Enter | Key::Space, Some(s)) => self.use_it(&s),
             (Key::Up | Key::Down, Some(s)) if s.act == Act::List => self.open(&s),
             (Key::Left | Key::Right, Some(Spot { act: Act::Hue(cursor), .. })) => {
@@ -1281,21 +1240,14 @@ mod tests {
     }
 
     #[test]
-    fn something_is_taught() {
+    fn what_it_remembers_can_be_forgotten() {
         let mut s = some();
-        s.go("teach", 2.0);
+        s.facts.settings["lessons"] = json!([{ "when": "homework", "then": "open Google Classroom" }, { "when": "", "then": "use Firefox" }]);
+        s.go("memory", 2.0);
         run(&mut s, 2.0);
-        click(&mut s, "Teach", 3.0);
-        // The first one of that name is the section.
-        assert!(s.out.is_empty());
-        for (name, text) in [("When I say", "homework"), ("Do this", "open Google Classroom")] {
-            click(&mut s, name, 4.0);
-            s.field_mut().unwrap().insert(text);
-        }
-        s.key(Key::Enter, 5.0);
-        assert_eq!(s.out, [("lesson".into(), vec![json!({ "when": "homework", "then": "open Google Classroom" })])]);
-        assert_eq!(s.field_mut().map(|f| f.text.clone()), Some(String::new()));
-        assert_eq!(s.focus.as_deref(), Some("when"));
+        assert_eq!(s.current, "privacy");
+        click(&mut s, "Forget", 3.0);
+        assert_eq!(s.out, [("settings:set".into(), vec![json!({ "lessons": [{ "when": "", "then": "use Firefox" }] })])]);
     }
 
     #[test]

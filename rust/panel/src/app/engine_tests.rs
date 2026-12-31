@@ -768,7 +768,7 @@ fn opening_takes_no_claude() {
 fn what_was_taught() {
     let r = rig(vec![]);
     r.go("When I say homework, open Google Classroom");
-    assert_eq!((r.asked(), r.see(|s| s.lessons.len()), r.fix(), r.last()), (0, 1, Some(Fix::Teach), "Got it. When you say “homework”, I will do this: open Google Classroom.".into()));
+    assert_eq!((r.asked(), r.see(|s| s.lessons.len()), r.fix(), r.last()), (0, 1, Some(Fix::Memory), "Got it. When you say “homework”, I will do this: open Google Classroom.".into()));
     let prefs = json!({"lessons": [{"when": "tidy up", "then": "close every window except the browser"}, {"when": "", "then": "never close my music"}]});
     let r = with(vec![Text("Done.")], With { prefs, ..With::default() });
     r.go("Tidy up, please.");

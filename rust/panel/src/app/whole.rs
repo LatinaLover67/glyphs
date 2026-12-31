@@ -104,7 +104,7 @@ pub enum Side {
 fn may(side: Side, what: &str) -> bool {
     match side {
         Side::Panel => re!(r"^(agent:|voice:(toggle|hush)$|panel:|files:|settings:(open|set)$|claude:(connect|cancel|quicker)$|update:install$)").is(what),
-        Side::Settings => re!(r"^(app:(quit|uninstall)$|settings:set$|lesson$|local:|voice:(sample|inputs)$|claude:|update:|permissions:|displays:|history:|memory:|timers:)").is(what),
+        Side::Settings => re!(r"^(app:(quit|uninstall)$|settings:set$|local:|voice:(sample|inputs)$|claude:|update:|permissions:|displays:|history:|memory:|timers:)").is(what),
     }
 }
 
@@ -710,10 +710,6 @@ impl App {
             }
             "settings:open" => self.dialog().show(with.first().and_then(Value::as_str)),
             "settings:set" => self.set(with.first().unwrap_or(&Value::Null))?,
-            "lesson" => {
-                let l: Lesson = serde_json::from_value(with.first().cloned().unwrap_or_default()).map_err(|e| e.to_string())?;
-                World::teach(&**self, &l);
-            }
             "local:install" => aside(move || of(&a.hearing).install()),
             "local:pause" => of(&self.hearing).pause(),
             "local:remove" => {

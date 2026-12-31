@@ -1,6 +1,5 @@
 import { createContext, useContext, useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
-import { learn } from '../../services/agent/lessons.ts';
 import { APP_NAME } from '../../shared/brand.ts';
 import type { DisplayInfo, Known, Planned, PermissionInfo } from '../../shared/ipc.ts';
 import { CATEGORY_LABEL, VOICES, type Settings } from '../../shared/settings.ts';
@@ -13,7 +12,7 @@ import { bridge, Icon, mac, send, useAppState, useSettings } from '../shared.tsx
 type Save = (patch: unknown) => Promise<void>;
 interface Props { s: Settings; save: Save }
 
-const SECTIONS = [['model', 'Claude'], ['teach', 'Teach'], ['voice', 'Voice'], ['control', 'Control'], ['privacy', 'Privacy'], ['app', 'App']] as const;
+const SECTIONS = [['model', 'Claude'], ['voice', 'Voice'], ['control', 'Control'], ['privacy', 'Privacy'], ['app', 'App']] as const;
 
 /** The place that was asked for last. A fold with that name opens by itself. */
 const Asked = createContext<{ id: string } | null>(null);
@@ -120,40 +119,6 @@ function Model({ claude, s, save }: { claude: ClaudeState } & Props) {
   );
 }
 
-function Teach({ s, save }: Props) {
-  const [when, setWhen] = useState('');
-  const [then, setThen] = useState('');
-  const first = useRef<HTMLInputElement>(null), second = useRef<HTMLInputElement>(null);
-  const add = (): void => {
-    if (!then.trim()) {
-      shake(second.current);
-      return second.current?.focus();
-    }
-    void save({ lessons: learn(s.lessons, { when: when.trim(), then: then.trim() }) });
-    setWhen('');
-    setThen('');
-    first.current?.focus();
-  };
-  return (
-    <Section id="teach" title="Teach">
-      <p className="lead">You can also just say it: “When I say homework, open Google Classroom.” Leave the first field empty for something it should always do.</p>
-      {s.lessons.map((l, i) => (
-        <div className="field lesson" key={`${l.when}|${l.then}`}>
-          <div><strong>{l.when ? `“${l.when}”` : 'Always'}</strong><p>{l.then}</p></div>
-          <div className="control"><button className="quiet" aria-label={`Forget ${l.when || l.then}`} onClick={() => void save({ lessons: s.lessons.filter((_, n) => n !== i) })}>Forget</button></div>
-        </div>
-      ))}
-      <form className="teach" onSubmit={(e) => { e.preventDefault(); add(); }}>
-        <div><label htmlFor="when">When I say</label><input id="when" ref={first} maxLength={120} value={when} placeholder="homework" onChange={(e) => setWhen(e.target.value)} /></div>
-        <div><label htmlFor="then">Do this</label><input id="then" ref={second} maxLength={500} value={then} placeholder="open Google Classroom" onChange={(e) => setThen(e.target.value)} /></div>
-        <button className="primary">Teach</button>
-      </form>
-      <Memory s={s} save={save} />
-      <Timed />
-    </Section>
-  );
-}
-
 /** Reminders and what it will do by itself at a certain time. */
 function Timed() {
   const [list, setList] = useState<Planned[]>([]);
@@ -176,7 +141,7 @@ function Timed() {
   );
 }
 
-/** Tasks it does without asking Claude for every step. */
+/** What was said to be remembered, and tasks it does without asking Claude for every step. */
 function Memory({ s, save }: Props) {
   const [list, setList] = useState<Known[]>([]);
   useEffect(() => {
@@ -186,18 +151,25 @@ function Memory({ s, save }: Props) {
     return () => window.removeEventListener('focus', load);
   }, []);
   const forget = (ask?: string): void => void bridge.call('memory:forget', ask).then(setList);
+  const many = s.lessons.length + list.length;
   return (
     <>
       <Toggle label="Remember tasks that worked" hint="It does them again right away, and asks Claude only when something on the screen is different. Kept on this computer." on={s.remember} set={(remember) => void save({ remember })} />
-      {list.length > 0 && (
-        <Fold id="memory" title="Remembered tasks" now={list.length}>
+      {many > 0 && (
+        <Fold id="memory" title="What it remembers" now={many}>
+          {s.lessons.map((l, i) => (
+            <div className="field lesson" key={`${l.when}|${l.then}`}>
+              <div><strong>{l.when ? `“${l.when}”` : 'Always'}</strong><p>{l.then}</p></div>
+              <div className="control"><button className="quiet" aria-label={`Forget ${l.when || l.then}`} onClick={() => void save({ lessons: s.lessons.filter((_, n) => n !== i) })}>Forget</button></div>
+            </div>
+          ))}
           {list.map((r) => (
             <div className="field lesson" key={r.ask}>
               <div><strong>{r.ask[0]!.toUpperCase() + r.ask.slice(1)}</strong><p>{r.steps.join(', ')}</p></div>
               <div className="control"><button className="quiet" aria-label={`Forget ${r.ask}`} onClick={() => forget(r.ask)}>Forget</button></div>
             </div>
           ))}
-          {list.length > 1 && <div className="field"><div><strong>All of them</strong></div><div className="control"><button className="quiet" onClick={() => forget()}>Forget all</button></div></div>}
+          {list.length > 1 && <div className="field"><div><strong>All tasks that worked</strong></div><div className="control"><button className="quiet" onClick={() => forget()}>Forget all</button></div></div>}
         </Fold>
       )}
     </>
@@ -308,6 +280,7 @@ function Control({ s, save }: Props) {
         {asks.map(([c, v]) => <Toggle key={c} label={CATEGORY_LABEL[c]} on={v === 'ask'} set={(ask) => void save({ approvals: { [c]: ask ? 'ask' : 'allow' } })} />)}
         <Row label="Payments, passwords and card details">{() => <span className="fixed">Always asks</span>}</Row>
       </Fold>
+      <Timed />
       <Fold title="More">
         <Pick label="Screen" value={s.capture.display} set={(display) => see({ display })}
           options={[['auto', 'Follow the active window'], ...displays.map((d) => [d.id, `${d.label}${d.primary ? ' (main)' : ''}`] as const)]} />
@@ -330,6 +303,7 @@ function Privacy({ s, save }: Props) {
       </Row>
       <Pick label="Keep a history on this computer" value={p.history} set={(history) => set({ history })} options={[['off', 'Off'], ['1d', '1 day'], ['7d', '7 days'], ['30d', '30 days']]} />
       {p.history !== 'off' && <Toggle label="Include screenshots" on={p.keepScreenshots} set={(keepScreenshots) => set({ keepScreenshots })} />}
+      <Memory s={s} save={save} />
       <Permissions />
       <Fold title="More">
         <div className="field"><div><strong>History folder</strong><p>Also notes why Claude could not answer, without anything you said.</p></div><div className="control"><button className="quiet" onClick={() => send('history:open')}>Open</button><button className="quiet" onClick={() => send('history:clear')}>Delete all</button></div></div>
@@ -602,7 +576,6 @@ function App() {
       </header>
       <main ref={page} onScroll={onScroll}>
         <Model claude={state.claude} s={s} save={save} />
-        <Teach s={s} save={save} />
         <Voice s={s} save={save} local={state.local} speaker={state.speaker} />
         <Control s={s} save={save} />
         <Privacy s={s} save={save} />

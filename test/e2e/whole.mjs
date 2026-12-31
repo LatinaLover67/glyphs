@@ -146,15 +146,9 @@ await check('at rest it takes little', async () => {
 });
 await ask('there');
 
-await check('what is taught in Settings or in the chat is used', async () => {
-  await ask('settings', { section: 'teach' });
-  await until('the settings', async () => (await dialog('section')) === 'teach');
-  for (const [name, text] of [['When I say', 'homework'], ['Do this', 'open Google Classroom']]) {
-    assert.ok(await dialog('use', name));
-    await dialog('type', text);
-  }
-  await dialog('enter');
-  await until('the lesson', async () => (await ask('chosen')).lessons.length === 1);
+await check('what is taught in the chat is used, and Settings show it', async () => {
+  await ask('send', { text: 'When I say homework, open Google Classroom' });
+  await idle();
   assert.deepEqual((await ask('chosen')).lessons, [{ when: 'homework', then: 'open Google Classroom' }]);
   await ask('send', { text: 'Homework!' });
   await idle();
@@ -162,6 +156,10 @@ await check('what is taught in Settings or in the chat is used', async () => {
   await ask('send', { text: 'When I say music, open Spotify in my browser' });
   await idle();
   assert.equal((await ask('chosen')).lessons.length, 2);
+  await ask('settings', { section: 'memory' });
+  await until('the settings', async () => (await dialog('section')) === 'privacy');
+  await until('something to forget', () => dialog('use', 'Forget'));
+  await until('it to be forgotten', async () => (await ask('chosen')).lessons.length === 1);
   await ask('call', { side: 'panel', what: 'agent:new' });
 });
 

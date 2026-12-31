@@ -39,7 +39,7 @@ pub enum Fix {
     Model,
     Permissions,
     Voice,
-    Teach,
+    Memory,
     Quicker,
     Undo,
     Timers,

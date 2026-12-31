@@ -53,7 +53,7 @@ fn fix_words(fix: &str) -> &'static str {
         "model" => "Connect Claude",
         "permissions" => "Open permissions",
         "voice" => "Open voice settings",
-        "teach" => "See what you taught me",
+        "memory" => "See what I remember",
         "quicker" => "Switch to the quick one",
         "undo" => "Undo",
         "timers" => "See all of them",

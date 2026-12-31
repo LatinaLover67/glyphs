@@ -58,10 +58,10 @@ impl Run<'_> {
             let said = lessons::say(l);
             if first {
                 self.m.story.user(text);
-                self.answered(&said, Some(Fix::Teach));
+                self.answered(&said, Some(Fix::Memory));
                 return Ok(false);
             }
-            self.e.live.say(Role::Agent, &said, Some(Fix::Teach), Vec::new());
+            self.e.live.say(Role::Agent, &said, Some(Fix::Memory), Vec::new());
             if !l.when.is_empty() {
                 return Ok(true);
             }
