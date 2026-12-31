@@ -142,6 +142,10 @@ impl Pane {
     pub fn visible(&self) -> bool {
         self.s.lock().unwrap().on
     }
+    /// Never waits. That is for a moment when nothing can be relied on anymore.
+    pub fn was_visible(&self) -> bool {
+        self.s.try_lock().is_ok_and(|s| s.on)
+    }
     pub fn focused(&self) -> bool {
         let s = self.s.lock().unwrap();
         s.on && s.front
