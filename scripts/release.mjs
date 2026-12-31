@@ -6,7 +6,7 @@
  * It raises the version (the last number, unless one is given), runs the checks,
  * builds the app and the installer, and puts the files into release/publish. Then
  * commit and push: GitHub does the same once more and publishes the result
- * (.github/workflows/release.yml). Glyphs finds it there within four hours.
+ * (.github/workflows/release.yml). Glyphs finds it there within ten minutes.
  *
  * GitHub calls this with --as-is, which keeps the number, and one step at a time,
  * so that files can be signed in between:
