@@ -1,6 +1,7 @@
 //! What Glyphs does without a browser. On Windows `glyphs-panel` shows the panel, `glyphs-panel see` looks at the screen,
-//! `glyphs-panel hear` has the microphone and speaks, and `glyphs-panel draw` has the agent's cursor and its drawings.
-//! `glyphs-panel picture` and `glyphs-panel drawn` do what is to be seen of that into a file, anywhere.
+//! `glyphs-panel hear` has the microphone and speaks, `glyphs-panel draw` has the agent's cursor and its drawings, and
+//! `glyphs-panel settings` is the window with the settings. `picture`, `drawn` and `set` put what is to be seen of that
+//! into a file, anywhere.
 #![cfg_attr(windows, windows_subsystem = "windows")]
 #![cfg_attr(not(windows), allow(dead_code))]
 mod draw;
@@ -13,19 +14,26 @@ mod files;
 mod hear;
 #[cfg(windows)]
 mod line;
+mod look;
 #[cfg(windows)]
 mod over;
+mod page;
 mod paint;
 mod panel;
 #[cfg(windows)]
 mod say;
 #[cfg(windows)]
 mod see;
+mod settings;
+#[cfg(windows)]
+mod settings_window;
 #[cfg(windows)]
 mod sheet;
 mod state;
 mod still;
 mod text;
+#[cfg(windows)]
+mod tools;
 #[cfg(windows)]
 mod window;
 mod wire;
@@ -85,11 +93,48 @@ fn drawn(args: &[String]) -> Result<(), String> {
     page.px.save_png(out).map_err(|e| e.to_string())
 }
 
+/// The settings with what a file says: {"settings":…,"state":…,"lists":…}. After that, the names of what is to be used.
+fn set(args: &[String]) -> Result<(), String> {
+    let [facts, out, scale, dark, section, using @ ..] = args else { return Err("set <facts.json> <out.png> <scale> <dark|light> <section> <name>…".into()) };
+    let text = std::fs::read_to_string(facts).map_err(|e| e.to_string())?;
+    let facts: serde_json::Value = serde_json::from_str(&text).map_err(|e| e.to_string())?;
+    let k = scale.parse().map_err(|_| "that is no scale")?;
+    let mut s = settings::Settings::new(k);
+    s.resize(settings::SIZE.0, settings::SIZE.1, k);
+    s.look(dark == "dark", true, false);
+    (s.facts.state, s.facts.lists) = (facts["state"].clone(), facts["lists"].clone());
+    s.settings(facts["settings"].clone());
+    let (mut now, mut slowest, mut took, mut n) = (0.0, 0f64, 0.0, 0);
+    let mut run = |s: &mut settings::Settings| {
+        for _ in 0..50 {
+            let start = std::time::Instant::now();
+            s.frame(now);
+            let ms = start.elapsed().as_secs_f64() * 1000.0;
+            (now, n, took, slowest) = (now + 1.0 / 60.0, n + 1, took + ms, slowest.max(if n > 0 { ms } else { 0.0 }));
+        }
+        now
+    };
+    let at = run(&mut s);
+    s.go(section, at);
+    run(&mut s);
+    for name in using {
+        if !s.use_named(name) {
+            return Err(format!("there is no {name} in {:?}", s.names()));
+        }
+        run(&mut s);
+    }
+    println!("{:.1} ms a frame, {slowest:.1} at most", took / n as f64);
+    s.picture().save_png(out).map_err(|e| e.to_string())
+}
+
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let done = match args.first().map(String::as_str) {
         Some("picture") => picture(&args[1..]),
         Some("drawn") => drawn(&args[1..]),
+        Some("set") => set(&args[1..]),
+        #[cfg(windows)]
+        Some("settings") => settings_window::run(args.get(1).map(String::as_str)).map_err(|e| e.to_string()),
         #[cfg(windows)]
         Some("choose") => files::dialog(args.get(1).and_then(|a| a.parse().ok()).unwrap_or(0)).map_err(|e| e.to_string()),
         #[cfg(windows)]

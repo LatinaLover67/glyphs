@@ -32,3 +32,41 @@ pub fn ease([x1, y1, x2, y2]: Curve, x: f64) -> f32 {
     }
     at(y1, y2, (low + high) / 2.0) as f32
 }
+
+/// Says no: a shake that dies out.
+pub fn shaken(t: f64) -> f32 {
+    const AT: [f32; 7] = [0.0, -7.0, 6.0, -4.0, 3.0, -1.0, 0.0];
+    if still() || !(0.0..0.38).contains(&t) {
+        return 0.0;
+    }
+    let p = ease([0.0, 0.0, 0.58, 1.0], t / 0.38) * 6.0;
+    let i = (p as usize).min(5);
+    AT[i] + (AT[i + 1] - AT[i]) * (p - i as f32)
+}
+
+/// Goes from one value to another.
+#[derive(Clone, Copy)]
+pub struct Way {
+    pub from: f32,
+    pub to: f32,
+    pub at: f64,
+    pub time: f64,
+    pub curve: Curve,
+}
+
+impl Way {
+    pub fn new(v: f32, time: f64, curve: Curve) -> Self {
+        Self { from: v, to: v, at: -99.0, time, curve }
+    }
+    pub fn now(&self, now: f64) -> f32 {
+        self.from + (self.to - self.from) * ease(self.curve, (now - self.at) / self.time)
+    }
+    pub fn aim(&mut self, to: f32, now: f64) {
+        if to != self.to {
+            (self.from, self.to, self.at) = (self.now(now), to, now);
+        }
+    }
+    pub fn moving(&self, now: f64) -> bool {
+        !still() && self.from != self.to && now - self.at < self.time
+    }
+}

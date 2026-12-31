@@ -68,7 +68,8 @@ impl Panes {
             self.spare.push(win);
         }
         let all: Vec<HWND> = self.shown.iter().map(|p| p.win).chain(self.spare.iter().copied()).collect();
-        Ok(all.into_iter().fold(true, |ok, w| Self::hide_from_pictures(w, on) && ok))
+        // Every one of them is asked, also after one that did not work.
+        Ok(all.into_iter().filter(|w| !Self::hide_from_pictures(*w, on)).count() == 0)
     }
 
     fn away(&mut self, win: HWND) {

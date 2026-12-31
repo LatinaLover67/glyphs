@@ -3,7 +3,7 @@
 //!
 //! Places are in units of one screen, as the app counts them. `k` pixels are one unit.
 use crate::{
-    ease::{Curve, OUT, SETTLE, ease, set_still, still},
+    ease::{Curve, OUT, SETTLE, Way, ease, set_still, still},
     paint::{Layer, Rect, Rgba, blur, icon, rounded},
     panel::shadow,
     text::{Fit, Style, Type},
@@ -78,33 +78,6 @@ pub struct Patch {
     pub image: Rc<Pixmap>,
 }
 
-/// Goes from one value to another.
-#[derive(Clone, Copy)]
-struct Way {
-    from: f32,
-    to: f32,
-    at: f64,
-    time: f64,
-    curve: Curve,
-}
-
-impl Way {
-    fn new(v: f32, time: f64, curve: Curve) -> Self {
-        Self { from: v, to: v, at: -99.0, time, curve }
-    }
-    fn now(&self, now: f64) -> f32 {
-        self.from + (self.to - self.from) * ease(self.curve, (now - self.at) / self.time)
-    }
-    fn aim(&mut self, to: f32, now: f64) {
-        if to != self.to {
-            (self.from, self.to, self.at) = (self.now(now), to, now);
-        }
-    }
-    fn moving(&self, now: f64) -> bool {
-        !still() && self.from != self.to && now - self.at < self.time
-    }
-}
-
 struct Flight {
     from: (f32, f32),
     bend: (f32, f32),
@@ -159,6 +132,9 @@ struct Pulse {
     image: Rc<Pixmap>,
 }
 
+/// The words, whether they are being typed, to the left, above, and how much of the caret there is.
+type Said = (String, bool, bool, bool, u8);
+
 struct Screen {
     place: Place,
     letters: Type,
@@ -180,7 +156,7 @@ struct Screen {
     typing: bool,
     came: f64,
     /// For which words and which look it was made.
-    label: Option<((String, bool, bool, bool, u8), Words)>,
+    label: Option<(Said, Words)>,
     target: Option<Rect>,
     pulse: Option<Pulse>,
     since: f64,

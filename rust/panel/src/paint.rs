@@ -201,6 +201,30 @@ impl Layer {
         }
     }
 
+    /// The same, turned around its middle.
+    pub fn icon_turned(&mut self, d: &str, x: f32, y: f32, size: f32, degrees: f32, c: Rgba) {
+        if let Some(p) = icon(d) {
+            let s = size / 20.0;
+            self.line(&p, 1.6, c, Transform::from_rotate_at(degrees, 10.0, 10.0).post_scale(s, s).post_translate(x, y));
+        }
+    }
+
+    /// Makes a hole with round corners.
+    pub fn erase(&mut self, r: Rect, radius: f32) {
+        if let Some(p) = rounded(r, [radius; 4]) {
+            let paint = Paint { blend_mode: tiny_skia::BlendMode::DestinationOut, anti_alias: true, ..Paint::default() };
+            let at = self.at();
+            self.px.fill_path(&p, &paint, FillRule::Winding, at, None);
+        }
+    }
+
+    /// A part of it, as a picture of its own.
+    pub fn part(&self, r: Rect) -> Layer {
+        let mut out = Layer::new(r.w, r.h, self.k);
+        out.put(&self.px, -r.x, -r.y, 1.0);
+        out
+    }
+
     pub fn wipe(&mut self, r: Rect) {
         let k = self.k;
         if let Some(r) = SkRect::from_xywh(r.x * k, r.y * k, r.w * k, r.h * k) {
@@ -475,7 +499,7 @@ mod tests {
 
     #[test]
     fn every_icon_can_be_drawn() {
-        for d in crate::panel::ICONS {
+        for d in crate::look::ICONS {
             assert!(icon(d).is_some(), "{d}");
         }
     }

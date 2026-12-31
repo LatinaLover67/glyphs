@@ -5,8 +5,8 @@ use windows::{
     Win32::{
         Foundation::{COLORREF, HWND, POINT, SIZE},
         Graphics::Gdi::{
-            AC_SRC_ALPHA, AC_SRC_OVER, BITMAPINFO, BITMAPINFOHEADER, BLENDFUNCTION, CreateCompatibleDC, CreateDIBSection, DIB_RGB_COLORS, DeleteDC,
-            DeleteObject, HBITMAP, HDC, SelectObject,
+            AC_SRC_ALPHA, AC_SRC_OVER, BITMAPINFO, BITMAPINFOHEADER, BLENDFUNCTION, BitBlt, CreateCompatibleDC, CreateDIBSection, DIB_RGB_COLORS, DeleteDC,
+            DeleteObject, HBITMAP, HDC, SRCCOPY, SelectObject,
         },
         UI::WindowsAndMessaging::{ULW_ALPHA, UpdateLayeredWindow},
     },
@@ -45,6 +45,11 @@ impl Sheet {
             *t = [f[2], f[1], f[0], f[3]];
         }
         Ok(sheet)
+    }
+
+    /// Lays it on a window that has a frame of its own.
+    pub fn lay(&self, on: HDC) -> Result<()> {
+        unsafe { BitBlt(on, 0, 0, self.size.cx, self.size.cy, Some(self.dc), 0, 0, SRCCOPY) }
     }
 
     /// Puts it on a window, which gets its size, and its place too when there is one.

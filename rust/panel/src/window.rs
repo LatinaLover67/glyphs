@@ -10,6 +10,7 @@ use crate::{
     panel::{Hit, Panel, ROOM, Shown, WINDOW},
     sheet::Sheet,
     state::State,
+    tools::{READER, compose, copy, held, paste, read_aloud},
 };
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -23,25 +24,19 @@ use windows::{
     System::DispatcherQueueController,
     UI::Composition::{Compositor, Desktop::DesktopWindowTarget, RectangleClip, SpriteVisual},
     Win32::{
-        Foundation::{COLORREF, GlobalFree, HANDLE, HGLOBAL, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM},
+        Foundation::{COLORREF, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM},
         Graphics::{
             Dwm::{DWMWA_USE_HOSTBACKDROPBRUSH, DwmFlush, DwmSetWindowAttribute},
             Gdi::{GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromPoint},
         },
         System::{
-            DataExchange::{CloseClipboard, EmptyClipboard, GetClipboardData, OpenClipboard, SetClipboardData},
             LibraryLoader::GetModuleHandleW,
-            Memory::{GMEM_MOVEABLE, GlobalAlloc, GlobalLock, GlobalSize, GlobalUnlock},
             Ole::{OleInitialize, RegisterDragDrop},
-            Threading::{OpenMutexW, SYNCHRONIZATION_SYNCHRONIZE},
             WinRT::{Composition::ICompositorDesktopInterop, CreateDispatcherQueueController, DQTAT_COM_NONE, DQTYPE_THREAD_CURRENT, DispatcherQueueOptions},
         },
         UI::{
             HiDpi::GetDpiForWindow,
-            Input::{
-                Ime::{CANDIDATEFORM, CFS_CANDIDATEPOS, CFS_POINT, COMPOSITIONFORM, ImmGetContext, ImmReleaseContext, ImmSetCandidateWindow, ImmSetCompositionWindow},
-                KeyboardAndMouse::{GetAsyncKeyState, GetKeyState, ReleaseCapture, SetCapture, SetFocus},
-            },
+            Input::KeyboardAndMouse::{GetAsyncKeyState, GetKeyState, ReleaseCapture, SetCapture, SetFocus},
             WindowsAndMessaging::*,
         },
     },
@@ -50,9 +45,6 @@ use windows::{
 use windows_numerics::{Vector2, Vector3};
 
 const NEWS: u32 = WM_APP + 1;
-const TEXT: u32 = 13; // CF_UNICODETEXT
-/// It ends with this number when somebody has the screen read to them.
-const READER: i32 = 3;
 
 #[derive(Deserialize, Default)]
 #[serde(default)]
@@ -744,64 +736,8 @@ impl App {
 
     /// Shows what an input method writes, and what it offers, next to the caret.
     fn compose(&mut self) {
-        let (x, y) = self.panel.caret();
-        let at = POINT { x: (x * self.k()) as i32, y: (y * self.k()) as i32 };
-        unsafe {
-            let c = ImmGetContext(self.win);
-            let _ = ImmSetCompositionWindow(c, &COMPOSITIONFORM { dwStyle: CFS_POINT, ptCurrentPos: at, ..Default::default() });
-            let below = POINT { y: at.y + (24.0 * self.k()) as i32, ..at };
-            let _ = ImmSetCandidateWindow(c, &CANDIDATEFORM { dwStyle: CFS_CANDIDATEPOS, ptCurrentPos: below, ..Default::default() });
-            let _ = ImmReleaseContext(self.win, c);
-        }
-    }
-}
-
-fn held(vk: i32) -> bool {
-    unsafe { GetKeyState(vk) < 0 }
-}
-
-fn paste(win: HWND) -> String {
-    unsafe {
-        if OpenClipboard(Some(win)).is_err() {
-            return String::new();
-        }
-        let mut text = String::new();
-        if let Ok(h) = GetClipboardData(TEXT) {
-            let h = HGLOBAL(h.0);
-            let p = GlobalLock(h).cast::<u16>();
-            if !p.is_null() {
-                let all = std::slice::from_raw_parts(p, GlobalSize(h) / 2);
-                text = String::from_utf16_lossy(&all[..all.iter().position(|&u| u == 0).unwrap_or(all.len())]);
-                let _ = GlobalUnlock(h);
-            }
-        }
-        let _ = CloseClipboard();
-        text
-    }
-}
-
-fn copy(win: HWND, text: &str) {
-    if text.is_empty() {
-        return;
-    }
-    let units: Vec<u16> = text.replace('\n', "\r\n").encode_utf16().chain([0]).collect();
-    unsafe {
-        if OpenClipboard(Some(win)).is_err() {
-            return;
-        }
-        let _ = EmptyClipboard();
-        if let Ok(h) = GlobalAlloc(GMEM_MOVEABLE, units.len() * 2) {
-            let p = GlobalLock(h).cast::<u16>();
-            if !p.is_null() {
-                std::ptr::copy_nonoverlapping(units.as_ptr(), p, units.len());
-                let _ = GlobalUnlock(h);
-            }
-            // From here on it belongs to the clipboard, unless that did not work.
-            if SetClipboardData(TEXT, Some(HANDLE(h.0))).is_err() {
-                let _ = GlobalFree(Some(h));
-            }
-        }
-        let _ = CloseClipboard();
+        let ((x, y), k) = (self.panel.caret(), self.k());
+        compose(self.win, (x * k) as i32, (y * k) as i32, (24.0 * k) as i32);
     }
 }
 
@@ -844,15 +780,6 @@ fn follow(win: HWND) {
                 }
             }
         }
-    }
-}
-
-/// A drawn window says nothing to a screen reader. The app shows its other panel then.
-fn read_aloud() -> bool {
-    let mut on = 0i32;
-    unsafe {
-        let _ = SystemParametersInfoW(SPI_GETSCREENREADER, 0, Some((&raw mut on).cast()), SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0));
-        on != 0 || OpenMutexW(SYNCHRONIZATION_SYNCHRONIZE, false, w!("NarratorRunning")).is_ok_and(|h| windows::Win32::Foundation::CloseHandle(h).is_ok())
     }
 }
 

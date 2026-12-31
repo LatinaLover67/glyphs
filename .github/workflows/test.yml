@@ -433,14 +433,14 @@ jobs:
           node-version: 26
       - name: Build and test
         env:
-          RUSTFLAGS: ${{ runner.os == 'Windows' && '-D warnings -C target-feature=+crt-static' || '-D warnings' }}
+          RUSTFLAGS: ${{ runner.os == 'Windows' && '-C target-feature=+crt-static' || '' }}
           CARGO_TERM_COLOR: never
         run: |
           node rust/build.mjs --only-font
           cd rust/panel
           # What was added since is found out here, and told, because not everybody who writes it has Rust.
           cp Cargo.lock before.lock; cargo metadata --format-version 1 > /dev/null 2> ../../lock-err.txt || cat ../../lock-err.txt; if ! cmp -s Cargo.lock before.lock; then gzip -9c Cargo.lock | base64 -w 600 > ../../lock.txt; fi; rm before.lock
-          { cargo test --release --locked && node ../build.mjs; RAN=$?; cargo clippy --release -- -D warnings; test $RAN = 0; } > ../../build.txt 2>&1 || BAD=1
+          { cargo test --release --locked && node ../build.mjs; RAN=$?; cargo clippy --release -- -D warnings && test $RAN = 0; } > ../../build.txt 2>&1 || BAD=1
           grep -vE '^ *(Compiling|Downloaded|Downloading|Updating|Locking|Adding|Checking) ' ../../build.txt > ../../short.txt || true
           ls -l target/release/glyphs-panel* >> ../../short.txt 2>/dev/null || true
           cd ../.. && node test/ci/report.mjs "Build ${{ runner.os }}" short.txt
@@ -454,8 +454,11 @@ jobs:
           sudo apt-get update -qq > /dev/null; sudo apt-get install -y -qq imagemagick > /dev/null 2>&1
           node test/ci/panel.mjs rust/panel/target/release/glyphs-panel pictures > pictures.txt 2>&1 || BAD=1
           node test/ci/over.mjs rust/panel/target/release/glyphs-panel pictures >> pictures.txt 2>&1 || BAD=1
+          node test/ci/set.mjs rust/panel/target/release/glyphs-panel pictures >> pictures.txt 2>&1 || BAD=1
           node test/ci/report.mjs Pictures pictures.txt
           cd shots
+          montage set-model.png set-teach.png set-voice.png set-control.png -tile 4x1 -geometry +4+4 -background '#7d93ad' set-1.png
+          montage set-privacy.png set-app.png set-new.png set-voice-new.png -tile 4x1 -geometry +4+4 -background '#7d93ad' set-2.png
           montage rest-light.png works-light.png asks-light.png hears-dark.png works-dark.png says-dark.png -tile 3x2 -geometry +0+0 -background '#7d93ad' all.png
           montage list-light.png absent-light.png update-light.png list-dark.png gets-dark.png update-dark.png -tile 3x2 -geometry +0+0 -background '#7d93ad' new.png
           montage over-flies.png over-draws.png over-drawn.png over-asks.png -tile 2x2 -geometry +4+4 -background '#7d93ad' over.png
@@ -463,6 +466,12 @@ jobs:
       - name: What lies over the screen
         if: always() && runner.os == 'Linux'
         run: node test/ci/report.mjs Over shots/over.png 20
+      - name: The settings
+        if: always() && runner.os == 'Linux'
+        run: node test/ci/report.mjs Set1 shots/set-1.png 20
+      - name: More of the settings
+        if: always() && runner.os == 'Linux'
+        run: node test/ci/report.mjs Set2 shots/set-2.png 20
       - name: What they look like
         if: always() && runner.os == 'Linux'
         run: node test/ci/report.mjs All shots/all.png 12
@@ -478,7 +487,15 @@ jobs:
           node test/ci/report.mjs Real real.txt
           node test/ci/over.mjs rust/panel/target/release/glyphs-panel.exe real > over.txt 2>&1 || BAD=1
           node test/ci/report.mjs "Over the screen" over.txt
+          node test/ci/set.mjs rust/panel/target/release/glyphs-panel.exe real > set.txt 2>&1 || BAD=1
+          node test/ci/report.mjs "Settings" set.txt
           test -z "$BAD"
+      - name: What the settings looked like
+        if: always() && runner.os == 'Windows'
+        run: node test/ci/report.mjs Settings shots/set-real.jpg 20
+      - name: Over the whole screen
+        if: always() && runner.os == 'Windows'
+        run: node test/ci/report.mjs Large shots/set-large.jpg 14
       - name: What it looked like
         if: always() && runner.os == 'Windows'
         run: node test/ci/report.mjs Real shots/real.jpg 20
@@ -622,7 +639,7 @@ jobs:
           node rust/build.mjs install --only-font
           cd rust/install
           LOCKED=--locked; if [ ! -e Cargo.lock ]; then cargo generate-lockfile > /dev/null 2>&1; LOCKED=; gzip -9c Cargo.lock | base64 -w 600 > ../../lock.txt; fi
-          { cargo test --release $LOCKED && node ../build.mjs install; RAN=$?; cargo clippy --release -- -D warnings; test $RAN = 0; } > ../../build.txt 2>&1 || BAD=1
+          { cargo test --release $LOCKED && node ../build.mjs install; RAN=$?; cargo clippy --release -- -D warnings && test $RAN = 0; } > ../../build.txt 2>&1 || BAD=1
           grep -vE '^ *(Compiling|Downloaded|Downloading|Updating|Locking|Adding|Checking) ' ../../build.txt > ../../short.txt || true
           ls -l target/release/glyphs-install >> ../../short.txt 2>/dev/null || true
           objdump -T target/release/glyphs-install 2>/dev/null | grep -o 'GLIBC_[0-9.]*' | sort -Vu | tail -1 >> ../../short.txt || true
