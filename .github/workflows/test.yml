@@ -153,7 +153,9 @@ jobs:
       - name: Its own tests
         run: |
           cd rust/panel
-          cargo test --release --locked > ../../tests.txt 2>&1 || touch ../../bad.txt
+          cargo test --release --locked -- --skip voice::tests > ../../tests.txt 2>&1 || touch ../../bad.txt
+          # They count in milliseconds, for which this Mac is too busy with all the others.
+          cargo test --release --locked voice::tests -- --test-threads=1 >> ../../tests.txt 2>&1 || touch ../../bad.txt
           perl -e 'alarm 600; exec @ARGV' cargo test --release --locked -- --ignored --nocapture for_real >> ../../tests.txt 2>&1 || touch ../../bad.txt
           cd ../..
           grep -vE '^ *(Compiling|Downloaded|Downloading|Updating|Locking|Adding|Checking) |^test .* ok$' tests.txt > short.txt || true
