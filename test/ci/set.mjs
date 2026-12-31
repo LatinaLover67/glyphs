@@ -56,7 +56,12 @@ if (what === 'pictures') {
   const ask = (t, o = {}) => new Promise((r) => { waiting.set(++id, (m) => { if (m.error) console.log('BAD  it said', m.error); r(m.value); }); p.stdin.write(`${JSON.stringify({ ...o, id, t })}\n`); });
   const test = (act, about = '') => ask('test', { do: act, what: about });
   const check = (name, ok, more = '') => { results.push(ok); console.log(ok ? 'ok  ' : 'BAD ', name, JSON.stringify(more)); };
-  const has = (what, ...args) => said.some((m) => m.what === what && JSON.stringify(m.with) === JSON.stringify(args));
+  /** A machine without a graphics card may still be drawing. The order of the parts does not matter. */
+  const plain = (v) => JSON.stringify(v, (_, x) => (x && typeof x === 'object' && !Array.isArray(x) ? Object.fromEntries(Object.entries(x).sort()) : x));
+  const has = async (what, ...args) => {
+    for (let i = 0; i < 40; i++, await wait(50)) if (said.some((m) => m.what === what && plain(m.with) === plain(args))) return true;
+    return false;
+  };
   const photo = (name, x, y, w, h) => ps(`Add-Type -A System.Drawing; $b=New-Object Drawing.Bitmap ${w},${h}; [Drawing.Graphics]::FromImage($b).CopyFromScreen(${x},${y},0,0,$b.Size); $k=[Drawing.Imaging.ImageCodecInfo]::GetImageEncoders()|?{$_.MimeType -eq 'image/jpeg'}; $e=New-Object Drawing.Imaging.EncoderParameters 1; $e.Param[0]=New-Object Drawing.Imaging.EncoderParameter ([Drawing.Imaging.Encoder]::Quality),([long]55); $b.Save("$PWD\\shots\\${name}.jpg",$k,$e)`);
   /** Real clicks and keys, all in one go: x,y clicks there, "wheel" turns, everything else is typed. */
   const hands = (...acts) => ps(`Add-Type -A System.Windows.Forms; Add-Type -Name M -Namespace U -MemberDefinition '[DllImport("user32.dll")] public static extern bool SetProcessDPIAware(); [DllImport("user32.dll")] public static extern bool SetCursorPos(int x,int y); [DllImport("user32.dll")] public static extern void mouse_event(uint f,int x,int y,int d,int e); [DllImport("user32.dll")] public static extern System.IntPtr GetForegroundWindow(); [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(System.IntPtr w, out uint p);'; [void][U.M]::SetProcessDPIAware();
@@ -79,13 +84,13 @@ if (what === 'pictures') {
   console.log(use());
   const front = Number(hands(await middle('When I say'), 'music', '{TAB}', 'open Spotify', '{ENTER}'));
   check('it has the keyboard', front === p.pid, front);
-  check('a lesson is taught with mouse and keyboard', has('lesson', { when: 'music', then: 'open Spotify' }), said);
+  check('a lesson is taught with mouse and keyboard', await has('lesson', { when: 'music', then: 'open Spotify' }), said);
   await ask('go', { section: 'voice' });
   await wait(700);
   hands(await middle('Hold to talk'), '{F8}');
-  check('a key is taken', has('settings:set', { voice: { key: 'F8' } }), said.slice(-2));
+  check('a key is taken', await has('settings:set', { voice: { key: 'F8' } }), said.slice(-2));
   hands(await middle('Speak aloud'), '{DOWN}', '{ENTER}');
-  check('something is chosen from a list', has('settings:set', { voice: { speak: 'everything' } }), said.slice(-2));
+  check('something is chosen from a list', await has('settings:set', { voice: { speak: 'everything' } }), said.slice(-2));
   await wait(400);
   hands(await middle('Reduce background noise').catch(() => [x + 300, y + 300]), 'wheel');
   await wait(600);

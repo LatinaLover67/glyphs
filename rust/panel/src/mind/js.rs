@@ -41,6 +41,11 @@ impl<'t> Hit<'t> {
     }
 }
 
+/// Without the space around it. The mark that some files begin with counts as space.
+pub fn trim(s: &str) -> &str {
+    s.trim_matches(|c: char| c == '\u{feff}' || c.is_whitespace() && c != '\u{85}')
+}
+
 impl Re {
     pub fn new(pattern: &str, flags: &str) -> Re {
         Re(regress::Regex::with_flags(pattern, flags).unwrap_or_else(|e| panic!("{pattern}: {e}")))

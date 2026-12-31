@@ -1,7 +1,7 @@
 //! Places that open by address: websites, searches, settings pages and folders. "Open Google Docs in my browser" needs
 //! no picture and no thinking, only someone who knows where Google Docs is.
 use super::{
-    js::{Re, encode, len, nfkc, re},
+    js::{Re, encode, len, nfkc, re, trim},
     lists::{NEW, PAGES, SITES},
 };
 use serde::Serialize;
@@ -210,10 +210,11 @@ fn folder(name: &str, said: &str) -> Option<Place> {
 
 /// Without the words around a name that say nothing: "the Google Docs website, please".
 pub fn bare_name(text: &str) -> String {
-    let mut t = re!("^[\"“'‘]+|[\"”'’.,!?]+$", "g").put_all(text.trim(), "");
+    let mut t = re!("^[\"“'‘]+|[\"”'’.,!?]+$", "g").put_all(trim(text), "");
     loop {
         let s = re!(r"^(?:up|the|my|a|an|to|this)\s+", "i").put(&t, "");
-        let s = re!(r"[\s,]+(?:app|application|program|website|web\s?site|site|web\s?page|homepage|home page|for me|please|now|real quick|quickly|again|thanks|thank you)[.!?]*$", "i").put(&s, "").trim().to_string();
+        let s = re!(r"[\s,]+(?:app|application|program|website|web\s?site|site|web\s?page|homepage|home page|for me|please|now|real quick|quickly|again|thanks|thank you)[.!?]*$", "i").put(&s, "");
+        let s = trim(&s).to_string();
         if s == t {
             return t;
         }
