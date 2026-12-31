@@ -16,6 +16,7 @@ pub trait Web: Send + Sync {
 }
 
 #[cfg(windows)]
+#[allow(unused_imports)]
 pub use windows_::Windows;
 
 #[cfg(windows)]

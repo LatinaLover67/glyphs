@@ -161,7 +161,7 @@ impl World for Fake {
             Do { text, calls, done, early: e, breaks: b } => {
                 (early, breaks) = (e, b);
                 let calls = calls.as_array().unwrap().iter().enumerate().map(|(i, c)| Move { id: format!("{n}-{i}"), name: c[0].as_str().unwrap().into(), args: c[1].clone() }).collect();
-                Reply { calls, next: if text.is_empty() { "Go on".into() } else { text.into() }, done: done.into(), ..Reply::default() }
+                Reply { calls, next: if text.is_empty() { "Go on".into() } else { text.into() }, done: (!done.is_empty()).then(|| done.into()), ..Reply::default() }
             }
         };
         if !reply.next.is_empty() {

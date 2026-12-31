@@ -557,14 +557,15 @@ impl<'e> Run<'e> {
         t.empty = 0;
         self.m.story.add(Turn::Assistant { text: reply.text.clone(), calls: reply.calls.clone(), did: reply.next.clone() });
         self.w.say(&reply.next, Aloud::Narration);
-        t.look = self.act(&reply.calls, !reply.done.is_empty())?;
-        if !reply.done.is_empty() && self.went_well(&reply.calls) && !self.news() {
-            let said = format!("{}{}", reply.done, self.stays());
-            self.m.story.said(reply.done.clone());
+        let done = reply.done.clone().unwrap_or_default();
+        t.look = self.act(&reply.calls, !done.is_empty())?;
+        if !done.is_empty() && self.went_well(&reply.calls) && !self.news() {
+            let said = format!("{done}{}", self.stays());
+            self.m.story.said(done.as_str());
             self.e.live.say(Role::Agent, &said, self.undoable(), Vec::new());
             self.w.say(&said, Aloud::Answer);
-            self.w.write(Entry { kind: "answer", text: &reply.done, ..Entry::default() });
-            self.remember(&reply.done);
+            self.w.write(Entry { kind: "answer", text: &done, ..Entry::default() });
+            self.remember(&done);
             return Ok(true);
         }
         let times = self.repeats(&reply.calls);

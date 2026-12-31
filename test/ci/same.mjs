@@ -24,6 +24,8 @@ import { familyOf, included } from '../../src/services/claude/spec.ts';
 import { cover, isCoarse, viewOf } from '../../src/services/capture/view.ts';
 import { isHiddenApp } from '../../src/services/capture/hidden.ts';
 import { atRest } from '../../src/services/capture/rest.ts';
+import * as intents from '../../src/services/voice/intents.ts';
+import * as aloud from '../../src/services/voice/aloud.ts';
 import { defaultSettings, mergeSettings } from '../../src/shared/settings.ts';
 
 // ---- What is asked ----------------------------------------------------------------------------------------
@@ -186,6 +188,8 @@ const RULES = {
   cover,
   isHiddenApp,
   atRest: ([since, quietMs, maxMs, begun, now, change, big], only) => atRest({ since, quietMs, maxMs, big: only }, begun, now, { change, big }),
+  heard: (s) => [intents.wakes(s), intents.dropName(s), intents.readIntent(s), intents.isPhantom(s)],
+  aloud: (s) => [aloud.isEnglish(s), aloud.spoken(s), aloud.parts(aloud.spoken(s))],
   mergeSettings: (p) => tried(() => mergeSettings(defaultSettings(), p)),
 };
 
@@ -221,6 +225,9 @@ for (const s of asked) {
   put('findPlace', s, roll(4) > 0, roll(2) > 0, roll(5) === 0);
   put('isMessaging', s, one(TITLES));
 }
+const CALLS = ['', 'Hey Glyphs, ', 'hey, glyphs. Wake up! ', 'Um, ok glifs wake-up and ', 'Hi clips ', 'Glyphs: ', 'Hey glyphs wake up my ', 'glyphssomething '];
+for (const s of [...asked, 'stop', 'Stop it, please!', 'hold on a second', 'no no', "don't send it", 'Thank you.', '♪♪', '[Music]', '…', 'ok', '']) { for (const c of CALLS) put('heard', c + s); put('heard', `${s}, Glyphs.`); put('aloud', s); }
+for (let i = 0; i < 1500; i++) put('aloud', mix(roll(6) + 1, () => one([...asked, 'Dr. Who is 5 km away.', 'It is 20 °C, or 3.5 m², and 7x8 = 56', 'See https://www.example.com/a?b=1 or [notes](x.txt).', 'Press Ctrl+S\nor Cmd + Shift+ 4', 'summary.txt is done… 😀', 'at 9 a.m. on Friday', 'Привет', '“Fine,” said Mr. X; so it is', '10 ÷ 2 kg GB 5GB'])).join(one([' ', '. ', ', and ', '\n\n']))));
 // All names of sites and settings, and what is said the same way everywhere, in every kind of window.
 const names = [...new Set([...heard].flatMap((s) => s.split('|')).map((s) => s.replace('!', '')))].filter((s) => s.length < 90);
 for (const s of names) {

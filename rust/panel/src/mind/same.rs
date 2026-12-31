@@ -1,6 +1,6 @@
 //! For the test that compares these rules with the ones they were made from: one question a line, one answer a line.
 use super::{
-    bars, calls, js, keys, lessons, models, named, pattern, places,
+    aloud, bars, calls, heard, js, keys, lessons, models, named, pattern, places,
     prefs::Prefs,
     quick,
     request::{self, Known, Target},
@@ -137,6 +137,14 @@ fn answer(f: &str, a: &[Value]) -> Result<Value, String> {
         "askBack" => {
             let done: undo::Done = of(a, 0)?;
             json!([undo::ask_back(&done), undo::stays(&done.deeds)])
+        }
+        "heard" => {
+            let t = text()?;
+            json!([heard::wakes(&t), heard::drop_name(&t), heard::intent(&t), heard::is_phantom(&t)])
+        }
+        "aloud" => {
+            let t = text()?;
+            json!([aloud::is_english(&t), aloud::spoken(&t), aloud::parts(&aloud::spoken(&t))])
         }
         "mergeSettings" => tried(Prefs::read(json!({})).and_then(|p| p.with(&a[0]))),
         "instructions" => give(talk::instructions(&text()?)),

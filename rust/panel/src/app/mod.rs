@@ -2,13 +2,19 @@
 #![allow(dead_code)]
 pub mod brain;
 pub mod cut;
+pub mod desktop;
 pub mod download;
 pub mod engine;
 #[cfg(test)]
 mod engine_tests;
+pub mod eyes;
+pub mod hands;
 pub mod later;
 pub mod live;
+pub mod opener;
+pub mod part;
 pub mod ports;
+pub mod server;
 pub mod session;
 pub mod start;
 pub mod steps;

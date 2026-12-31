@@ -1,5 +1,5 @@
 # Runs Glyphs for real on every system. "[only app]" in the message of a commit runs a part of it:
-# app, wayland, packages, macs, panel, installer, helper or published.
+# app, wayland, packages, macs, panel, check, installer, helper or published.
 name: Test
 
 on:
@@ -412,6 +412,33 @@ jobs:
             bash test/ci/install.sh $1 $2' _ ${{ matrix.kind }} ${{ matrix.arch }} > /tmp/said.txt 2>&1 || touch bad.txt
           node test/ci/report.mjs "Installs ${{ matrix.on }} ${{ matrix.kind }} ${{ matrix.arch }}" /tmp/said.txt
           test ! -e bad.txt
+
+  # Only whether it compiles, for both systems on one machine, and what its own tests say. For work in between.
+  check:
+    if: contains(github.event.head_commit.message, '[only check]')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: 26
+      - env:
+          CARGO_TERM_COLOR: never
+        run: |
+          node rust/build.mjs --only-font
+          npm ci --ignore-scripts --no-audit --no-fund > /dev/null 2>&1 &
+          cd rust/panel; rustup target add x86_64-pc-windows-msvc > /dev/null 2>&1; cargo generate-lockfile > /dev/null 2>&1
+          tidy() { grep -vE '^ *(Compiling|Downloaded|Downloading|Updating|Locking|Adding|Checking) ' "$1" > "$1.short" || true; (cd ../.. && node test/ci/report.mjs "$2" "rust/panel/$1.short"); }
+          { cargo clippy --target x86_64-pc-windows-msvc --all-targets --message-format short --target-dir target/w -- -D warnings > w.txt 2>&1 || touch bad; } &
+          cargo test > l.txt 2>&1 || touch bad
+          cargo clippy --all-targets --message-format short -- -D warnings > c.txt 2>&1 || touch bad
+          wait
+          tidy w.txt "For Windows"; tidy c.txt "For Linux"; tidy l.txt "Its tests"
+          if cargo build > /dev/null 2>&1; then (cd ../..; node test/ci/same.mjs rust/panel/target/debug/glyphs-panel > same.txt 2>&1 || touch rust/panel/bad; node test/ci/report.mjs "Same rules" same.txt); fi
+          test ! -e bad
 
   panel:
     if: ${{ !contains(github.event.head_commit.message, '[only ') || contains(github.event.head_commit.message, '[only panel]') }}

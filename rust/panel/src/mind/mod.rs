@@ -1,9 +1,11 @@
 //! What Glyphs knows without asking Claude: reading what was said, what needs a yes, what to remember. Nothing in here
 //! touches the screen. The patterns are read the way JavaScript reads them, because that is where they come from.
 #![allow(dead_code)]
+pub mod aloud;
 pub mod bars;
 pub mod calls;
 pub mod clock;
+pub mod heard;
 pub mod js;
 pub mod keys;
 pub mod lessons;
@@ -19,6 +21,7 @@ pub mod risk;
 pub mod routines;
 pub mod same;
 pub mod story;
+pub mod sound;
 pub mod sums;
 pub mod talk;
 pub mod timers;

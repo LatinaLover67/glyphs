@@ -68,6 +68,28 @@ pub fn base64(from: &[u8]) -> String {
     String::from_utf8(out).unwrap_or_default()
 }
 
+/// What is no such sign is left out.
+pub fn unbase64(from: &str) -> Vec<u8> {
+    let mut out = Vec::with_capacity(from.len() / 4 * 3);
+    let (mut bits, mut n) = (0u32, 0);
+    for b in from.bytes() {
+        let v = match b {
+            b'A'..=b'Z' => b - b'A',
+            b'a'..=b'z' => b - b'a' + 26,
+            b'0'..=b'9' => b - b'0' + 52,
+            b'+' => 62,
+            b'/' => 63,
+            _ => continue,
+        };
+        (bits, n) = (bits << 6 | v as u32, n + 6);
+        if n >= 8 {
+            n -= 8;
+            out.push((bits >> n) as u8);
+        }
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -78,6 +100,9 @@ mod tests {
         assert_eq!(base64(b"Glyph"), "R2x5cGg=");
         assert_eq!(base64(b"Glyp"), "R2x5cA==");
         assert_eq!(base64(b""), "");
+        for s in [&b"Glyphs"[..], b"Glyph", b"Glyp", b"", &[0, 255, 254]] {
+            assert_eq!(unbase64(&base64(s)), s);
+        }
     }
 
     #[test]
