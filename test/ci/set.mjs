@@ -1,10 +1,11 @@
 /**
  * The settings in Rust: node test/ci/set.mjs <program> <pictures|real>
- * "pictures" draws them into files, on any system. "real" opens the window on Windows, and clicks and types there.
+ * "pictures" draws them into files, on any system. "real" opens the window (Windows, Linux with X11), and clicks and types there.
  */
 import { execFileSync, spawn } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { createInterface } from 'node:readline';
+import { cpu as spent, hands, photo, use as used } from './pc.mjs';
 
 const [program, what] = process.argv.slice(2), wait = (ms) => new Promise((r) => setTimeout(r, ms));
 mkdirSync('shots', { recursive: true });
@@ -44,7 +45,6 @@ if (what === 'pictures') {
   ]) console.log(name, execFileSync(program, ['set', `shots/${facts}.json`, `shots/${name}.png`, '1', look, ...use], { encoding: 'utf8' }).trim());
 } else {
   const start = Date.now();
-  const ps = (script) => execFileSync('powershell', ['-NoProfile', '-Command', script], { encoding: 'utf8' }).trim();
   const p = spawn(program, ['settings', process.execPath], { stdio: ['pipe', 'pipe', 'inherit'] }), waiting = new Map(), said = [], results = [];
   let id = 0, ready;
   const isReady = new Promise((r) => { ready = r; });
@@ -63,14 +63,9 @@ if (what === 'pictures') {
     for (let i = 0; i < 40; i++, await wait(50)) if (said.some((m) => m.what === what && plain(m.with) === plain(args))) return true;
     return false;
   };
-  const photo = (name, x, y, w, h) => ps(`Add-Type -A System.Drawing; $b=New-Object Drawing.Bitmap ${w},${h}; [Drawing.Graphics]::FromImage($b).CopyFromScreen(${x},${y},0,0,$b.Size); $k=[Drawing.Imaging.ImageCodecInfo]::GetImageEncoders()|?{$_.MimeType -eq 'image/jpeg'}; $e=New-Object Drawing.Imaging.EncoderParameters 1; $e.Param[0]=New-Object Drawing.Imaging.EncoderParameter ([Drawing.Imaging.Encoder]::Quality),([long]55); $b.Save("$PWD\\shots\\${name}.jpg",$k,$e)`);
-  /** Real clicks and keys, all in one go: x,y clicks there, "wheel" turns, everything else is typed. */
-  const hands = (...acts) => ps(`Add-Type -A System.Windows.Forms; Add-Type -Name M -Namespace U -MemberDefinition '[DllImport("user32.dll")] public static extern bool SetProcessDPIAware(); [DllImport("user32.dll")] public static extern bool SetCursorPos(int x,int y); [DllImport("user32.dll")] public static extern void mouse_event(uint f,int x,int y,int d,int e); [DllImport("user32.dll")] public static extern System.IntPtr GetForegroundWindow(); [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(System.IntPtr w, out uint p);'; [void][U.M]::SetProcessDPIAware();
-    ${acts.map((a) => (Array.isArray(a) ? `[void][U.M]::SetCursorPos(${a}); Start-Sleep -m 120; [U.M]::mouse_event(2,0,0,0,0); Start-Sleep -m 60; [U.M]::mouse_event(4,0,0,0,0);` : a === 'wheel' ? '[U.M]::mouse_event(0x800,0,0,-360,0);' : `[Windows.Forms.SendKeys]::SendWait('${a}');`)).join(' Start-Sleep -m 250; ')} Start-Sleep -m 400;
-    $o=[uint32]0; [void][U.M]::GetWindowThreadProcessId([U.M]::GetForegroundWindow(),[ref]$o); $o`);
   const middle = async (name) => { const [x, y, w, h] = await test('at', name); return [x + (w >> 1), y + (h >> 1)]; };
-  const use = () => ps(`$c=(Get-CimInstance Win32_PerfRawData_PerfProc_Process -Filter 'IDProcess=${p.pid}'); '{0:N1} MB in memory, {1:N2} s of processor' -f ($c.WorkingSetPrivate/1MB),(Get-Process -Id ${p.pid}).CPU`);
-  const cpu = () => Number(ps(`(Get-Process -Id ${p.pid}).CPU`));
+  const use = () => used(p.pid);
+  const cpu = () => spent(p.pid);
 
   await isReady;
   await ask('look', { dark: false, solid: false, still: false });
@@ -81,11 +76,11 @@ if (what === 'pictures') {
   await wait(1200);
   check('it goes where it was told to', await test('section') === 'privacy');
   const [x, y] = await test('at', 'Claude');
-  photo('set-real', x - 40, y - 60, 680, 780);
+  photo('set-real.jpg', x - 40, y - 60, 680, 780);
   console.log(use());
   await ask('go', { section: 'privacy' });
   await wait(700);
-  const front = Number(hands(await middle('Black out these apps'), '{END}', '{,} Notes', '{ENTER}'));
+  const front = hands(await middle('Black out these apps'), '{END}', '{,} Notes', '{ENTER}');
   check('it has the keyboard', front === p.pid, front);
   check('a name is written with mouse and keyboard', await has('settings:set', { privacy: { hiddenApps: ['KeePass', 'Signal', 'Notes'] } }), said);
   await ask('go', { section: 'voice' });
@@ -109,7 +104,7 @@ if (what === 'pictures') {
   await wait(900);
   const [large] = await corner();
   check('it fills the screen', large <= 0 && left > 0, [left, large]);
-  photo('set-large', 0, 0, 1280, 720);
+  photo('set-large.jpg', 0, 0, 1280, 720);
   await test('close');
   await wait(500);
   check('it says that it was closed', said.at(-1)?.t === 'closed', said.at(-1));

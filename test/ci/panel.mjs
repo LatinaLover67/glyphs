@@ -1,9 +1,10 @@
 /**
- * The panel in Rust. Draws every moment of it (any system), or runs it for real (Windows): node test/ci/panel.mjs <program> <pictures|real>
+ * The panel in Rust. Draws every moment of it (any system), or runs it for real (Windows, Linux with X11): node test/ci/panel.mjs <program> <pictures|real>
  */
 import { execFileSync, spawn } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { createInterface } from 'node:readline';
+import { clip, drag, hands, photo, together, use as used } from './pc.mjs';
 import { states } from '../../rust/panel/tests/states.mjs';
 
 const [program, what] = process.argv.slice(2), wait = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -17,16 +18,14 @@ if (what === 'pictures') {
     }
   }
 } else {
-  const ps = (script) => execFileSync('powershell', ['-NoProfile', '-Command', script], { encoding: 'utf8' }).trim();
   const p = spawn(program, [], { stdio: ['pipe', 'pipe', 'inherit'] });
   const said = [];
   createInterface({ input: p.stdout }).on('line', (l) => said.push(JSON.parse(l)));
   p.on('exit', (code) => { console.log('ended with', code); });
   const tell = (o) => p.stdin.write(`${JSON.stringify(o)}\n`);
-  const use = () => ps(`$c=(Get-Counter '\\Process(glyphs-panel)\\Working Set - Private').CounterSamples[0].CookedValue/1MB; $q=Get-Process glyphs-panel; '{0:N1} MB of its own, {1:N1} MB private, {2:N2} s of processor' -f $c,($q.PrivateMemorySize64/1MB),$q.CPU`);
-  const shot = (name) => ps(`Add-Type -A System.Windows.Forms,System.Drawing; $b=New-Object Drawing.Bitmap 1920,1080; [Drawing.Graphics]::FromImage($b).CopyFromScreen(0,0,0,0,$b.Size); $c=$b.Clone((New-Object Drawing.Rectangle 660,330,600,720),$b.PixelFormat); $c.Save("$PWD\\shots\\${name}.png")`);
-  const hand = 'Add-Type -Name M -Namespace U -MemberDefinition \'[DllImport("user32.dll")] public static extern bool SetCursorPos(int x,int y); [DllImport("user32.dll")] public static extern void mouse_event(uint f,int x,int y,uint d,System.IntPtr e);\'; Add-Type -A System.Windows.Forms;';
-  const click = async (x, y) => { ps(`${hand} [U.M]::SetCursorPos(${x},${y}); Start-Sleep -m 200; [U.M]::mouse_event(2,0,0,0,0); Start-Sleep -m 60; [U.M]::mouse_event(4,0,0,0,0); Start-Sleep -m 300`); await wait(120); };
+  const use = () => used(p.pid);
+  const shot = (name) => photo(`${name}.png`, 660, 330, 600, 720);
+  const click = async (x, y) => { hands([x, y]); await wait(120); };
   const heard = async (what, ms = 4000) => {
     for (const end = Date.now() + ms; Date.now() < end; await wait(30)) {
       const i = said.findIndex((s) => s.do === what && !s.seen);
@@ -37,7 +36,7 @@ if (what === 'pictures') {
   /** Asks the panel itself: where something is, what it says, or to press something. */
   const ask = async (...test) => { tell({ test }); return (await heard('test'))?.[0]; };
   const middle = async (label) => { const [x, y, w, h] = await ask('where', label); return [Math.round(x + w / 2), Math.round(y + h / 2)]; };
-  const keys = async (k) => { ps(`${hand} [Windows.Forms.SendKeys]::SendWait('${k}'); Start-Sleep -m 300`); await wait(120); };
+  const keys = async (k) => { hands(k); await wait(120); };
   const results = [];
   const check = (name, ok, more = '') => { results.push(ok); console.log(ok ? 'ok  ' : 'BAD ', name, ok ? '' : JSON.stringify(more)); };
   const got = (d, w) => said.some((s) => s.do === d && JSON.stringify(s.with) === JSON.stringify(w));
@@ -82,27 +81,29 @@ if (what === 'pictures') {
   check('a click chooses a model', got('settings:set', [{ claude: { model: 'sonnet' } }]));
 
   writeFileSync('shots/A note.txt', 'Milk and bread');
-  ps("Set-Clipboard -Path 'shots/A note.txt'");
+  clip({ file: 'shots/A note.txt' });
   tell({ focus: true });
   await wait(200);
   await keys('^v');
   check('a file is pasted', JSON.stringify(await heard('files:raw')) === JSON.stringify(['A note.txt', 'here', Buffer.from('Milk and bread').toString('base64')]) && (await heard('files:end'))?.[0] === 1, said.slice(-3));
-  ps(`Add-Type -A System.Windows.Forms,System.Drawing; $b=New-Object Drawing.Bitmap 40,30; [Windows.Forms.Clipboard]::SetImage($b)`);
+  clip({ picture: true });
   await keys('^v');
   const image = await heard('files:raw');
   check('a picture is pasted', /^Picture\.(png|bmp)$/.test(image?.[0]) && image[2].length > 100, image?.slice(0, 2));
-  ps("Set-Clipboard 'two words'");
+  clip({ text: 'two words' });
   await keys('^v');
   check('text is pasted', (await ask('seen')).typed === 'two words', await ask('seen'));
   await keys('^z');
   check('and taken back', (await ask('seen')).typed === '');
 
   const [[x, y]] = at()[0];
-  ps(`${hand} [U.M]::SetCursorPos(${ex + 60},${ey + 20}); Start-Sleep -m 150; [U.M]::mouse_event(2,0,0,0,0); Start-Sleep -m 60; for($i=1;$i -le 10;$i++){ [U.M]::SetCursorPos(${ex + 60}-30*$i,${ey + 20}-20*$i); Start-Sleep -m 20 }; [U.M]::mouse_event(4,0,0,0,0); Start-Sleep -m 200`);
+  const steps = (n, f) => Array.from({ length: n }, (_, i) => f(i + 1).map(Math.round));
+  const [gx, gy] = [Math.round(ex + 60), Math.round(ey + 20)];
+  drag([gx, gy], ...steps(10, (i) => [gx - 30 * i, gy - 20 * i]));
   await wait(120);
   const [[x2, y2]] = at()[0];
   check('it can be dragged', x - x2 === 300 && y - y2 === 200, [x, y, x2, y2]);
-  ps(`${hand} [U.M]::SetCursorPos(${ex - 240},${ey - 180}); Start-Sleep -m 150; [U.M]::mouse_event(2,0,0,0,0); Start-Sleep -m 60; for($i=1;$i -le 12;$i++){ [U.M]::SetCursorPos([Math]::Max(1,${ex - 240}-60*$i),[Math]::Max(1,${ey - 180}-70*$i)); Start-Sleep -m 20 }; [U.M]::mouse_event(4,0,0,0,0); Start-Sleep -m 200`);
+  drag([gx - 300, gy - 200], ...steps(12, (i) => [Math.max(1, gx - 300 - 60 * i), Math.max(1, gy - 200 - 70 * i)]));
   await wait(120);
   check('it stays on the screen', at()[0][0][0] >= 12 && at()[0][0][1] >= 8, at());
   tell({ state: states.asks });
@@ -119,12 +120,12 @@ if (what === 'pictures') {
   tell({ protect: true });
   check('it is kept out of pictures', (await heard('protect'))?.[1] === true);
   await wait(300);
-  ps(`Add-Type -A System.Drawing; $b=New-Object Drawing.Bitmap 700,700; [Drawing.Graphics]::FromImage($b).CopyFromScreen(0,0,0,0,$b.Size); $b.Save("$PWD\\shots\\real-kept.png")`);
+  photo('real-kept.png', 0, 0, 700, 700);
   tell({ protect: false });
   await heard('protect');
   tell({ look: { dark: true } });
   await wait(300);
-  ps(`Add-Type -A System.Drawing; $b=New-Object Drawing.Bitmap 700,700; [Drawing.Graphics]::FromImage($b).CopyFromScreen(0,0,0,0,$b.Size); $b.Save("$PWD\\shots\\real-asks.png")`);
+  photo('real-asks.png', 0, 0, 700, 700);
   await click(...await middle('Allow'));
   check('Allow is pressed', got('agent:approve', ['a', true]));
   tell({ ping: 1 });
@@ -137,7 +138,7 @@ if (what === 'pictures') {
   await wait(600);
   check('it is gone', at()[0].length === 0, at());
   console.log('out of sight:', use());
-  ps(`Add-Type -A System.Drawing; $n='typed','works','list','aside','kept','asks'; $all=New-Object Drawing.Bitmap 1200,900; $g=[Drawing.Graphics]::FromImage($all); $g.InterpolationMode='HighQualityBicubic'; for($i=0;$i -lt 6;$i++){ $b=[Drawing.Image]::FromFile("$PWD\\shots\\real-$($n[$i]).png"); $g.DrawImage($b,($i%3)*400,[Math]::Floor($i/3)*450,400,450) }; $c=[Drawing.Imaging.ImageCodecInfo]::GetImageEncoders()|?{$_.MimeType -eq 'image/jpeg'}; $e=New-Object Drawing.Imaging.EncoderParameters 1; $e.Param[0]=New-Object Drawing.Imaging.EncoderParameter ([Drawing.Imaging.Encoder]::Quality),([long]30); $all.Save("$PWD\\shots\\real.jpg",$c,$e)`);
+  together(['typed', 'works', 'list', 'aside', 'kept', 'asks'].map((n) => `real-${n}.png`), 'real.jpg');
   p.stdin.end();
   await wait(700);
   check('it ends with the app', p.exitCode === 0, p.exitCode);

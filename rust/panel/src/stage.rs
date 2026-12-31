@@ -39,6 +39,10 @@ pub trait Stage {
     fn paint(&mut self, picture: &Pixmap, solid: f32) -> Done;
     /// The system blurs what is behind it.
     fn glass(&self) -> bool;
+    /// It takes clicks everywhere, also where nothing of it is to be seen.
+    fn whole(&self) -> bool {
+        false
+    }
     fn shape(&mut self, s: &Shown, k: f32, strength: f32) -> Done;
     /// Says where it takes clicks. False where the system cannot be told. Then it is asked about the mouse instead.
     fn boxes(&mut self, _: &[[i32; 4]]) -> bool {
@@ -216,7 +220,10 @@ impl<S: Stage> App<S> {
     /// Tells the app where it is and whether the keyboard writes into it, when that changed.
     fn tell(&mut self) {
         let mut all = Vec::new();
-        if self.wanted && self.visible {
+        if self.wanted && self.visible && self.sys.whole() {
+            let [left, top, right, bottom] = self.sys.frame();
+            all.push([left, top, right - left, bottom - top]);
+        } else if self.wanted && self.visible {
             all.push(self.on_screen(self.shown.rect));
             if self.shown.menu.h > 0.0 {
                 all.push(self.on_screen(self.shown.menu));

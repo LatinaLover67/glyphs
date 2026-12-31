@@ -33,6 +33,10 @@ pub trait Source {
     fn blind(&self) -> Option<Instant> {
         None
     }
+    /// What it gives is what is there, also when all of that is black.
+    fn sure(&self) -> bool {
+        false
+    }
 }
 
 struct Eyes {
@@ -65,7 +69,7 @@ impl Eyes {
             // Some give an empty picture first. A screen on which there is truly nothing is rare enough to look twice.
             for _ in 0..40 {
                 eyes.look();
-                if eyes.squares.iter().any(|&s| s > 0) {
+                if eyes.squares.iter().any(|&s| s > 0) || !eyes.squares.is_empty() && eyes.from.sure() {
                     eprintln!("see: {name}");
                     return Ok(eyes);
                 }

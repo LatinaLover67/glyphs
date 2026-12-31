@@ -1,6 +1,7 @@
 //! The panel on Windows: a window whose glass is blurred by the system, and right above it a second one with our picture.
 use crate::{
     files,
+    gift::give,
     glass::Glass,
     panel::{ROOM, Shown, WINDOW},
     sheet::Sheet,
@@ -219,7 +220,7 @@ fn follow(win: HWND) {
                 let text = paste(win).replace('\r', "");
                 // A copied table comes as text and as a picture of it. The text is worth more.
                 if text.is_empty() {
-                    files::give(files::pasted());
+                    give(files::pasted());
                 } else {
                     with(|a| a.paste(&text));
                 }

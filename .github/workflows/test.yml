@@ -513,8 +513,18 @@ jobs:
           node test/ci/set.mjs rust/panel/target/release/glyphs-panel.exe real > set.txt 2>&1 || BAD=1
           node test/ci/report.mjs "Settings" set.txt
           test -z "$BAD"
+      - name: For real on Linux
+        if: always() && runner.os == 'Linux'
+        run: |
+          sudo apt-get install -y -qq xvfb xfwm4 xdotool xclip x11-utils dbus-x11 imagemagick > /dev/null 2>&1
+          P=rust/panel/target/release/glyphs-panel; export RUST_BACKTRACE=1
+          for T in panel:Real over:"Over the screen" set:Settings; do
+            timeout 150 test/ci/linux.sh xfwm4 node test/ci/${T%%:*}.mjs $P real > real.txt 2>&1 || BAD=1
+            node test/ci/report.mjs "${T#*:}" real.txt
+          done
+          test -z "$BAD"
       - name: What it looked like
-        if: always() && runner.os == 'Windows'
+        if: always()
         run: node test/ci/report.mjs Real shots/real.jpg 20
       # A job has room for fifty notes, and pictures take many.
       - name: Pictures for the next job

@@ -4,7 +4,7 @@
 //! into a file, anywhere. `same` is for a test, see `mind`. It also installs and removes itself, see `install`.
 #![cfg_attr(windows, windows_subsystem = "windows")]
 #![cfg_attr(not(windows), allow(dead_code))]
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "linux"))]
 mod above;
 mod app;
 mod draw;
@@ -13,17 +13,21 @@ mod ease;
 mod field;
 #[cfg(windows)]
 mod files;
+#[cfg(any(windows, target_os = "linux"))]
+mod gift;
 #[cfg(windows)]
 mod glass;
 mod glow;
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "linux"))]
 mod hear;
 mod install;
 mod leaf;
 #[cfg(windows)]
 mod line;
+#[cfg(target_os = "linux")]
+mod linux;
 mod look;
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "linux"))]
 mod mic;
 mod mind;
 #[cfg(windows)]
@@ -31,7 +35,7 @@ mod over;
 mod page;
 mod paint;
 mod panel;
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "linux"))]
 mod say;
 #[cfg(windows)]
 mod see;
@@ -46,12 +50,14 @@ mod still;
 mod text;
 #[cfg(windows)]
 mod tools;
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "linux"))]
 mod watch;
 #[cfg(windows)]
 mod window;
 mod wire;
 
+#[cfg(target_os = "linux")]
+use linux::{files, line, over, see, settings_window, window};
 use std::process::ExitCode;
 
 fn picture(args: &[String]) -> Result<(), String> {
@@ -158,17 +164,19 @@ fn main() -> ExitCode {
         Some("settings") => settings_window::run(args.get(1).map(String::as_str)).map_err(|e| e.to_string()),
         #[cfg(windows)]
         Some("choose") => files::dialog(args.get(1).and_then(|a| a.parse().ok()).unwrap_or(0)).map_err(|e| e.to_string()),
-        #[cfg(windows)]
+        #[cfg(target_os = "linux")]
+        Some("settings") => settings_window::run(),
+        #[cfg(any(windows, target_os = "linux"))]
         Some("see") => {
             watch::run();
             Ok(())
         }
-        #[cfg(windows)]
+        #[cfg(any(windows, target_os = "linux"))]
         Some("hear") => {
             hear::run(args.get(1).cloned());
             Ok(())
         }
-        #[cfg(windows)]
+        #[cfg(any(windows, target_os = "linux"))]
         Some("draw") => over::run().map_err(|e| e.to_string()),
         #[cfg(windows)]
         Some("read") => app::wic::lock_away().map_err(|e| e.message()).and_then(|()| app::given::run(&app::wic::paint)),
@@ -181,10 +189,10 @@ fn main() -> ExitCode {
         Some("app") => app::run(&args[1..], false, None),
         #[cfg(windows)]
         _ if std::env::current_exe().is_ok_and(|e| e.file_stem().is_some_and(|n| n.eq_ignore_ascii_case("glyphs"))) => app::run(&args, false, None),
-        #[cfg(windows)]
+        #[cfg(any(windows, target_os = "linux"))]
         _ => window::run().map_err(|e| e.to_string()),
-        #[cfg(not(windows))]
-        _ => Err("for now, the window is there on Windows only".into()),
+        #[cfg(not(any(windows, target_os = "linux")))]
+        _ => Err("for now, there is no window on this system".into()),
     };
     match done {
         Ok(()) => ExitCode::SUCCESS,

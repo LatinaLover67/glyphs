@@ -1,15 +1,11 @@
-//! Files and pictures the user hands over: dropped, pasted or chosen.
-//!
-//! They are only copied here and handed on. What is in them is read by a page that is locked away from the rest of the
-//! computer (src/renderer/read/), because a file can come from anywhere. Where it lies on the disk is told to nobody.
+//! Files and pictures as Windows hands them over.
 use crate::{
-    window::{offered, say},
-    wire::base64,
+    gift::{COUNT, Given, MOST, give},
+    window::offered,
 };
 use serde_json::json;
 use std::{
     io::Read,
-    path::PathBuf,
     process::{Command, Stdio},
     sync::atomic::{AtomicBool, Ordering},
 };
@@ -32,18 +28,10 @@ use windows::{
     core::{PCWSTR, Ref, Result, implement, w},
 };
 
-/// The same limits as in src/shared/files.ts.
-const COUNT: usize = 8;
-const MOST: usize = 25_000_000;
 const HDROP_FORMAT: u16 = 15;
 const DIB_FORMAT: u16 = 8;
 const IN_MEMORY: u32 = 1;
 const AS_STREAM: u32 = 4;
-
-pub enum Given {
-    Path(PathBuf),
-    Bytes(String, Vec<u8>),
-}
 
 fn format(name: PCWSTR) -> u16 {
     unsafe { RegisterClipboardFormatW(name) as u16 }
@@ -163,36 +151,6 @@ pub fn pasted() -> Vec<Given> {
         return vec![Given::Bytes("Picture.png".into(), p)];
     }
     has(&from, DIB_FORMAT).then(|| bytes(&from, DIB_FORMAT, -1).and_then(with_head)).flatten().map(|b| Given::Bytes("Picture.bmp".into(), b)).into_iter().collect()
-}
-
-/// Hands them on, one after the other.
-pub fn give(all: Vec<Given>) {
-    if all.is_empty() {
-        return;
-    }
-    std::thread::spawn(move || {
-        let count = all.len();
-        for g in all.into_iter().take(COUNT) {
-            let (name, data) = match g {
-                Given::Bytes(name, b) => (name, Some(b)),
-                Given::Path(p) => {
-                    let name = p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-                    // One byte more than is allowed is enough to know that it is too much.
-                    let read = || {
-                        let mut b = Vec::new();
-                        std::fs::File::open(&p)?.take(MOST as u64 + 1).read_to_end(&mut b).map(|_| b)
-                    };
-                    (name, read().ok())
-                }
-            };
-            match data {
-                Some(b) if b.len() > MOST => say("files:raw", json!([name, "big"])),
-                Some(b) => say("files:raw", json!([name, "here", base64(&b)])),
-                None => say("files:raw", json!([name, "gone"])),
-            }
-        }
-        say("files:end", json!([count]));
-    });
 }
 
 #[implement(IDropTarget)]
