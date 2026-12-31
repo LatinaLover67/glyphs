@@ -504,7 +504,7 @@ pub fn other() {
 /// Shows the window until the user closes it. `make` gets how sharp the screen is, and whether there is glass.
 pub fn run(title: &str, how: How, parcel: Option<&'static Parcel>, make: impl FnOnce(f32, bool) -> Flow) -> Result<()> {
     let (win, picture) = windows(title, &how)?;
-    let glass = Glass::new(win).inspect_err(|e| eprintln!("glass: {e}")).ok();
+    let glass = if crate::app::pc::solid() { None } else { Glass::new(win).inspect_err(|e| eprintln!("glass: {e}")).ok() };
     let mut flow = make(dpi(win), glass.is_some());
     flow.view.appear(true, 0.94);
     let (to, news) = mpsc::channel();

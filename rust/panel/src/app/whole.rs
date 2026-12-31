@@ -934,6 +934,9 @@ impl pane::Around for App {
             aside(move || a.eyes().glance(false));
         } else {
             of(&self.updater).look();
+            // Windows says nothing when it stops blurring to save the battery.
+            let a = arc!(self);
+            aside(move || a.looks_changed());
         }
         self.arrived.store(true, Ordering::SeqCst);
         *self.used.lock().unwrap() = Instant::now();

@@ -10,6 +10,7 @@ use std::{
     time::UNIX_EPOCH,
 };
 use windows::{
+    UI::ViewManagement::UISettings,
     Win32::{
         Foundation::{LPARAM, WPARAM},
         Media::Audio::{Endpoints::IAudioEndpointVolume, eMultimedia, eRender},
@@ -275,12 +276,13 @@ pub fn still() -> bool {
     !on.as_bool()
 }
 
-/// The user has told Windows that nothing should be see-through, or needs strong contrasts.
+/// The user has told Windows that nothing should be see-through, or needs strong contrasts. Or Windows cannot blur now,
+/// to save the battery or without a graphics card, and would show a dull grey instead.
 pub fn solid() -> bool {
     let mut c = HIGHCONTRASTW { cbSize: size_of::<HIGHCONTRASTW>() as u32, ..Default::default() };
     // SAFETY: the size says which kind it is.
     let _ = unsafe { SystemParametersInfoW(SPI_GETHIGHCONTRAST, c.cbSize, Some((&raw mut c).cast()), SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0)) };
-    number(w!("EnableTransparency")) == Some(0) || c.dwFlags.contains(HCF_HIGHCONTRASTON)
+    number(w!("EnableTransparency")) == Some(0) || c.dwFlags.contains(HCF_HIGHCONTRASTON) || !UISettings::new().and_then(|s| s.AdvancedEffectsEnabled()).unwrap_or(true)
 }
 
 /// Windows has a switch for all microphones, and one for programs like this one.

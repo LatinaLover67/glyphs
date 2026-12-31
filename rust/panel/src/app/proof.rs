@@ -199,7 +199,7 @@ pub fn check(app: &Arc<App>) -> (bool, Value) {
     };
     let cut = Cut::default();
     step("interface", &|| if app.pane.ask(&[json!("seen")])["buttons"].is_array() { Ok("ready".into()) } else { Err("the panel did not appear".into()) });
-    step("glass", &|| Ok(if app.live.see(|s| s.glass) { "real blur behind the panel" } else { "not available on this system, the panel is solid instead" }.into()));
+    step("glass", &|| Ok(if app.live.see(|s| s.glass) && !super::pc::solid() { "real blur behind the panel" } else { "not available on this system, the panel is solid instead" }.into()));
     step("input control", &|| match app.hands().windows().len() {
         0 => Err("no windows were listed".into()),
         n => Ok(format!("ready, {n} windows")),
