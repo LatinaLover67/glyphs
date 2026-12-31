@@ -1,6 +1,6 @@
 //! What is done with sound before anybody writes it down. The rules are those of src/renderer/voice/ear.ts, which other systems use.
 use nnnoiseless::DenoiseState;
-use std::{collections::VecDeque, f32::consts::PI, rc::Rc};
+use std::{collections::VecDeque, f32::consts::PI, sync::Arc};
 
 pub const RATE: usize = 16_000;
 /// 32 ms.
@@ -19,11 +19,15 @@ const HUSH: f32 = 0.002;
 const LOUDNESS: f32 = 0.1;
 const MOST_GAIN: f32 = 8.0;
 
-/// One piece of sound, and how loud it was at the microphone.
+/// One piece of sound, as it was.
 #[derive(Clone)]
 pub struct Piece {
-    pub sound: Rc<[f32]>,
+    pub sound: Arc<[f32]>,
+    /// How loud it is without the noise of the room, and how loud it was at the microphone.
+    pub heard: f32,
     pub raw: f32,
+    /// How much it is like a voice, from 0 to 1.
+    pub voice: f32,
 }
 
 pub fn volume(f: &[f32]) -> f32 {
@@ -56,7 +60,7 @@ impl Ear {
 
     /// With `Said` comes all that was said.
     pub fn hear(&mut self, p: &Piece) -> Option<(Heard, Vec<Piece>)> {
-        let v = volume(&p.sound);
+        let v = p.heard;
         self.floor = HUSH.max(if v < self.floor { self.floor * 0.8 + v * 0.2 } else { self.floor * 1.003 });
         let Some(piece) = &mut self.piece else {
             self.before.push_back(p.clone());
@@ -140,8 +144,8 @@ impl Pause {
 }
 
 /// How loud the speaker is: the loudest fifth of a second, so that "stop" counts as much as a long sentence.
-pub fn loudness(all: &[Piece]) -> f32 {
-    let mut v: Vec<f32> = all.iter().map(|p| volume(&p.sound)).collect();
+pub fn loudness(all: impl Iterator<Item = f32>) -> f32 {
+    let mut v: Vec<f32> = all.collect();
     v.sort_by(|a, b| b.total_cmp(a));
     v.truncate(6);
     v.iter().sum::<f32>() / v.len().max(1) as f32
@@ -149,7 +153,7 @@ pub fn loudness(all: &[Piece]) -> f32 {
 
 /// 16 kHz, mono, 16 bits, as loud as others speak.
 pub fn wav(all: &[Piece]) -> Vec<u8> {
-    let gain = (LOUDNESS / loudness(all)).clamp(1.0, MOST_GAIN);
+    let gain = (LOUDNESS / loudness(all.iter().map(|p| volume(&p.sound)))).clamp(1.0, MOST_GAIN);
     let n = (all.len() * FRAME * 2) as u32;
     let mut out = Vec::with_capacity(44 + n as usize);
     out.extend_from_slice(b"RIFF");
@@ -173,7 +177,8 @@ pub fn wav(all: &[Piece]) -> Vec<u8> {
     out
 }
 
-/// What the microphone gives, 48 kHz, becomes pieces of 16 kHz: without the noise of the room, and about as loud as others are.
+/// What the microphone gives, 48 kHz, becomes pieces of 16 kHz, about as loud as others are. The noise of the room is taken
+/// away only to tell whether somebody speaks: a filter needs a moment to get used to a fan, and that confuses the speech model.
 pub struct Clean {
     noise: Option<Box<DenoiseState<'static>>>,
     /// Not enough yet for the next step.
@@ -181,18 +186,17 @@ pub struct Clean {
     /// What came before, because the filter answers ten milliseconds late.
     late: Vec<f32>,
     fir: Vec<f32>,
-    tail: Vec<f32>,
-    phase: usize,
-    piece: Vec<f32>,
+    plain: Way,
+    quiet: Way,
     raw: f32,
-    gain: Gain,
+    voice: f32,
 }
 
 /// Three of what comes in are one of what goes out.
 const STEP: usize = 3;
 const TAPS: usize = 48;
-/// So much of the noise stays. With less of it, "Hey Glyphs" next to a fan begins to sound like something else.
-const LEFT: f32 = 0.6;
+/// So much of the noise stays.
+const LEFT: f32 = 0.25;
 
 impl Clean {
     pub fn new(noise: bool) -> Self {
@@ -207,57 +211,74 @@ impl Clean {
             .collect();
         let sum: f32 = fir.iter().sum();
         fir.iter_mut().for_each(|v| *v /= sum);
-        Self {
-            noise: noise.then(DenoiseState::new),
-            ten: Vec::new(),
-            late: vec![0.0; DenoiseState::FRAME_SIZE],
-            fir,
-            tail: vec![0.0; TAPS],
-            phase: 0,
-            piece: Vec::with_capacity(FRAME),
-            raw: 0.0,
-            gain: Gain::new(),
-        }
+        let late = vec![0.0; DenoiseState::FRAME_SIZE];
+        Self { noise: noise.then(DenoiseState::new), ten: Vec::new(), late, fir, plain: Way::new(), quiet: Way::new(), raw: 0.0, voice: 0.0 }
     }
 
-    pub fn push(&mut self, sound: &[f32], mut each: impl FnMut(Vec<f32>, f32)) {
+    pub fn push(&mut self, sound: &[f32], mut each: impl FnMut(Piece)) {
         self.ten.extend_from_slice(sound);
         let size = DenoiseState::FRAME_SIZE;
         let mut from = 0;
         while self.ten.len() - from >= size {
-            let mut now = self.ten[from..from + size].to_vec();
+            let now = self.ten[from..from + size].to_vec();
             from += size;
             self.raw = self.raw.max(volume(&now));
-            if let Some(filter) = &mut self.noise {
-                // It wants the numbers a sound file has.
-                let loud: Vec<f32> = now.iter().map(|v| v * 32768.0).collect();
-                let mut out = vec![0.0; size];
-                filter.process_frame(&mut out, &loud);
-                for (o, l) in out.iter_mut().zip(&self.late) {
-                    *o = *o / 32768.0 * (1.0 - LEFT) + l * LEFT;
+            let plain = self.plain.add(&self.fir, &now);
+            let heard = match &mut self.noise {
+                None => {
+                    self.voice = 1.0;
+                    plain.as_deref().map(volume)
                 }
-                self.late = std::mem::replace(&mut now, out);
+                Some(filter) => {
+                    // It wants the numbers a sound file has.
+                    let loud: Vec<f32> = now.iter().map(|v| v * 32768.0).collect();
+                    let mut out = vec![0.0; size];
+                    self.voice = self.voice.max(filter.process_frame(&mut out, &loud));
+                    for (o, l) in out.iter_mut().zip(&self.late) {
+                        *o = *o / 32768.0 * (1.0 - LEFT) + l * LEFT;
+                    }
+                    self.late = now;
+                    self.quiet.add(&self.fir, &out).as_deref().map(volume)
+                }
+            };
+            // Both get the same amount, so they are full at the same time.
+            if let (Some(plain), Some(heard)) = (plain, heard) {
+                each(Piece { sound: plain.into(), heard, raw: std::mem::take(&mut self.raw), voice: std::mem::take(&mut self.voice) });
             }
-            self.shrink(&now, &mut each);
         }
         self.ten.drain(..from);
     }
+}
 
-    fn shrink(&mut self, sound: &[f32], each: &mut impl FnMut(Vec<f32>, f32)) {
+struct Way {
+    tail: Vec<f32>,
+    phase: usize,
+    piece: Vec<f32>,
+    gain: Gain,
+}
+
+impl Way {
+    fn new() -> Self {
+        Self { tail: vec![0.0; TAPS], phase: 0, piece: Vec::with_capacity(FRAME), gain: Gain::new() }
+    }
+
+    /// Ten milliseconds are less than a piece, so there is never more than one.
+    fn add(&mut self, fir: &[f32], sound: &[f32]) -> Option<Vec<f32>> {
         self.tail.extend_from_slice(sound);
-        let mut at = TAPS + self.phase;
+        let (mut at, mut full) = (TAPS + self.phase, None);
         while at <= self.tail.len() {
-            self.piece.push(self.tail[at - TAPS..at].iter().zip(&self.fir).map(|(a, b)| a * b).sum());
+            self.piece.push(self.tail[at - TAPS..at].iter().zip(fir).map(|(a, b)| a * b).sum());
             at += STEP;
             if self.piece.len() == FRAME {
                 let mut p = std::mem::replace(&mut self.piece, Vec::with_capacity(FRAME));
                 self.gain.set(&mut p);
-                each(p, std::mem::take(&mut self.raw));
+                full = Some(p);
             }
         }
         let keep = self.tail.len() - TAPS;
         self.phase = at - TAPS - keep;
         self.tail.drain(..keep);
+        full
     }
 }
 
@@ -297,8 +318,8 @@ mod tests {
     use super::*;
 
     fn tone(v: f32) -> Piece {
-        let sound: Rc<[f32]> = (0..FRAME).map(|n| (n as f32 / 5.0).sin() * v * 1.41).collect();
-        Piece { raw: v, sound }
+        let sound: Arc<[f32]> = (0..FRAME).map(|n| (n as f32 / 5.0).sin() * v * 1.41).collect();
+        Piece { heard: v, raw: v, voice: 1.0, sound }
     }
     fn pieces(parts: &[(f32, f32)]) -> Vec<usize> {
         let (mut ear, mut found) = (Ear::new(), Vec::new());
@@ -352,7 +373,7 @@ mod tests {
         let all: Vec<f32> = (0..(seconds * 48_000.0) as usize).map(sound).collect();
         let (mut c, mut out) = (Clean::new(noise), Vec::new());
         for part in all.chunks(441) {
-            c.push(part, |p, _| out.extend(p));
+            c.push(part, |p| out.extend_from_slice(&p.sound));
         }
         out
     }
@@ -382,12 +403,12 @@ mod tests {
             })
             .collect();
         let left = |noise: bool| {
-            let (mut c, mut out) = (Clean::new(noise), Vec::new());
-            c.push(&hiss, |p, _| out.extend(p));
+            let (mut c, mut all) = (Clean::new(noise), Vec::new());
+            c.push(&hiss, |p| all.push(p.heard));
             // As if it had not been made louder.
-            volume(&out[64_000..]) / c.gain.now
+            all[120..].iter().sum::<f32>() / if noise { c.quiet.gain.now } else { c.plain.gain.now }
         };
-        assert!(left(true) < left(false) * 0.85, "{} {}", left(false), left(true));
+        assert!(left(true) < left(false) * 0.7, "{} {}", left(false), left(true));
         assert_eq!(volume(&cleaned(false, 1.0, |_| 0.0)), 0.0);
     }
 

@@ -1,5 +1,5 @@
 //! One open microphone, on a thread of its own. It tells when sound arrives, and when it does not anymore.
-use crate::ear::Clean;
+use crate::ear::{Clean, Piece};
 use std::sync::{
     Arc,
     atomic::{AtomicBool, Ordering},
@@ -21,7 +21,7 @@ use windows::{
 pub enum Sound {
     Opened { label: String, device: String },
     /// 16 kHz, and how loud it was at the microphone.
-    Piece(Vec<f32>, f32),
+    Piece(Piece),
     /// It did not open, or it is gone.
     Over(String),
 }
@@ -180,7 +180,7 @@ fn hear(want: &Want, noise: bool, stop: &AtomicBool, to: &mut dyn FnMut(Sound) -
                     } else {
                         std::slice::from_raw_parts(data.cast::<f32>(), n as usize)
                     };
-                    clean.push(sound, |p, raw| wanted &= to(Sound::Piece(p, raw)));
+                    clean.push(sound, |p| wanted &= to(Sound::Piece(p)));
                     from.ReleaseBuffer(n)?;
                 }
             }
@@ -205,7 +205,7 @@ fn hear_file(path: &str, noise: bool, stop: &AtomicBool, to: &mut dyn FnMut(Soun
         let until = (begun.elapsed().as_secs_f64() * 48_000.0) as usize;
         let part: Vec<f32> = (at..until).map(|i| sound.get(i).map_or(0.0, |b| i16::from_le_bytes(*b) as f32 / 32768.0)).collect();
         at = until;
-        clean.push(&part, |p, raw| wanted &= to(Sound::Piece(p, raw)));
+        clean.push(&part, |p| wanted &= to(Sound::Piece(p)));
     }
     Ok(())
 }

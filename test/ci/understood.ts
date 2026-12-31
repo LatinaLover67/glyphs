@@ -40,9 +40,9 @@ const said = sentences.map((text, i) => {
   return out;
 });
 
-type News = { t?: string; id?: number; value?: { wav: string }; on?: boolean };
+type News = { t?: string; id?: number; value?: { wav: string; voice: number }; on?: boolean };
 /** Through the part in Rust, as if somebody spoke into the microphone. */
-function through(file: string, noise: boolean, ms: number, how: 'start' | 'attend'): Promise<{ wav: Buffer | null; news: News[] }> {
+function through(file: string, noise: boolean, ms: number, how: 'start' | 'attend'): Promise<{ wav: Buffer | null; voice: number; news: News[] }> {
   return new Promise((done) => {
     const p = spawn(program, ['hear', file], { stdio: ['pipe', 'pipe', 'ignore'] }), news: News[] = [];
     const ask = (id: number, t: string): void => void p.stdin.write(`${JSON.stringify({ id, t, deviceId: '', captions: false, noise })}\n`);
@@ -51,7 +51,7 @@ function through(file: string, noise: boolean, ms: number, how: 'start' | 'atten
       news.push(m);
       // Many of them start at once, so the time counts from when it listens.
       if (m.id === 1) setTimeout(() => ask(2, how === 'start' ? 'finish' : 'ignore'), ms);
-      if (m.id === 2) { p.stdin.end(); done({ wav: how === 'start' ? Buffer.from(m.value!.wav, 'base64') : null, news }); }
+      if (m.id === 2) { p.stdin.end(); done({ wav: how === 'start' ? Buffer.from(m.value!.wav, 'base64') : null, voice: m.value?.voice ?? 0, news }); }
     });
     ask(1, how);
   });
@@ -64,23 +64,52 @@ const rooms: Record<string, (s: Float32Array, i: number) => Float32Array> = {
   'a fan and typing': (s, i) => room(s.length, 0.03, 0.12, i + 1).map((v, k) => v + s[k]! * 0.5),
 };
 const model = new LocalModel({ dir: join(dir, 'models'), fetch, onState: () => {} });
-const jobs = Object.entries(rooms).flatMap(([name, make]) => said.map((s, i) => ({ name, i, file: join(dir, `${name.replaceAll(' ', '-')}-${i}.wav`), sound: make(s, i) })));
-for (const j of jobs) writeFileSync(j.file, wav(j.sound));
-// All at once: it plays as fast as somebody speaks, and hardly takes a moment of the processor.
-const [heard] = await Promise.all([
-  Promise.all(jobs.flatMap((j) => [true, false].map(async (noise) => ({ ...j, how: noise ? 'filtered' : 'as it is', ...await through(j.file, noise, j.sound.length / RATE * 1000 + 250, 'start') })))),
+const clip = (name: string, sound: Float32Array): { file: string; sound: Float32Array; ms: number } => {
+  const file = join(dir, `${name.replaceAll(' ', '-')}.wav`);
+  writeFileSync(file, wav(sound));
+  return { file, sound, ms: sound.length / RATE * 1000 + 250 };
+};
+const spoken = Object.entries(rooms).flatMap(([name, make]) => [0, 40, 80].flatMap((seed) => said.map((s, i) => ({ name, i, ...clip(`${name} ${seed} ${i}`, make(s, i + seed)) }))));
+// The key is held, and nobody says anything.
+const empty = [0, 0.03, 0.07].flatMap((fan) => [0, 0.12].flatMap((keys) => [1.5, 2.5, 4].map((seconds, i) => ({ name: `fan ${fan}, keys ${keys}`, seconds, ...clip(`none ${fan} ${keys} ${i}`, room(RATE * seconds, fan, keys, 7 + i)) }))));
+/** Not more than the machine can take, or sound would go missing. */
+async function some<T, R>(all: T[], n: number, go: (x: T) => Promise<R>): Promise<R[]> {
+  const out: R[] = [];
+  let at = 0;
+  await Promise.all(Array.from({ length: n }, async () => { while (at < all.length) { const k = at++; out[k] = await go(all[k]!); } }));
+  return out;
+}
+const [heard, nobody] = await Promise.all([
+  some(spoken, 40, async (c) => ({ ...c, ...await through(c.file, true, c.ms, 'start') })),
+  some(empty, 18, async (c) => ({ ...c, ...await through(c.file, true, c.ms, 'start') })),
   model.install(),
 ]);
 if (!model.state.hears) throw new Error(model.state.error);
-const score: Record<string, number> = {};
 let bad = 0;
-for (const h of [...jobs.map((j) => ({ ...j, how: 'directly', wav: wav(j.sound.slice(0, Math.floor(j.sound.length / 3)).map((_, k) => (j.sound[k * 3]! + j.sound[k * 3 + 1]! + j.sound[k * 3 + 2]!) / 3), 16_000) })), ...heard]) {
-  const got = await model.transcribe(h.wav!, 'en'), key = `${h.name}, ${h.how}`, right = plain(got) === plain(sentences[h.i]!);
-  score[key] = (score[key] ?? 0) + Number(right);
-  if (!right && h.how !== 'directly') console.log(`     ${key}: "${sentences[h.i]}" became "${got}"`);
+const fail = (what: string): void => { bad++; console.log(`BAD  ${what}`); };
+for (const name of Object.keys(rooms)) {
+  const score = { directly: 0, 'through the microphone part': 0 }, voices: number[] = [];
+  let all = 0, none = 0;
+  for (const h of heard.filter((x) => x.name === name)) {
+    all++;
+    voices.push(h.voice);
+    const s = h.sound, direct = wav(s.slice(0, Math.floor(s.length / 3)).map((_, k) => (s[k * 3]! + s[k * 3 + 1]! + s[k * 3 + 2]!) / 3), 16_000);
+    const right = plain(sentences[h.i]!), got = await model.transcribe(h.wav!, 'en');
+    score.directly += Number(plain(await model.transcribe(direct, 'en')) === right);
+    score['through the microphone part'] += Number(plain(got) === right);
+    if (!got) none++;
+    if (plain(got) !== right) console.log(`     ${name}: "${sentences[h.i]}" became "${got}"`);
+  }
+  for (const [k, n] of Object.entries(score)) console.log(`${name}, ${k}: ${n} of ${all}`);
+  console.log(`     pieces like a voice: ${Math.min(...voices)} to ${Math.max(...voices)}`);
+  if (none) fail(`${name}: nothing at all was understood ${none} times`);
+  if (score['through the microphone part'] < score.directly - 2) fail(`${name}: the microphone part does harm`);
 }
-for (const [k, n] of Object.entries(score)) console.log(`${k}: ${n} of ${sentences.length}`);
-for (const name of Object.keys(rooms)) if (score[`${name}, filtered`]! < Math.min(score[`${name}, directly`]!, sentences.length) - 1) { bad++; console.log(`BAD  ${name}: the filter does harm`); }
+for (const n of nobody) {
+  const got = await model.transcribe(n.wav!, 'en');
+  console.log(`${got ? '     ' : 'ok   '}nobody speaks, ${n.name}, ${n.seconds} s: "${got}", ${n.voice} pieces like a voice`);
+  if (got) fail('words were made up');
+}
 
 // Nobody speaks. Then the model must not be woken up.
 const none = join(dir, 'nobody.wav');

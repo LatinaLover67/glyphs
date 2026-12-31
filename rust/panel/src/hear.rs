@@ -4,7 +4,7 @@
 //! `ignore`, and then only what somebody says is handed over, to see whether it begins with "Hey Glyphs". When the chosen
 //! microphone gives nothing but perfect silence, another one listens as well. The same rules as in src/renderer/voice.
 use crate::{
-    ear::{self, BEFORE, Ear, FRAME, Heard, NOTHING, PER_SECOND, Pause, Piece, volume},
+    ear::{self, BEFORE, Ear, FRAME, Heard, NOTHING, PER_SECOND, Pause, Piece},
     line::{self, Open, Sound, Want, Watch, listen},
     say::Mouth,
     wire::{Ask, answer, asked, base64, tell},
@@ -199,7 +199,7 @@ impl Ears {
             self.mute.remove(&t.sides[0].line.device);
         }
         let all = &t.sides[at].all;
-        let mut clip = json!({ "wav": recording(all), "loud": ear::loudness(all), "seconds": all.len() as f32 / PER_SECOND });
+        let mut clip = json!({ "wav": recording(all), "loud": ear::loudness(all.iter().map(|p| p.heard)), "seconds": all.len() as f32 / PER_SECOND, "voice": all.iter().filter(|p| p.voice > 0.5).count() });
         if t.pause.over {
             clip["pause"] = t.pauses.into();
         }
@@ -221,7 +221,7 @@ impl Ears {
         if i != at {
             return;
         }
-        let v = volume(&p.sound);
+        let v = p.heard;
         let n = t.sides[at].all.len();
         if t.pause.hear(v) {
             t.pauses += 1;
@@ -286,7 +286,7 @@ impl Ears {
             }
         }
         if self.metered && sounds {
-            self.show(volume(&p.sound));
+            self.show(p.heard);
         }
     }
 
@@ -337,11 +337,10 @@ impl Ears {
                     w.helping = false;
                 }
             }
-            Sound::Piece(sound, raw) => {
-                let p = Piece { sound: sound.into(), raw };
+            Sound::Piece(p) => {
                 line.came = Instant::now();
                 line.arrived = true;
-                if raw > NOTHING {
+                if p.raw > NOTHING {
                     line.sound = line.came;
                 }
                 line.recent.push_back(p.clone());
