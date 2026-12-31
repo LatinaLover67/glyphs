@@ -263,7 +263,7 @@ pub fn turned(p: &Pixmap, solid: f32, on: Option<[u8; 3]>) -> Vec<u8> {
     let s = (solid.clamp(0.0, 1.0) * 256.0).round() as u32;
     let mut out = Vec::with_capacity(p.data().len());
     for c in p.data().as_chunks::<4>().0 {
-        let [r, g, b, a] = c.map(|v| (v as u32 * s >> 8).min(255));
+        let [r, g, b, a] = c.map(|v| ((v as u32 * s) >> 8).min(255));
         let [r, g, b, a] = match on {
             Some(o) => {
                 let under = |v: u32, i: usize| (v + (o[i] as u32 * (255 - a) + 127) / 255).min(255);
@@ -363,8 +363,8 @@ mod tests {
         let r = rounded([10, 20, 100, 60], 12);
         assert_eq!(r.len(), 25);
         assert!(r[0].x > 14 && r[0].width < 92, "{:?}", r[0]);
-        assert_eq!(r[24], Rectangle { x: 10, y: 32, width: 100, height: 36 });
-        assert_eq!(rounded([0, 0, 4, 0], 5), vec![]);
+        assert_eq!((r[24].x, r[24].y, r[24].width, r[24].height), (10, 32, 100, 36));
+        assert!(rounded([0, 0, 4, 0], 5).is_empty());
     }
 
     #[test]

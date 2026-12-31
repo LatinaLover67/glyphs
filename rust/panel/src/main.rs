@@ -57,7 +57,7 @@ mod window;
 mod wire;
 
 #[cfg(target_os = "linux")]
-use linux::{files, line, over, see, settings_window, window};
+use linux::{line, over, see, settings_window, window};
 use std::process::ExitCode;
 
 fn picture(args: &[String]) -> Result<(), String> {

@@ -431,6 +431,39 @@ jobs:
       - if: always() && matrix.for == 'Linux'
         run: node test/ci/report.mjs Four shots/four.png 12
 
+  # Whether it can be built at all, in a minute or two. For whoever writes it without having Rust.
+  types:
+    if: ${{ contains(github.event.head_commit.message, '[only types]') }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2025, macos-15]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: 26
+      - env:
+          CARGO_TERM_COLOR: never
+          CARGO_TERM_QUIET: true
+        run: |
+          node rust/build.mjs --only-font
+          cd rust/panel
+          cp Cargo.lock before.lock; cargo metadata --format-version 1 > /dev/null; if ! cmp -s Cargo.lock before.lock; then gzip -9c Cargo.lock | base64 -w 600 > ../../lock.txt; fi; rm before.lock
+          cargo clippy --all-targets -- -D warnings > ../../types.txt 2>&1 || BAD=1
+          cd ../..
+          [ "$RUNNER_OS" = Linux ] && [ -e lock.txt ] && node test/ci/report.mjs Lock lock.txt
+          [ -z "$BAD" ] && echo good >> types.txt
+          node test/ci/report.mjs "Types $RUNNER_OS" types.txt
+          test -z "$BAD"
+
   panel:
     if: ${{ !contains(github.event.head_commit.message, '[only ') || contains(github.event.head_commit.message, '[only panel]') }}
     strategy:

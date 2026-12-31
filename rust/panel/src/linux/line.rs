@@ -7,8 +7,9 @@ use crate::{
     say::RATE,
 };
 use pulseaudio::protocol::{
-    self as pa, AuthParams, AuthReply, BufferAttr, ChannelMap, Command as Cmd, CommandReply, CreatePlaybackStreamReply, CreateRecordStreamReply, DESCRIPTOR_SIZE, MAX_VERSION, PlaybackStreamParams, Prop, Props,
-    RecordStreamParams, SampleFormat, SampleSpec, ServerInfo, SetClientNameReply, SourceInfo, StreamFlags, SubscriptionMask,
+    self as pa, AuthParams, AuthReply, ChannelMap, Command as Cmd, CommandReply, CreatePlaybackStreamReply, CreateRecordStreamReply, DESCRIPTOR_SIZE, MAX_VERSION, PlaybackStreamParams, Prop, Props,
+    RecordStreamParams, SampleFormat, SampleSpec, ServerInfo, SetClientNameReply, SourceInfo, SubscriptionMask,
+    stream::{BufferAttr, StreamFlags},
 };
 use std::{
     collections::VecDeque,
