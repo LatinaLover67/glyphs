@@ -336,6 +336,7 @@ dependencies = [
  "cosmic-text",
  "jpeg-encoder",
  "kurbo",
+ "miniz_oxide 0.9.1",
  "nnnoiseless",
  "regress",
  "serde",
