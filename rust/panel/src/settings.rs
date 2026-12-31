@@ -257,7 +257,8 @@ impl Settings {
         }
     }
 
-    fn button(&mut self, pen: &mut Pen, id: String, name: &str, words: &str, r: Rect, main: bool, act: Act) {
+    /// `name` is what it is called, and then what stands on it.
+    fn button(&mut self, pen: &mut Pen, id: String, (name, words): (&str, &str), r: Rect, main: bool, act: Act) {
         let l = look(self.dark);
         let (warm, down) = (self.warmth(&id), self.pressed(&id));
         if pen.sees(r.y, r.h) {
@@ -345,7 +346,7 @@ impl Settings {
             }
             Control::Button(words, main, act) => {
                 let said = if words == "Forget" || words == "Remove" { format!("{words} {name}") } else { words.clone() };
-                self.button(pen, id, &said, &words, r, main, act);
+                self.button(pen, id, (&said, &words), r, main, act);
             }
             Control::Fixed(words, tone) => {
                 if pen.sees(r.y, r.h) {
@@ -359,7 +360,7 @@ impl Settings {
                 let waits = self.recording.as_ref() == Some(&id);
                 let away = if self.shake.0 == id { shaken(self.now - self.shake.1) } else { 0.0 };
                 self.moving |= self.shake.0 == id && self.now - self.shake.1 < 0.38;
-                self.button(pen, id, name, if waits { ask } else { &words }, r.moved(away, 0.0), false, Act::Record);
+                self.button(pen, id, (name, if waits { ask } else { &words }), r.moved(away, 0.0), false, Act::Record);
             }
         }
     }
@@ -425,7 +426,7 @@ impl Settings {
             }
             self.entry(pen, id, name, hint, Rect::new(x, y + 38.3, w, 40.0));
         }
-        self.button(pen, "teach".into(), "Teach", "Teach", Rect::new(at.x + at.w - wide, y + 38.3, wide, 40.0), true, Act::Teach);
+        self.button(pen, "teach".into(), ("Teach", "Teach"), Rect::new(at.x + at.w - wide, y + 38.3, wide, 40.0), true, Act::Teach);
         82.3
     }
 
@@ -1049,10 +1050,6 @@ impl Settings {
         self.moving = true;
     }
 
-    pub fn field(&self) -> Option<&Field> {
-        self.fields.get(self.focus.as_deref()?)
-    }
-
     pub fn field_mut(&mut self) -> Option<&mut Field> {
         self.typed = self.now;
         self.moving = true;
@@ -1297,7 +1294,7 @@ mod tests {
         }
         s.key(Key::Enter, 5.0);
         assert_eq!(s.out, [("lesson".into(), vec![json!({ "when": "homework", "then": "open Google Classroom" })])]);
-        assert_eq!(s.field().map(|f| f.text.clone()), None);
+        assert_eq!(s.field_mut().map(|f| f.text.clone()), None);
         assert_eq!(s.focus.as_deref(), Some("when"));
     }
 

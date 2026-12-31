@@ -1,7 +1,7 @@
 //! What Glyphs does without a browser. On Windows `glyphs-panel` shows the panel, `glyphs-panel see` looks at the screen,
 //! `glyphs-panel hear` has the microphone and speaks, `glyphs-panel draw` has the agent's cursor and its drawings, and
 //! `glyphs-panel settings` is the window with the settings. `picture`, `drawn` and `set` put what is to be seen of that
-//! into a file, anywhere.
+//! into a file, anywhere. `same` is for a test, see `mind`.
 #![cfg_attr(windows, windows_subsystem = "windows")]
 #![cfg_attr(not(windows), allow(dead_code))]
 mod draw;
@@ -15,6 +15,7 @@ mod hear;
 #[cfg(windows)]
 mod line;
 mod look;
+mod mind;
 #[cfg(windows)]
 mod over;
 mod page;
@@ -133,6 +134,7 @@ fn main() -> ExitCode {
         Some("picture") => picture(&args[1..]),
         Some("drawn") => drawn(&args[1..]),
         Some("set") => set(&args[1..]),
+        Some("same") => mind::same::run(),
         #[cfg(windows)]
         Some("settings") => settings_window::run(args.get(1).map(String::as_str)).map_err(|e| e.to_string()),
         #[cfg(windows)]

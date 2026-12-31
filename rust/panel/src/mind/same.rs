@@ -1,0 +1,149 @@
+//! For the test that compares these rules with the ones they were made from: one question a line, one answer a line.
+use super::{
+    bars, calls, js, keys, lessons, pattern, places,
+    prefs::Prefs,
+    quick,
+    request::{self, Known, Target},
+    risk, routines, sums, timers, ui, undo, when,
+};
+use serde::{Serialize, de::DeserializeOwned};
+use serde_json::{Value, json};
+use std::io::{BufRead, Write};
+
+struct Test;
+
+impl Known for Test {
+    type Thing = places::Place;
+    fn find(&mut self, t: &Target) -> Option<places::Place> {
+        match t {
+            Target::Search { what, on, .. } => places::search_for(what, on),
+            Target::Open { what, create, .. } => places::find(what, true, false, *create).or_else(|| self.guess(t)),
+        }
+    }
+    fn guess(&mut self, t: &Target) -> Option<places::Place> {
+        let a = places::read_address(&t.name())?;
+        Some(places::Place::Web { name: a.host.clone(), url: a.href(), seek: None })
+    }
+    fn site(&self, thing: &places::Place) -> Option<String> {
+        if let places::Place::Web { name, .. } = thing { Some(name.clone()) } else { None }
+    }
+}
+
+fn give(v: impl Serialize) -> Value {
+    serde_json::to_value(v).unwrap_or_else(|e| json!(e.to_string()))
+}
+
+/// What went wrong is said by the model's side in other words, so only that it did is told.
+fn tried<T: Serialize>(r: Result<T, String>) -> Value {
+    r.map_or(json!({"error": true}), give)
+}
+
+/// A task, step by step.
+fn trace(a: &[Value]) -> Result<Value, String> {
+    let mut t = routines::Trace::new(&of::<String>(a, 0)?, &of::<Vec<String>>(a, 1)?);
+    for s in of::<Vec<Value>>(a, 2)? {
+        if let Some(name) = s["name"].as_str() {
+            let touched: Option<routines::Touched> = serde_json::from_value(s["touched"].clone()).map_err(|e| e.to_string())?;
+            t.add(&calls::read(name, s["args"].clone())?, touched.as_ref(), s["along"] == true);
+        } else {
+            t.settled(&serde_json::from_value(s).map_err(|e| e.to_string())?);
+        }
+    }
+    let r = t.result(&of::<String>(a, 3)?, 5);
+    let speaks = r.as_ref().map(routines::speaks_for_itself);
+    Ok(json!([r, speaks]))
+}
+
+fn of<T: DeserializeOwned>(a: &[Value], i: usize) -> Result<T, String> {
+    serde_json::from_value(a.get(i).cloned().unwrap_or(Value::Null)).map_err(|e| format!("{i}: {e}"))
+}
+
+fn answer(f: &str, a: &[Value]) -> Result<Value, String> {
+    let text = || of::<String>(a, 0);
+    Ok(match f {
+        "parseCombo" => tried(keys::combo(&text()?)),
+        "parseSequence" => tried(keys::sequence(&text()?)),
+        "formatCombo" => give(keys::name(&of(a, 0)?, &of::<String>(a, 1)?)),
+        "words" => give(lessons::words(&text()?)),
+        "core" => give(lessons::core(&text()?)),
+        "readLesson" => give(lessons::read(&text()?)),
+        "learn" => give(lessons::learn(&of::<Vec<_>>(a, 0)?, &of(a, 1)?)),
+        "apply" => give(lessons::apply(&text()?, &of::<Vec<_>>(a, 1)?)),
+        "sum" => give(sums::sum(&text()?).map(|v| (v, sums::written(v)))),
+        "readQuick" => give(quick::read(&text()?, of::<Option<quick::Front>>(a, 1)?.as_ref(), &of::<String>(a, 2)?, of(a, 3)?)),
+        "assess" => {
+            let input: risk::Input = of(a, 0)?;
+            json!([risk::assess(&input), risk::wipes(&input)])
+        }
+        "isMessaging" => give(risk::is_messaging(&text()?, &of::<String>(a, 1)?)),
+        "followSelection" => give(risk::follow(&of::<Vec<_>>(a, 0)?, of(a, 1)?)),
+        "readWhen" => {
+            let (text, now) = (text()?, of::<i64>(a, 1)?);
+            give(when::read(&text, 0).map(|(w, end)| {
+                let settle = |morning| when::settle(&w, now, morning).map(|(at, every)| json!([at, every, when::say(at, every.as_ref(), now)]));
+                json!([w, js::len(&text[..end]), settle(false), settle(true)])
+            }))
+        }
+        "readTimer" => give(timers::read(&text()?, of(a, 1)?)),
+        "timers" => {
+            let mut t = timers::Timers::default();
+            let mut all = Vec::new();
+            for (i, s) in of::<Vec<String>>(a, 0)?.iter().enumerate() {
+                let now = of::<i64>(a, 1)? + i as i64 * 1000;
+                all.push(json!([t.hear(s, now).map(|a| (a.said, a.id.is_some())), t.due(now + 500).iter().map(|t| t.what.clone()).collect::<Vec<_>>()]));
+            }
+            json!([all, t.list().iter().map(|t| (t.kind, t.what.clone(), t.at)).collect::<Vec<_>>()])
+        }
+        "findPlace" => give(places::find(&text()?, of(a, 1)?, of(a, 2)?, of(a, 3)?)),
+        "searchFor" => give(places::search_for(&text()?, &of::<String>(a, 1)?)),
+        "readAddress" => give(places::read_address(&text()?).map(|a| (a.href(), a.is_harmless()))),
+        "siteIn" => give(places::site_in(&text()?)),
+        "shows" => give(places::shows(&text()?, &of::<String>(a, 1)?)),
+        "bareName" => give(places::bare_name(&text()?)),
+        "readRequest" => give(request::read(&text()?, &mut Test, of::<Option<String>>(a, 1)?.as_deref())),
+        "searchBar" => {
+            let all: Vec<ui::Element> = of(a, 0)?;
+            json!([all.iter().map(bars::is_search_bar).collect::<Vec<_>>(), bars::address_in(&all), bars::find(&all, false).map(|f| (f.at, f.on.name, f.button)), bars::find(&all, true).map(|f| f.on.name)])
+        }
+        "landed" => give(bars::landed(&text()?, &of::<String>(a, 1)?, &of::<String>(a, 2)?)),
+        "parseCall" => tried(calls::read(&text()?, a.get(1).cloned().unwrap_or_default())),
+        "askOf" => give(routines::ask_of(&text()?)),
+        "bare" => give(pattern::bare(&text()?)),
+        "vary" => give(pattern::vary(&of(a, 0)?, &of::<String>(a, 1)?)),
+        "trace" => trace(a)?,
+        "scene" => {
+            let (front, elements): (Option<ui::Window>, ui::Elements) = (of(a, 0)?, of(a, 1)?);
+            let (control, step): (Option<ui::Element>, routines::Step) = (of(a, 2)?, of(a, 3)?);
+            let c = control.as_ref();
+            json!([
+                routines::scene_at(front.as_ref(), &elements, c),
+                routines::count(&elements, c),
+                routines::look_of(c),
+                routines::fits(&step, c),
+                routines::hit(c).map(|e| &e.name),
+                routines::find_again(&step, front.as_ref(), &elements, c).map(|(name, args)| json!({"name": name, "args": args})),
+            ])
+        }
+        "readUndo" => give(undo::read(&text()?)),
+        "deedOf" => {
+            let call = calls::read(&text()?, a.get(1).cloned().unwrap_or_default())?;
+            give(undo::deed_of(&call, of::<Option<routines::Touched>>(a, 2)?.as_ref(), of(a, 3)?))
+        }
+        "askBack" => {
+            let done: undo::Done = of(a, 0)?;
+            json!([undo::ask_back(&done), undo::stays(&done.deeds)])
+        }
+        "mergeSettings" => tried(Prefs::read(json!({})).and_then(|p| p.with(&a[0]))),
+        _ => return Err(format!("there is no {f}")),
+    })
+}
+
+pub fn run() -> Result<(), String> {
+    let mut out = std::io::BufWriter::new(std::io::stdout().lock());
+    for line in std::io::stdin().lock().lines() {
+        let q: Value = serde_json::from_str(&line.map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
+        let a = answer(q[0].as_str().unwrap_or(""), q[1].as_array().map_or(&[], Vec::as_slice)).unwrap_or_else(|e| json!({"wrong": e}));
+        writeln!(out, "{a}").map_err(|e| e.to_string())?;
+    }
+    out.flush().map_err(|e| e.to_string())
+}

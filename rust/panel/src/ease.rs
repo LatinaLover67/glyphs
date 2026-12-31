@@ -18,7 +18,8 @@ pub fn set_still(on: bool) {
 }
 
 pub fn ease([x1, y1, x2, y2]: Curve, x: f64) -> f32 {
-    if x <= 0.0 {
+    // Without movement it is there from the first moment.
+    if x < 0.0 || (x == 0.0 && !still()) {
         return 0.0;
     }
     if x >= 1.0 || still() {

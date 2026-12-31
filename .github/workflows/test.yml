@@ -445,6 +445,15 @@ jobs:
           ls -l target/release/glyphs-panel* >> ../../short.txt 2>/dev/null || true
           cd ../.. && node test/ci/report.mjs "Build ${{ runner.os }}" short.txt
           test -z "$BAD"
+      # The rules in Rust are to say what those in TypeScript say.
+      - name: The same rules
+        if: always()
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund > /dev/null 2>&1
+          EXE=; [ "$RUNNER_OS" = Windows ] && EXE=.exe
+          node test/ci/same.mjs "rust/panel/target/release/glyphs-panel$EXE" > same.txt 2>&1 || BAD=1
+          node test/ci/report.mjs "Same rules ${{ runner.os }}" same.txt
+          test -z "$BAD"
       - name: What it was built from
         if: always() && runner.os == 'Linux'
         run: if [ -e lock.txt ]; then node test/ci/report.mjs Lock lock.txt; fi
