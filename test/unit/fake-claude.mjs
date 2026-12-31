@@ -20,6 +20,10 @@ if (args[0] === 'auth') {
   out({ type: 'system', subtype: 'init' });
   createInterface({ input: process.stdin }).on('line', (line) => {
     const asked = JSON.parse(line);
+    if (asked.request?.subtype === 'interrupt') {
+      out({ type: 'control_response', response: { subtype: 'success', request_id: asked.request_id } });
+      return out({ type: 'result', is_error: true, result: '' });
+    }
     if (asked.type === 'control_request') {
       const all = ['low', 'medium', 'high', 'xhigh', 'max'], one = (value, displayName, more = {}) => ({ value, displayName, resolvedModel: `claude-${displayName.toLowerCase().replace(/[ .]/g, '-')}`, supportedEffortLevels: all, ...more });
       return out({ type: 'control_response', response: { subtype: 'success', response: { models: [

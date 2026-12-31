@@ -379,7 +379,7 @@ impl Eyes {
             self.watch(&d)?;
         }
         cut.check()?;
-        let ask = json!({"t": "settle", "since": s.since, "quietMs": s.quiet, "maxMs": s.most, "big": s.big});
+        let ask = json!({"t": "settle", "since": s.since, "quietMs": s.quiet, "maxMs": s.most, "big": s.big, "strict": s.strict, "kept": s.kept});
         Ok(self.sight.put(ask, PATIENCE_MS + s.most.max(0) as u64).map_or(true, |m| m["value"] != false))
     }
 
@@ -464,7 +464,7 @@ mod tests {
         assert_eq!(eyes.controls(&cut).unwrap().elements[0].0, "e2");
         assert_eq!(eyes.focused().unwrap().bounds.width, 30.0);
         assert!(eyes.control_at(Point { x: 6.5, y: 0.0 }).is_none(), "the panel lies there");
-        assert_eq!(eyes.settle(Settling { since: 0, quiet: 1, most: 1, big: false }, &cut), Ok(true));
+        assert_eq!(eyes.settle(Settling { quiet: 1, most: 1, ..Settling::default() }, &cut), Ok(true));
         eyes.stop();
         assert_eq!(*room.watched.lock().unwrap(), [Some("Screen 1, 3840 × 2160".into()), None]);
         cut.cut();

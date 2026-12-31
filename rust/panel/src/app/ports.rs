@@ -181,8 +181,8 @@ pub trait World: Send + Sync {
     // ---- Claude ----------------------------------------------------------------------------------------------
     /// Once it is known whether somebody is signed in.
     fn settled(&self);
-    /// `on_move` gets each move while the answer is still being written.
-    fn think(&self, turns: &[(u64, Turn)], taught: &[String], cut: &Cut, on_next: &mut dyn FnMut(&str), on_move: &mut dyn FnMut(&Move)) -> Result<Reply, Trouble>;
+    /// `on_move` gets each move while the answer is still being written. `withdraw`: the picture is no longer true.
+    fn think(&self, turns: &[(u64, Turn)], taught: &[String], cut: &Cut, withdraw: &Cut, on_next: &mut dyn FnMut(&str), on_move: &mut dyn FnMut(&Move)) -> Result<Reply, Trouble>;
     fn rest(&self);
     /// Hears about every request that failed, also when a second try made up for it.
     fn trouble(&self, _: &Trouble) {}

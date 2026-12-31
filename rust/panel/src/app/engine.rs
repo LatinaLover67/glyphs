@@ -25,7 +25,7 @@ use crate::mind::{
 };
 use serde_json::Value;
 use std::{
-    sync::{Arc, Condvar, Mutex, mpsc},
+    sync::{Arc, Condvar, Mutex, OnceLock, mpsc},
     time::{Duration, Instant},
 };
 
@@ -325,6 +325,10 @@ pub struct Run<'e> {
     /// A window or page was just opened, and takes longer to be complete than a menu.
     pub opening: bool,
     pub batch: Batch,
+    /// The rest of a wait that Claude may think through already.
+    pub ahead: Option<Ahead>,
+    /// How often in a row that was for nothing.
+    pub in_vain: u32,
     pub drift_skips: u32,
     /// A click of this reply was made.
     pub clicked: bool,
@@ -377,6 +381,8 @@ impl<'e> Run<'e> {
             acted_at: 0,
             opening: false,
             batch: Batch::default(),
+            ahead: None,
+            in_vain: 0,
             drift_skips: 0,
             clicked: false,
             trail: Vec::new(),
@@ -537,13 +543,19 @@ impl<'e> Run<'e> {
             self.go_on(&format!("That is {steps} steps so far. Keep going?"))?;
             t.limit += self.w.prefs().max_steps;
         }
+        let vain = self.in_vain;
         let Some(reply) = self.think()? else {
+            t.look = true;
+            if self.in_vain > vain {
+                self.wait_out()?;
+                t.note = "[Nothing of your last answer was done, because the screen was still changing. This is how it is now.]".into();
+                return Ok(false);
+            }
             // It broke off after the first moves. They count, so it goes on from a new picture.
             t.stumbles += 1;
             if t.stumbles > 2 {
                 return Err(Kind::Stopped.into());
             }
-            t.look = true;
             return Ok(false);
         };
         self.e.live.change(|s| {
@@ -744,7 +756,7 @@ impl<'e> Run<'e> {
         let opening = std::mem::take(&mut self.opening);
         let quiet = if opening { 300 } else if any { 0 } else { 100 };
         // A screen that never rests is a video or a game, and waiting for it is no use.
-        self.w.settle(Settling { since: self.acted_at, quiet, most: if opening { 3000 } else { 900 }, big: false }, &self.cut)
+        self.w.settle(Settling { since: self.acted_at, quiet, most: if opening { 3000 } else { 900 }, ..Settling::default() }, &self.cut)
     }
 
     /// The window as it is now, and how the last thing it touched looks.
@@ -756,7 +768,11 @@ impl<'e> Run<'e> {
 
     // ---- Thinking ----------------------------------------------------------------------------------------------
 
-    /// Asks Claude, and makes each move as soon as it is known. None when the answer broke off after some of them.
+    /// Asks Claude, and makes each move as soon as it is known. None when the answer broke off after some of them, or was
+    /// about a picture that came too early.
+    ///
+    /// While the screen may still change, Claude thinks about how it is so far. Nothing it wants is done before that wait is
+    /// over and the screen has stayed the same.
     fn think(&mut self) -> Result<Option<Reply>, Off> {
         for attempt in 1.. {
             self.check()?;
@@ -768,23 +784,48 @@ impl<'e> Run<'e> {
             let (w, live, cut, taught) = (self.w, &self.e.live, self.cut.clone(), self.taught.clone());
             // Nothing that is done meanwhile gets in there before the end.
             let turns = std::mem::take(&mut self.m.story.turns);
-            let r = w.think(
-                &turns,
-                &taught,
-                &cut,
-                &mut |what| {
-                    next = what.into();
-                    live.phase(Phase::Thinking, what);
-                },
-                &mut |m| {
-                    // The whole answer decides about words that stand there already.
-                    waits |= self.types_again(std::slice::from_ref(m), true).is_some();
-                    if !waits && broken.is_none() {
-                        broken = self.step(m).err();
-                    }
-                },
-            );
+            let (ahead, withdraw, good, taken) = (self.ahead.take(), Cut::default(), OnceLock::new(), self.looked_at);
+            let r = std::thread::scope(|s| {
+                if let Some(a) = ahead {
+                    let (cut, withdraw, good) = (&cut, &withdraw, &good);
+                    s.spawn(move || {
+                        let same = w.settle(Settling { most: a.left(), kept: Some(taken), ..a.how }, cut).unwrap_or(false);
+                        if !*good.get_or_init(|| same) {
+                            withdraw.cut();
+                        }
+                    });
+                }
+                w.think(
+                    &turns,
+                    &taught,
+                    &cut,
+                    &withdraw,
+                    &mut |what| {
+                        next = what.into();
+                        live.phase(Phase::Thinking, what);
+                    },
+                    &mut |m| {
+                        if ahead.is_some() && !*good.wait() {
+                            return;
+                        }
+                        // The whole answer decides about words that stand there already.
+                        waits |= self.types_again(std::slice::from_ref(m), true).is_some();
+                        if !waits && broken.is_none() {
+                            broken = self.step(m).err();
+                        }
+                    },
+                )
+            });
             self.m.story.turns = turns;
+            if let Some(a) = ahead {
+                if !*good.wait() {
+                    self.check()?;
+                    self.in_vain += 1;
+                    self.ahead = Some(a);
+                    return Ok(None);
+                }
+                self.in_vain = 0;
+            }
             let e: Off = match (r, broken) {
                 (Ok(_), Some(b)) => b,
                 (Ok(reply), None) => match self.check() {
@@ -911,6 +952,19 @@ impl<'e> Run<'e> {
         };
         self.e.live.say(Role::Error, &text, fix, Vec::new());
         self.w.write(Entry { kind: "error", text: &text, ..Entry::default() });
+    }
+}
+
+/// A wait that is over only then.
+#[derive(Clone, Copy)]
+pub struct Ahead {
+    pub how: Settling,
+    pub until: Instant,
+}
+
+impl Ahead {
+    pub fn left(&self) -> i64 {
+        self.until.saturating_duration_since(Instant::now()).as_millis() as i64
     }
 }
 

@@ -1310,10 +1310,10 @@ impl World for App {
             self.brain().settled();
         }
     }
-    fn think(&self, turns: &[(u64, Turn)], taught: &[String], cut: &Cut, on_next: &mut dyn FnMut(&str), on_move: &mut dyn FnMut(&Move)) -> Result<Reply, Trouble> {
+    fn think(&self, turns: &[(u64, Turn)], taught: &[String], cut: &Cut, withdraw: &Cut, on_next: &mut dyn FnMut(&str), on_move: &mut dyn FnMut(&Move)) -> Result<Reply, Trouble> {
         match &self.o.proof {
-            Some(p) => p.think(turns, taught, cut, on_next, on_move),
-            None => self.brain().next(turns, taught, cut, on_next, on_move),
+            Some(p) => p.think(turns, taught, cut, withdraw, on_next, on_move),
+            None => self.brain().next(turns, taught, cut, withdraw, on_next, on_move),
         }
     }
     fn rest(&self) {

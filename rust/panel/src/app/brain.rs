@@ -508,8 +508,8 @@ impl Brain {
     }
 
     /// What to do next. `turns` is the whole conversation; Claude is told only what is new to it. `on_move` gets each move
-    /// while the answer is still being written.
-    pub fn next(&self, turns: &[(u64, Turn)], taught: &[String], cut: &Cut, on_next: &mut dyn FnMut(&str), on_move: &mut dyn FnMut(&Move)) -> Result<Reply, Trouble> {
+    /// while the answer is still being written. `withdraw` takes the question back, and the conversation goes on.
+    pub fn next(&self, turns: &[(u64, Turn)], taught: &[String], cut: &Cut, withdraw: &Cut, on_next: &mut dyn FnMut(&str), on_move: &mut dyn FnMut(&Move)) -> Result<Reply, Trouble> {
         if self.in_.lock().unwrap().until > now() {
             return Err(Kind::Limit.into());
         }
@@ -536,7 +536,7 @@ impl Brain {
         session.told.extend(turns.iter().map(|t| t.0));
         session.pictures += content.iter().filter(|c| c["type"] != "text").count();
         let (mut heard, mut shown, mut first, mut moves, asked) = (String::new(), false, None, Moves::default(), Instant::now());
-        let r = session.ask(&content, cut, &mut |more| {
+        let r = session.ask(&content, cut, withdraw, &mut |more| {
             heard.push_str(more);
             if !shown {
                 let what = announced(&heard);
@@ -557,7 +557,8 @@ impl Brain {
             i.session = Some(session);
         }
         match r {
-            Ok(said) => {
+            Ok(None) => Err(Kind::Aborted.into()),
+            Ok(Some(said)) => {
                 if i.pace.0 != as_ {
                     i.pace = (as_, Vec::new());
                 }
@@ -689,7 +690,7 @@ mod tests {
     }
 
     fn ask(b: &Brain, turns: &[(u64, Turn)]) -> Result<String, Kind> {
-        b.next(turns, &[], &Cut::default(), &mut |_| {}, &mut |_| {}).map(|r| r.text).map_err(|t| t.kind)
+        b.next(turns, &[], &Cut::default(), &Cut::default(), &mut |_| {}, &mut |_| {}).map(|r| r.text).map_err(|t| t.kind)
     }
 
     /// Fetches Claude Code for this system and starts it, without anybody signed in.
@@ -744,12 +745,28 @@ mod tests {
     }
 
     #[test]
+    fn a_question_can_be_withdrawn() {
+        let Some((b, dir)) = rig("brain-back", "opus") else { return };
+        let (withdraw, begun) = (Cut::default(), Instant::now());
+        let other = withdraw.clone();
+        after(300, move || other.cut()).surely();
+        let mut turns = vec![user(1, "SILENT")];
+        assert_eq!(b.next(&turns, &[], &Cut::default(), &withdraw, &mut |_| {}, &mut |_| {}).unwrap_err().kind, Kind::Aborted);
+        assert!(begun.elapsed().as_secs() < 5);
+        // It is still the same conversation, which hears only what is new.
+        turns.push(user(2, "two"));
+        assert_eq!(ask(&b, &turns), Ok("2: 0 pictures, User: two".into()));
+        b.stop();
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
     fn it_can_be_broken_off() {
         let Some((b, dir)) = rig("brain-cut", "sonnet") else { return };
         let (cut, begun) = (Cut::default(), Instant::now());
         let other = cut.clone();
         after(300, move || other.cut()).surely();
-        let r = b.next(&[user(1, "SILENT")], &[], &cut, &mut |_| {}, &mut |_| {});
+        let r = b.next(&[user(1, "SILENT")], &[], &cut, &Cut::default(), &mut |_| {}, &mut |_| {});
         assert_eq!(r.unwrap_err().kind, Kind::Aborted);
         assert!(begun.elapsed().as_secs() < 10);
         // What it is started with: no tools, and no keys of the user.

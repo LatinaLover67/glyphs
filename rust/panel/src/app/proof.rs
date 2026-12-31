@@ -63,7 +63,7 @@ impl Proof {
         *self.view.lock().unwrap() = json!({ "view": s.view, "image": [s.image.0, s.image.1] });
     }
 
-    pub fn think(&self, turns: &[(u64, Turn)], taught: &[String], cut: &Cut, on_next: &mut dyn FnMut(&str), on_move: &mut dyn FnMut(&Move)) -> Result<Reply, Trouble> {
+    pub fn think(&self, turns: &[(u64, Turn)], taught: &[String], cut: &Cut, withdraw: &Cut, on_next: &mut dyn FnMut(&str), on_move: &mut dyn FnMut(&Move)) -> Result<Reply, Trouble> {
         let parts = talk::tell(turns.iter().map(|t| &t.1), true, taught);
         let told: Vec<&str> = parts.iter().filter_map(|p| p["text"].as_str()).collect();
         let images: Vec<&Value> = parts.iter().filter(|p| p["type"] == "image").map(|p| &p["source"]["data"]).collect();
@@ -71,7 +71,7 @@ impl Proof {
         let wait = |ms: u64| {
             for _ in 0..ms / 10 {
                 std::thread::sleep(Duration::from_millis(10));
-                if cut.is() {
+                if cut.is() || withdraw.is() {
                     return Err(Trouble::from(Kind::Aborted));
                 }
             }

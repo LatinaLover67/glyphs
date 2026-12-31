@@ -1,7 +1,7 @@
 //! How a task does what Claude wants done: every click, every key and every word goes through here, and is looked at
 //! before it happens.
 use super::{
-    engine::{Outcome, Run, Typed, both},
+    engine::{Ahead, Outcome, Run, Typed, both},
     live::Phase,
     ports::{Drawing, Off, Op, Over, Why},
 };
@@ -19,7 +19,7 @@ use crate::mind::{
     undo::deed_of,
     view::{Settling, Sight, is_hidden},
 };
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 const NOT_THERE: &str =
     "Refused: undo in a file manager also reaches what the user did elsewhere. Take your steps back by hand: give files their old names and move them back.";
@@ -34,6 +34,11 @@ const SAYS: [&str; 6] = ["button", "splitbutton", "checkbox", "radio", "switch",
 const CALLED_MS: u64 = 4000;
 /// A window that has shown no control at all by then is not going to.
 const NAMELESS_MS: u64 = 1200;
+
+/// After this much calm a screen looks finished.
+const CALM_MS: i64 = 150;
+/// On a page that is never finished, thinking ahead is only a waste of the plan.
+const VAIN: u32 = 2;
 
 /// What came of the moves of one reply so far.
 #[derive(Default)]
@@ -123,12 +128,15 @@ impl Run<'_> {
             }
             r?;
         }
+        if last {
+            self.wait_out()?;
+        }
         // After the last moves nobody looks again, so it only matters whether a click did anything.
         if last && !self.opening && !self.batch.halted && !moves_the_mouse(calls) {
             return Ok(true);
         }
         if self.batch.look && self.acted {
-            self.batch.still = !self.settle(last)?;
+            self.batch.still = self.ahead.is_none() && !self.settle(last)?;
         }
         Ok(self.batch.look || self.batch.halted)
     }
@@ -143,6 +151,7 @@ impl Run<'_> {
             self.batch.ran.push((call.clone(), "Not run: an earlier step in this batch did not go as expected.".into()));
             return Ok(());
         }
+        self.wait_out()?;
         self.check()?;
         if self.is_held() {
             self.gate(true)?;
@@ -301,13 +310,35 @@ impl Run<'_> {
         // too early costs a whole answer.
         let (long, begun) = (seconds > 1.0, Instant::now());
         let since = if self.acted { self.acted_at } else { self.looked_at };
+        let rest = Ahead { how: Settling { since, quiet: if long { 600 } else { 150 }, big: long, ..Settling::default() }, until: begun + Duration::from_millis(most) };
+        // A drawing of Glyphs shows in the picture on some desktops, and is no reaction to anything.
+        if long && self.acted && !self.opening && !self.by_heart && self.in_vain < VAIN {
+            // As soon as it looks finished, Claude may think about it, should nothing else be left to do.
+            while rest.left() > 0 {
+                if self.w.settle(Settling { since, quiet: CALM_MS, most: rest.left(), strict: true, ..Settling::default() }, &self.cut)? {
+                    self.ahead = Some(rest);
+                    return Ok(());
+                }
+                self.wait(30)?;
+            }
+            return Ok(());
+        }
+        self.sit_out(&rest)
+    }
+
+    fn sit_out(&mut self, a: &Ahead) -> Result<(), Off> {
         loop {
-            let left = most.saturating_sub(begun.elapsed().as_millis() as u64);
-            if left == 0 || self.w.settle(Settling { since, quiet: if long { 600 } else { 150 }, most: left as i64, big: long }, &self.cut)? {
+            let left = a.left();
+            if left == 0 || self.w.settle(Settling { most: left, ..a.how }, &self.cut)? {
                 return Ok(());
             }
             self.wait(30)?;
         }
+    }
+
+    /// Something comes after the wait, so it has to be over.
+    pub fn wait_out(&mut self) -> Result<(), Off> {
+        self.ahead.take().map_or(Ok(()), |a| self.sit_out(&a))
     }
 
     // ---- Clicking ----------------------------------------------------------------------------------------------
@@ -405,7 +436,7 @@ impl Run<'_> {
             // The first click may change everything, such as close the window. The next one is only good if its place still
             // looks the same.
             if self.clicked && !self.on_same_pad(at)? {
-                self.w.settle(Settling { since: self.acted_at, quiet: 60, most: 600, big: false }, &self.cut)?;
+                self.w.settle(Settling { since: self.acted_at, quiet: 60, most: 600, ..Settling::default() }, &self.cut)?;
                 self.check()?;
                 if self.w.drift(at) > 0.2 && !self.still_there(at)? {
                     return Ok(Outcome::not("Not clicked yet: look at the new screenshot first."));
