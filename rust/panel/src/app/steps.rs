@@ -311,7 +311,8 @@ impl Run<'_> {
         let (long, begun) = (seconds > 1.0, Instant::now());
         let since = if self.acted { self.acted_at } else { self.looked_at };
         let rest = Ahead { how: Settling { since, quiet: if long { 600 } else { 150 }, big: long, ..Settling::default() }, until: begun + Duration::from_millis(most) };
-        if long && !self.opening && !self.by_heart && self.in_vain < VAIN {
+        // A drawing of Glyphs shows in the picture on some desktops, and is no reaction to anything.
+        if long && self.acted && !self.opening && !self.by_heart && self.in_vain < VAIN {
             // As soon as it looks finished, Claude may think about it, should nothing else be left to do.
             while rest.left() > 0 {
                 if self.w.settle(Settling { since, quiet: CALM_MS, most: rest.left(), strict: true, ..Settling::default() }, &self.cut)? {
