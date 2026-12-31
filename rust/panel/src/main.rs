@@ -4,6 +4,7 @@
 //! into a file, anywhere. `same` is for a test, see `mind`.
 #![cfg_attr(windows, windows_subsystem = "windows")]
 #![cfg_attr(not(windows), allow(dead_code))]
+mod app;
 mod draw;
 mod ear;
 mod ease;
