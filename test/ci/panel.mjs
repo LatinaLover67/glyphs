@@ -87,13 +87,15 @@ if (what === 'pictures') {
   await keys('^v');
   check('a file is pasted', JSON.stringify(await heard('files:raw')) === JSON.stringify(['A note.txt', 'here', Buffer.from('Milk and bread').toString('base64')]) && (await heard('files:end'))?.[0] === 1, said.slice(-3));
   clip({ picture: true });
+  await wait(300);
   await keys('^v');
   const image = await heard('files:raw');
   check('a picture is pasted', /^Picture\.(png|bmp)$/.test(image?.[0]) && image[2].length > 100, image?.slice(0, 2));
   clip({ text: 'two words' });
+  await wait(300);
   await keys('^v');
   for (let i = 0; i < 20 && (await ask('seen')).typed !== 'two words'; i++) await wait(100);
-  check('text is pasted', (await ask('seen')).typed === 'two words', await ask('seen'));
+  check('text is pasted', (await ask('seen')).typed === 'two words', said.slice(-3).map((s) => JSON.stringify(s).slice(0, 200)));
   await keys('^z');
   await wait(200);
   check('and taken back', (await ask('seen')).typed === '');
