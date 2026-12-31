@@ -19,6 +19,9 @@ pub mod key;
 pub mod later;
 pub mod live;
 pub mod local;
+pub mod news;
+#[cfg(unix)]
+pub mod only;
 pub mod opener;
 #[cfg(windows)]
 pub mod pane;

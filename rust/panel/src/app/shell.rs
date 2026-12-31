@@ -1,5 +1,7 @@
 //! Glyphs where Windows knows it: the icon in the tray with its menu, the shortcut, waking up, and that there is only one.
 //! All of that comes to a window that nobody ever sees.
+pub use super::news::News;
+use super::news::{MENU, chosen, name_of};
 use std::{
     cell::RefCell,
     path::Path,
@@ -28,27 +30,9 @@ use windows::{
     core::{HSTRING, PCSTR, PCWSTR, Result, w},
 };
 
-#[derive(Debug, PartialEq)]
-pub enum News {
-    Show,
-    Settings,
-    Stop,
-    Quit,
-    /// The shortcut was pressed.
-    Shortcut,
-    /// The computer has slept.
-    Awake,
-    Unlocked,
-    /// Light or dark, still or not: something about how things look has changed.
-    Looks,
-    /// It was started once more, with this.
-    Again(Vec<String>),
-}
-
 const TRAY: u32 = WM_APP + 1;
 const SHORTCUT: u32 = WM_APP + 2;
 const CLASS: PCWSTR = w!("GlyphsMain");
-const MENU: [(&str, usize); 5] = [("Show Glyphs", 1), ("Settings", 2), ("", 0), ("Stop the current task", 3), ("Quit", 4)];
 
 struct Here {
     on: Box<dyn Fn(News)>,
@@ -70,12 +54,6 @@ fn win() -> HWND {
 }
 
 // ---- Only one of it ---------------------------------------------------------------------------------------------------
-
-/// One for each place that keeps settings, so that a test never talks to the Glyphs of the user.
-fn name_of(dir: &Path) -> String {
-    let sum = dir.to_string_lossy().to_lowercase().bytes().fold(0xcbf2_9ce4_8422_2325u64, |h, b| (h ^ b as u64).wrapping_mul(0x0100_0000_01b3));
-    format!("Glyphs {sum:016x}")
-}
 
 /// Whether this is the only one. Another one is told what this one was started with.
 pub fn alone(dir: &Path, args: &[String]) -> bool {
@@ -228,7 +206,7 @@ fn icon(win: HWND, how: NOTIFY_ICON_MESSAGE) {
 
 fn menu(win: HWND) {
     // SAFETY: plain calls, and the menu is taken away again.
-    let chosen = unsafe {
+    let id = unsafe {
         let Ok(m) = CreatePopupMenu() else { return };
         for (text, id) in MENU {
             let _ = if id == 0 { AppendMenuW(m, MF_SEPARATOR, 0, None) } else { AppendMenuW(m, MF_STRING, id, &HSTRING::from(text)) };
@@ -237,16 +215,12 @@ fn menu(win: HWND) {
         let _ = GetCursorPos(&mut at);
         // Without this it would stay when somebody clicks elsewhere.
         let _ = SetForegroundWindow(win);
-        let chosen = TrackPopupMenu(m, TPM_RETURNCMD | TPM_NONOTIFY | TPM_BOTTOMALIGN, at.x, at.y, None, win, None).0;
+        let id = TrackPopupMenu(m, TPM_RETURNCMD | TPM_NONOTIFY | TPM_BOTTOMALIGN, at.x, at.y, None, win, None).0;
         let _ = DestroyMenu(m);
-        chosen
+        id
     };
-    match chosen {
-        1 => tell(News::Show),
-        2 => tell(News::Settings),
-        3 => tell(News::Stop),
-        4 => tell(News::Quit),
-        _ => {}
+    if let Some(n) = chosen(id as usize) {
+        tell(n);
     }
 }
 

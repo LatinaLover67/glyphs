@@ -154,7 +154,7 @@ pub fn browser(name: &str, all: &[Entry]) -> Option<Entry> {
     };
     // As it is started from the menu, so that one from a box of its own works, too.
     let known = programs.iter().find_map(|p| all.iter().find(|e| program(e) == *p));
-    known.or_else(|| all.iter().find(|e| re!(r"[^a-z]+").split(&e.name.to_lowercase()).any(|w| w == name))).cloned()
+    known.or_else(|| all.iter().find(|e| re!(r"[^a-z]+").split(&e.name.to_lowercase()).contains(&name))).cloned()
 }
 
 #[cfg(test)]
