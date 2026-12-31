@@ -270,7 +270,7 @@ await check('scrolls and uses shortcuts', async () => {
       const d = await findDot(m), k = d.w / m.seen.view.width; // The list is 200 pixels below the square.
       return { text: 'Scroll down.', calls: [['scroll', { x: ((d.x - 300 * k) / d.w) * 1000, y: ((d.y + 200 * k) / d.h) * 1000, direction: 'down', amount: 6 }]] };
     },
-    () => ({ calls: [['click', { called: 'To' }], ['press_keys', { keys: ['ctrl+a', 'delete'] }]] }), () => ({ text: 'Done.' }));
+    () => ({ calls: [['click', { called: 'To' }], ['press_keys', { keys: [process.platform === 'darwin' ? 'cmd+a' : 'ctrl+a', 'delete'] }]] }), () => ({ text: 'Done.' }));
   await idle();
   await until('the list to scroll', () => (last('scrolled')?.data ?? 0) > 5, 1000);
   await until('the field to be empty', () => last('to')?.data === '', 3000);
@@ -424,9 +424,7 @@ await check('draws on the screen to teach', async () => {
   }, () => ({ text: 'Want me to send it for you?' }));
   await until('the drawing', async () => /Wait/.test((await state()).status));
   await sleep(1300);
-  // The newest GNOME finishes no picture while Glyphs draws, as nothing else gets a turn on a computer without a graphics card.
-  const shot = () => person(`shot ${join(shots, 'desktop-teaching.jpg')}`);
-  await shot().catch(async () => { await idle(); return shot(); });
+  await person(`shot ${join(shots, 'desktop-teaching.jpg')}`);
   const { orange } = await person(`look ${join(shots, 'desktop-teaching.jpg')}`);
   await idle();
   assert.equal(await lastText(), 'Want me to send it for you?');

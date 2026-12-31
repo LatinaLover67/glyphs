@@ -246,33 +246,39 @@ impl Reader {
         to.all.into_iter().filter(told).collect()
     }
 
-    fn everything() -> Option<Own> {
+    /// The program of that window, or the whole computer, which only answers to programs with windows of their own.
+    fn whose(w: Option<&Window>) -> Option<Own> {
         // SAFETY: it is ours, and gets a plain setting.
         unsafe {
-            let all = Own::new(AXUIElementCreateSystemWide())?;
+            let all = Own::new(w.map_or_else(|| AXUIElementCreateSystemWide(), |w| AXUIElementCreateApplication(w.pid as i32)))?;
             AXUIElementSetMessagingTimeout(all.of(), PATIENCE);
             Some(all)
         }
     }
-    fn focused(&self) -> Option<Element> {
-        let all = Self::everything()?;
+    fn focused(&self, w: Option<&Window>) -> Option<Element> {
+        let all = Self::whose(w)?;
         let one = attribute(all.of(), "AXFocusedUIElement").or_else(|| attribute(attribute(all.of(), "AXFocusedApplication")?.of(), "AXFocusedUIElement"))?;
         self.whole(one.of())
     }
-    fn at(&self, p: Point) -> Option<Element> {
-        let all = Self::everything()?;
+    fn at(&self, p: Point, w: Option<&Window>) -> Option<Element> {
+        let all = Self::whose(w)?;
         let mut to: Ref = null();
         // SAFETY: what it gives is ours.
-        let ok = unsafe { AXUIElementCopyElementAtPosition(all.of(), p.x as f32, p.y as f32, &mut to) } == 0;
+        let e = unsafe { AXUIElementCopyElementAtPosition(all.of(), p.x as f32, p.y as f32, &mut to) };
+        if e != 0 && tracing() {
+            eprintln!("controls: the place gives {e}");
+        }
+        let ok = e == 0;
         self.whole(Own::new(to).filter(|_| ok)?.of())
     }
 }
 
 fn does(r: &mut Reader, a: &Ask) -> Result<Value, String> {
+    let w = a.as_a::<Window>("window").ok();
     match a.t.as_str() {
-        "read" => Ok(json!({ "elements": r.read(&a.as_a::<Window>("window").unwrap_or_default(), a.number("limit") as usize) })),
-        "at" => Ok(json!(r.at(Point { x: a.number("x"), y: a.number("y") }))),
-        "focused" => Ok(json!(r.focused())),
+        "read" => Ok(json!({ "elements": r.read(&w.unwrap_or_default(), a.number("limit") as usize) })),
+        "at" => Ok(json!(r.at(Point { x: a.number("x"), y: a.number("y") }, w.as_ref()))),
+        "focused" => Ok(json!(r.focused(w.as_ref()))),
         t => Err(format!("There is no {t}.")),
     }
 }

@@ -331,8 +331,7 @@ impl Eyes {
     fn elements(&self, front: Option<&Window>, display: &Display, most: usize) -> Elements {
         let prefs = self.a.prefs();
         let Some(w) = front.filter(|w| prefs.capture.read_controls && !w.protected && is_hidden(w, &prefs.privacy.hidden_apps).is_none()) else { return Vec::new() };
-        // A Mac is asked by the program, and the others by the window.
-        let mut read = self.tree(json!({"t": "read", "window": if self.a.tells() || cfg!(target_os = "macos") { json!(w) } else { json!({"id": w.id}) }, "limit": 400}), 2500);
+        let mut read = self.tree(json!({"t": "read", "window": if self.a.tells() { json!(w) } else { json!({"id": w.id}) }, "limit": 400}), 2500);
         let all: Vec<Element> = serde_json::from_value(read["elements"].take()).unwrap_or_default();
         let (b, desktop) = (display.bounds(), self.a.desktop());
         let mut s = self.s.lock().unwrap();

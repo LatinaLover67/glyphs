@@ -1031,6 +1031,11 @@ impl eyes::Around for App {
     fn tells(&self) -> bool {
         crate::linux::x::wayland()
     }
+    /// A Mac is asked about a program, and not about a window.
+    #[cfg(target_os = "macos")]
+    fn tells(&self) -> bool {
+        true
+    }
     #[cfg(target_os = "linux")]
     fn source(&self, ask: bool) -> Result<Value, String> {
         if crate::linux::x::wayland() { self.hands().look(ask) } else { Ok(Value::Null) }

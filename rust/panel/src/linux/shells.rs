@@ -173,7 +173,8 @@ impl Shell for Hypr {
                     at: Rect { x: n(&c["at"][0]), y: n(&c["at"][1]), width: n(&c["size"][0]), height: n(&c["size"][1]) },
                     focused: c["address"] == active && !active.is_null(),
                     minimized: c["hidden"] == true || !here.contains(&c["workspace"]["id"]),
-                    full: n(&c["fullscreen"]) > 1.0,
+                    // Here the panel stays above an app that fills the screen.
+                    full: false,
                 };
                 info(&mut self.0, told)
             })

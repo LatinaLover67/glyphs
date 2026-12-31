@@ -14,12 +14,13 @@ func look(_ path: String) -> String {
   var p = [UInt8](repeating: 0, count: w * h * 4)
   let to = CGContext(data: &p, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4, space: image.colorSpace?.model == .rgb ? image.colorSpace! : CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
   to.draw(image, in: CGRect(x: 0, y: 0, width: w, height: h))
+  // The Dock has orange icons of its own. A small screen does not fill the picture that Claude gets.
+  let above = Int(CGDisplayBounds(CGMainDisplayID()).height * 0.85)
   var sx = 0, sy = 0, n = 0, orange = 0, lit = 0
   for i in stride(from: 0, to: p.count, by: 4) {
     let r = Int(p[i]), g = Int(p[i + 1]), b = Int(p[i + 2])
     if r > 185 && g < 60 && b > 115 && b < 180 { sx += i / 4 % w; sy += i / 4 / w; n += 1 }
-    // The Dock has orange icons of its own.
-    if r > 230 && g > 50 && g < 110 && b < 50 && i / 4 / w < h * 9 / 10 { orange += 1 }
+    if r > 230 && g > 50 && g < 110 && b < 50 && i / 4 / w < above { orange += 1 }
     if r + g + b > 30 { lit += 1 }
   }
   let of = Double(max(n, 1))
