@@ -458,13 +458,14 @@ impl Core {
             e.cut.cut();
         }
         self.a.expect(false);
-        self.rest();
         let a = self.a.clone();
         let _ = self.microphone.send(Box::new(move || {
             if turn.open.load(Ordering::SeqCst) {
                 let _ = a.sound("cancel", json!({}));
             }
         }));
+        // Only after that, because it may open the microphone again to wait for a call.
+        self.rest();
     }
 
     fn end(&mut self) -> Option<Turn> {
@@ -1152,7 +1153,10 @@ mod tests {
         assert_eq!(caption(), "Open Paint.");
         r.1.release();
         ms(60);
-        assert_eq!(r.log(&["asked", "cut", "said", "notice"]), ["asked", "asked", "asked", "cut", "notice “Headset” gives no sound, so I listened with “Desk”.", "said Open Paint."]);
+        let mut log = r.log(&["asked", "cut", "said", "notice"]);
+        // The end of one and the beginning of the next are at the same moment.
+        log[2..4].sort();
+        assert_eq!(log, ["asked", "asked", "asked", "cut", "notice “Headset” gives no sound, so I listened with “Desk”.", "said Open Paint."]);
     }
 
     #[test]
