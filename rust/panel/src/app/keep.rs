@@ -206,8 +206,8 @@ impl Journal {
 
 // ---- Files that the user gives ----------------------------------------------------------------------------------------
 
-const FILES: usize = 8;
-const TOO_MANY: &str = "Glyphs takes 8 files at a time. The others were left out.";
+pub const FILES: usize = 8;
+pub const TOO_MANY: &str = "Glyphs takes 8 files at a time. The others were left out.";
 
 /// Given, but not sent yet.
 #[derive(Default)]

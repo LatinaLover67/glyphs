@@ -15,19 +15,23 @@ use windows::{
         Media::Audio::{Endpoints::IAudioEndpointVolume, eMultimedia, eRender},
         System::{
             Com::{CLSCTX_ALL, CoCreateInstance, CoTaskMemFree},
-            Registry::{HKEY, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, REG_DWORD, RRF_RT_REG_DWORD, RRF_RT_REG_SZ, RegGetValueW, RegSetKeyValueW},
+            Registry::{HKEY, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, REG_DWORD, RRF_RT_REG_DWORD, REG_SZ, RRF_RT_REG_SZ, RegDeleteKeyValueW, RegGetValueW, RegSetKeyValueW},
             Shutdown::LockWorkStation,
+            SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX},
             Variant::VARIANT,
         },
         UI::{
+            Accessibility::{HCF_HIGHCONTRASTON, HIGHCONTRASTW},
             Shell::{
                 BHID_EnumItems, FOLDERID_Desktop, FOLDERID_Documents, FOLDERID_Downloads, FOLDERID_Music, FOLDERID_Pictures, FOLDERID_Videos, IEnumShellItems, IShellItem, IShellWindows, IWebBrowser2, KF_FLAG_DEFAULT,
                 PathCreateFromUrlW, SHCreateItemFromParsingName, SHGetKnownFolderPath, SIGDN, SIGDN_NORMALDISPLAY, SIGDN_PARENTRELATIVEPARSING, ShellExecuteW, ShellWindows,
             },
-            WindowsAndMessaging::{HWND_BROADCAST, SMTO_ABORTIFHUNG, SW_SHOWNORMAL, SendMessageTimeoutW, WM_SETTINGCHANGE},
+            WindowsAndMessaging::{
+                HWND_BROADCAST, SMTO_ABORTIFHUNG, SPI_GETCLIENTAREAANIMATION, SPI_GETHIGHCONTRAST, SW_SHOWNORMAL, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, SendMessageTimeoutW, SystemParametersInfoW, WM_SETTINGCHANGE,
+            },
         },
     },
-    core::{HSTRING, Interface, PCWSTR, PWSTR, Result, w},
+    core::{BOOL, HSTRING, Interface, PCWSTR, PWSTR, Result, w},
 };
 
 const THEME: PCWSTR = w!("Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize");
@@ -171,7 +175,7 @@ fn open_folders(window: isize) -> Result<Vec<PathBuf>> {
         let all: IShellWindows = CoCreateInstance(&ShellWindows, None, CLSCTX_ALL)?;
         for i in 0..all.Count()? {
             let Ok(w) = all.Item(&VARIANT::from(i)).and_then(|w| w.cast::<IWebBrowser2>()) else { continue };
-            if w.HWND().is_ok_and(|h| h.0 as isize == window)
+            if w.HWND().is_ok_and(|h| h.0 == window)
                 && let Ok(at) = w.LocationURL()
             {
                 let (mut path, mut n) = (vec![0u16; 2084], 2084u32);
@@ -247,14 +251,79 @@ pub fn browser(name: &str) -> Option<PathBuf> {
 }
 
 fn words(hive: HKEY, key: &HSTRING) -> Option<String> {
+    value(hive, key, PCWSTR::null())
+}
+
+fn value(hive: HKEY, key: &HSTRING, name: PCWSTR) -> Option<String> {
     let mut b = [0u16; 1024];
     let mut size = size_of_val(&b) as u32;
     // SAFETY: it writes at most as much as there is room for, and says how much that was.
-    unsafe { RegGetValueW(hive, key, None, RRF_RT_REG_SZ, None, Some(b.as_mut_ptr().cast()), Some(&mut size)) }.is_ok().then(|| String::from_utf16_lossy(&b[..(size as usize / 2).saturating_sub(1)]))
+    unsafe { RegGetValueW(hive, key, name, RRF_RT_REG_SZ, None, Some(b.as_mut_ptr().cast()), Some(&mut size)) }.is_ok().then(|| String::from_utf16_lossy(&b[..(size as usize / 2).saturating_sub(1)]))
 }
 
 pub fn start_browser(exe: &Path, url: &str) -> std::result::Result<(), String> {
     begin(Command::new(exe).arg(url))
+}
+
+// ---- How things are -------------------------------------------------------------------------------------------------
+
+/// The user has told Windows that nothing should move.
+pub fn still() -> bool {
+    let mut on = BOOL(1);
+    // SAFETY: it writes one number.
+    let _ = unsafe { SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, Some((&raw mut on).cast()), SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0)) };
+    !on.as_bool()
+}
+
+/// The user has told Windows that nothing should be see-through, or needs strong contrasts.
+pub fn solid() -> bool {
+    let mut c = HIGHCONTRASTW { cbSize: size_of::<HIGHCONTRASTW>() as u32, ..Default::default() };
+    // SAFETY: the size says which kind it is.
+    let _ = unsafe { SystemParametersInfoW(SPI_GETHIGHCONTRAST, c.cbSize, Some((&raw mut c).cast()), SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0)) };
+    number(w!("EnableTransparency")) == Some(0) || c.dwFlags.contains(HCF_HIGHCONTRASTON)
+}
+
+/// Windows has a switch for all microphones, and one for programs like this one.
+pub fn may_listen() -> bool {
+    const PLACE: &str = "Software\\Microsoft\\Windows\\CurrentVersion\\CapabilityAccessManager\\ConsentStore\\microphone";
+    let no = |hive, more: &str| value(hive, &HSTRING::from(format!("{PLACE}{more}")), w!("Value")).is_some_and(|v| v == "Deny");
+    !(no(HKEY_LOCAL_MACHINE, "") || no(HKEY_CURRENT_USER, "") || no(HKEY_CURRENT_USER, "\\NonPackaged"))
+}
+
+/// In bytes.
+pub fn memory() -> u64 {
+    let mut m = MEMORYSTATUSEX { dwLength: size_of::<MEMORYSTATUSEX>() as u32, ..Default::default() };
+    // SAFETY: the size says which kind it is.
+    let _ = unsafe { GlobalMemoryStatusEx(&mut m) };
+    m.ullTotalPhys
+}
+
+// ---- Starting with the computer ----------------------------------------------------------------------------------------
+
+const RUN: PCWSTR = w!("Software\\Microsoft\\Windows\\CurrentVersion\\Run");
+/// Where the Task Manager notes what the user has turned off there.
+const APPROVED: PCWSTR = w!("Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\StartupApproved\\Run");
+pub const ENTRY: &str = "app.glyphs.desktop";
+
+/// Adds Glyphs to what starts with the computer, or takes it off again. An entry that is there stays as it is, unless the
+/// user has just used the switch: they may have turned it off in the Task Manager, and that counts too.
+pub fn start_with_windows(name: &str, on: bool, asked: bool) {
+    let Ok(exe) = std::env::current_exe() else { return };
+    let (line, name) = (format!("\"{}\" --hidden", exe.display()), HSTRING::from(name));
+    let is = value(HKEY_CURRENT_USER, &HSTRING::from_wide(unsafe { RUN.as_wide() }), PCWSTR(name.as_ptr())).is_some_and(|v| v.eq_ignore_ascii_case(&line));
+    if is == on && !(asked && on) {
+        return;
+    }
+    let line: Vec<u16> = line.encode_utf16().chain([0]).collect();
+    // SAFETY: the texts outlive the calls, and the sizes are theirs.
+    unsafe {
+        if on {
+            let _ = RegSetKeyValueW(HKEY_CURRENT_USER, RUN, &name, REG_SZ.0, Some(line.as_ptr().cast()), size_of_val(&line[..]) as u32);
+            let _ = RegDeleteKeyValueW(HKEY_CURRENT_USER, APPROVED, &name);
+        } else {
+            let _ = RegDeleteKeyValueW(HKEY_CURRENT_USER, RUN, &name);
+        }
+    }
 }
 
 #[cfg(test)]
@@ -280,5 +349,17 @@ mod tests {
         assert!(system(back.as_ref().unwrap()).unwrap_err().contains("Something is in the folder"));
         std::fs::remove_file(Path::new(path).join("a")).unwrap();
         assert_eq!(system(back.as_ref().unwrap()).unwrap().0, "The folder is gone again.");
+    }
+
+    #[test]
+    fn it_starts_with_windows_unless_the_user_said_otherwise() {
+        let name = format!("glyphs test {}", std::process::id());
+        let entry = || value(HKEY_CURRENT_USER, &HSTRING::from_wide(unsafe { RUN.as_wide() }), PCWSTR(HSTRING::from(&name).as_ptr()));
+        start_with_windows(&name, true, false);
+        assert!(entry().is_some_and(|v| v.ends_with("\" --hidden")));
+        start_with_windows(&name, false, true);
+        assert_eq!(entry(), None);
+        assert!(memory() > 1 << 30);
+        let _ = (still(), solid(), may_listen());
     }
 }

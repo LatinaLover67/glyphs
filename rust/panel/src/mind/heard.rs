@@ -44,7 +44,7 @@ static WAKE: LazyLock<Re> = LazyLock::new(|| Re::new(&format!(r"^[^\p{{L}}\p{{N}
 
 /// "Glyphs, open Paint" and "Open Paint, Glyphs" both ask to open Paint. Everything else stays as it was said.
 pub fn drop_name(text: &str) -> String {
-    AFTER.put(&BEFORE.put(text, ""), "").trim().into()
+    super::js::trim(&AFTER.put(&BEFORE.put(text, ""), "")).into()
 }
 
 /// What was said after "Hey Glyphs" or "Hey Glyphs, wake up". None when it does not begin with that.

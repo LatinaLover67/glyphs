@@ -40,10 +40,11 @@ if (installer) {
 }
 if (process.argv.includes('--only-font')) process.exit();
 
+const about = JSON.parse(readFileSync(join(rust, '..', 'package.json'), 'utf8'));
 const cargo = (args, more = {}) => execFileSync('cargo', args, { cwd: panel, encoding: 'utf8', maxBuffer: 1e8, ...more });
 /** Then it needs nothing on the computer that Windows does not come with. */
 const flags = process.platform === 'win32' ? '-C target-feature=+crt-static' : '';
-cargo(['build', '--release', '--locked'], { stdio: 'inherit', env: { ...process.env, GLYPHS_REPO: JSON.parse(readFileSync(join(rust, '..', 'package.json'), 'utf8')).updates, RUSTFLAGS: process.env.RUSTFLAGS ?? flags } });
+cargo(['build', '--release', '--locked'], { stdio: 'inherit', env: { ...process.env, GLYPHS_REPO: about.updates, GLYPHS_VERSION: about.version, RUSTFLAGS: process.env.RUSTFLAGS ?? flags } });
 
 // ---- The licences of what is in it ------------------------------------------------------
 const host = /^host: (.*)$/m.exec(execFileSync('rustc', ['-vV'], { encoding: 'utf8' }))[1];

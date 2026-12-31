@@ -16,6 +16,16 @@ pub fn number(name: &str) -> i32 {
     }
 }
 
+/// What stands on it.
+pub fn name(code: &str) -> &str {
+    match code {
+        "" | "ControlRight" => "Right Ctrl",
+        "AltRight" => "Right Alt",
+        "ScrollLock" => "Scroll Lock",
+        k => k,
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Said {
     Press,

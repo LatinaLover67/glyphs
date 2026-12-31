@@ -153,6 +153,17 @@ fn main() -> ExitCode {
         #[cfg(windows)]
         Some("draw") => over::run().map_err(|e| e.to_string()),
         #[cfg(windows)]
+        Some("read") => app::wic::lock_away().map_err(|e| e.message()).and_then(|()| app::given::run(&app::wic::paint)),
+        #[cfg(windows)]
+        Some("proof") => app::run(&[], false, args.get(1).map(String::as_str)),
+        #[cfg(windows)]
+        Some("--self-check") => app::run(&args, true, None),
+        // As Glyphs.exe it is the app itself. Until then the app starts it for its panel.
+        #[cfg(windows)]
+        Some("app") => app::run(&args[1..], false, None),
+        #[cfg(windows)]
+        _ if std::env::current_exe().is_ok_and(|e| e.file_stem().is_some_and(|n| n.eq_ignore_ascii_case("glyphs"))) => app::run(&args, false, None),
+        #[cfg(windows)]
         _ => window::run().map_err(|e| e.to_string()),
         #[cfg(not(windows))]
         _ => Err("for now, the window is there on Windows only".into()),

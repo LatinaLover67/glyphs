@@ -18,6 +18,10 @@ use std::{
     cell::RefCell,
     ffi::c_void,
     io::{BufRead, Write},
+    sync::{
+        OnceLock,
+        atomic::{AtomicIsize, Ordering},
+    },
     time::Instant,
 };
 use windows::{
@@ -83,7 +87,58 @@ enum Then {
     Files,
 }
 
+/// What it says goes here when it is part of the main program, and to whoever started it when it is one of its own.
+pub type Ear = Box<dyn Fn(&str, Value) + Send + Sync>;
+static EAR: OnceLock<Ear> = OnceLock::new();
+static WIN: AtomicIsize = AtomicIsize::new(0);
+
+/// The panel within this program. It comes back once the panel is there, or could not be made.
+pub fn open(ear: Ear) -> std::result::Result<(), String> {
+    let _ = EAR.set(ear);
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::Builder::new()
+        .name("panel".into())
+        .spawn(move || {
+            let there = tx.clone();
+            if let Err(e) = work(move || _ = there.send(Ok(()))) {
+                let _ = tx.send(Err(e.message()));
+            }
+        })
+        .map_err(|e| e.to_string())?;
+    rx.recv().unwrap_or_else(|_| Err("The panel did not start.".into()))
+}
+
+/// Tells the panel something, in the same words as a line of JSON would.
+pub fn news(what: &Value) {
+    match News::deserialize(what) {
+        Ok(n) => post(n),
+        Err(e) => eprintln!("news: {e}"),
+    }
+}
+
+fn post(n: News) {
+    let n = Box::into_raw(Box::new(n));
+    let to = HWND(WIN.load(Ordering::SeqCst) as *mut c_void);
+    // Safety: whoever gets the message takes the box, and if nobody does it is taken back here.
+    unsafe {
+        if to.is_invalid() || PostMessageW(Some(to), NEWS, WPARAM(0), LPARAM(n as isize)).is_err() {
+            drop(Box::from_raw(n));
+        }
+    }
+}
+
+/// Nobody can read aloud what is only drawn, so something else has to take over.
+fn unread() {
+    if EAR.get().is_none() {
+        std::process::exit(READER);
+    }
+    say("reader", json!([]));
+}
+
 pub fn say(what: &str, with: Value) {
+    if let Some(ear) = EAR.get() {
+        return ear(what, with);
+    }
     let mut out = std::io::stdout().lock();
     // Without the app there is nobody to talk to, and that is fine.
     let _ = writeln!(out, "{}", json!({ "do": what, "with": with }));
@@ -789,7 +844,7 @@ extern "system" fn heard(win: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT
             // Safety: only the reading thread sends this, and each box once.
             let n = unsafe { Box::from_raw(lp.0 as *mut News) };
             if n.shown == Some(true) && read_aloud() {
-                std::process::exit(READER);
+                unread();
             }
             with(|a| a.news(*n));
         }
@@ -830,7 +885,7 @@ extern "system" fn heard(win: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT
         WM_DPICHANGED => {}
         WM_DISPLAYCHANGE | WM_SETTINGCHANGE => {
             if msg == WM_SETTINGCHANGE && read_aloud() {
-                std::process::exit(READER);
+                unread();
             }
             with(|a| (a.check, a.moving) = (true, true));
         }
@@ -845,10 +900,26 @@ extern "system" fn pictured(win: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRES
     unsafe { DefWindowProcW(win, msg, wp, lp) }
 }
 
+/// The panel as a program of its own.
 pub fn run() -> Result<()> {
     if read_aloud() {
-        std::process::exit(READER);
+        unread();
     }
+    work(|| {
+        std::thread::spawn(|| {
+            for line in std::io::stdin().lock().lines().map_while(std::result::Result::ok) {
+                match serde_json::from_str(&line) {
+                    Ok(n) => post(n),
+                    Err(e) => eprintln!("news: {e}"),
+                }
+            }
+            // The app is gone, so the panel goes too.
+            let _ = unsafe { PostMessageW(Some(HWND(WIN.load(Ordering::SeqCst) as *mut c_void)), WM_QUIT, WPARAM(0), LPARAM(0)) };
+        });
+    })
+}
+
+fn work(there: impl FnOnce()) -> Result<()> {
     unsafe {
         OleInitialize(None)?;
         let me = GetModuleHandleW(None)?.into();
@@ -900,25 +971,9 @@ pub fn run() -> Result<()> {
         if let Err(e) = RegisterDragDrop(win, &files::Target::offer()) {
             eprintln!("drop: {e}");
         }
+        WIN.store(win.0 as isize, Ordering::SeqCst);
         say("ready", json!([with(|a| a.glass.is_some())]));
-
-        let to = win.0 as isize;
-        std::thread::spawn(move || {
-            let tell = |n: News| {
-                let n = Box::into_raw(Box::new(n));
-                if PostMessageW(Some(HWND(to as *mut c_void)), NEWS, WPARAM(0), LPARAM(n as isize)).is_err() {
-                    drop(Box::from_raw(n));
-                }
-            };
-            for line in std::io::stdin().lock().lines().map_while(std::result::Result::ok) {
-                match serde_json::from_str(&line) {
-                    Ok(n) => tell(n),
-                    Err(e) => eprintln!("news: {e}"),
-                }
-            }
-            // The app is gone, so the panel goes too.
-            let _ = PostMessageW(Some(HWND(to as *mut c_void)), WM_QUIT, WPARAM(0), LPARAM(0));
-        });
+        there();
 
         let mut msg = MSG::default();
         loop {

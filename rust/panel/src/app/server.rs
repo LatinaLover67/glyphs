@@ -307,7 +307,7 @@ pub mod tests {
     #[test]
     fn one_that_is_not_here_or_ends_at_once_is_told() {
         assert_eq!(Server::new(|| None).wake(), Err(Fault::missing()));
-        let s = Server::new(|| Some(("node".into(), vec!["-e".into(), "console.error('error: failed to allocate buffer'); process.exit(1)".into()])));
+        let s = Server::new(|| Some(("node".into(), vec!["-e".into(), "console.error('error: failed to allocate buffer'); process.exit(1)".into(), "--".into()])));
         assert!(matches!(s.wake(), Err(Fault::Said(w)) if w.contains("memory")));
     }
 }

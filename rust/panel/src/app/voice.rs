@@ -111,9 +111,9 @@ impl Drop for Timer {
 
 type Job = Box<dyn FnOnce(&mut Core) + Send>;
 /// Does what it is given one after the other.
-type Lane = mpsc::Sender<Box<dyn FnOnce() + Send>>;
+pub type Lane = mpsc::Sender<Box<dyn FnOnce() + Send>>;
 
-fn lane() -> Lane {
+pub fn lane() -> Lane {
     let (tx, rx) = mpsc::channel::<Box<dyn FnOnce() + Send>>();
     std::thread::spawn(move || rx.into_iter().for_each(|f| f()));
     tx
