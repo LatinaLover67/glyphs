@@ -10,12 +10,12 @@ use std::{
     time::UNIX_EPOCH,
 };
 use windows::{
-    UI::ViewManagement::UISettings,
     Win32::{
         Foundation::{LPARAM, WPARAM},
         Media::Audio::{Endpoints::IAudioEndpointVolume, eMultimedia, eRender},
         System::{
             Com::{CLSCTX_ALL, CoCreateInstance, CoTaskMemFree},
+            Power::{GetSystemPowerStatus, SYSTEM_POWER_STATUS},
             Registry::{HKEY, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, REG_DWORD, RRF_RT_REG_DWORD, REG_SZ, RRF_RT_REG_SZ, RegDeleteKeyValueW, RegGetValueW, RegSetKeyValueW},
             Shutdown::LockWorkStation,
             SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX},
@@ -276,13 +276,16 @@ pub fn still() -> bool {
     !on.as_bool()
 }
 
-/// The user has told Windows that nothing should be see-through, or needs strong contrasts. Or Windows cannot blur now,
-/// to save the battery or without a graphics card, and would show a dull grey instead.
+/// The user has told Windows that nothing should be see-through, or needs strong contrasts. While it
+/// saves the battery Windows does not blur, and would show a dull grey instead.
 pub fn solid() -> bool {
     let mut c = HIGHCONTRASTW { cbSize: size_of::<HIGHCONTRASTW>() as u32, ..Default::default() };
+    let mut power = SYSTEM_POWER_STATUS::default();
+    // SAFETY: it only fills that in.
+    let saves = unsafe { GetSystemPowerStatus(&mut power) }.is_ok() && power.SystemStatusFlag == 1;
     // SAFETY: the size says which kind it is.
     let _ = unsafe { SystemParametersInfoW(SPI_GETHIGHCONTRAST, c.cbSize, Some((&raw mut c).cast()), SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0)) };
-    number(w!("EnableTransparency")) == Some(0) || c.dwFlags.contains(HCF_HIGHCONTRASTON) || !UISettings::new().and_then(|s| s.AdvancedEffectsEnabled()).unwrap_or(true)
+    number(w!("EnableTransparency")) == Some(0) || c.dwFlags.contains(HCF_HIGHCONTRASTON) || saves
 }
 
 /// Windows has a switch for all microphones, and one for programs like this one.
