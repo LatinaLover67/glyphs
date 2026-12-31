@@ -1226,7 +1226,7 @@ impl voice::Around for App {
     }
     fn sound(&self, t: &str, mut with: Value) -> Result<Value, String> {
         // Before there was a part in Rust, the microphone was chosen by a number that means nothing to anybody else.
-        if with["deviceId"].as_str().is_some_and(|id| !id.starts_with('{')) {
+        if cfg!(windows) && with["deviceId"].as_str().is_some_and(|id| !id.starts_with('{')) {
             with["deviceId"] = json!("");
         }
         App::sound(self).ask(t, with)

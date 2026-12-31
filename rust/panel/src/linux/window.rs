@@ -511,7 +511,7 @@ impl ApplicationHandler<Wish> for Loop {
         match w {
             Wish::News(n) => {
                 if let Some(a) = &mut self.app {
-                    a.news(n);
+                    a.news(*n);
                     a.sys.dark = a.panel.dark;
                 }
             }

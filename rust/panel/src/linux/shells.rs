@@ -375,7 +375,8 @@ impl Shell for Kwin {
         self.seen.0.lock().unwrap().pointer
     }
     fn follow(&mut self, on: bool) {
-        self.stop(&std::mem::take(&mut self.following));
+        let old = std::mem::take(&mut self.following);
+        self.stop(&old);
         if on {
             self.following = self.run(WHERE);
         }
