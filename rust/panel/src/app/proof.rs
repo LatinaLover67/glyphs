@@ -101,7 +101,7 @@ impl Proof {
             gone?;
         }
         // Like the real one: the first move is known before the answer is complete.
-        calls.iter().take(1).for_each(|c| on_move(c));
+        calls.iter().take(1).for_each(on_move);
         wait(60)?;
         Ok(Reply { calls, next, ..Reply::default() })
     }
