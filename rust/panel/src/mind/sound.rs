@@ -29,7 +29,7 @@ pub fn is_made_up(text: &str, wav: &[u8]) -> bool {
     let words: Vec<String> = text.split_whitespace().map(|w| w.to_lowercase().replace(|c: char| !c.is_alphanumeric(), "")).collect();
     let (n, seconds) = (words.len(), samples(wav).len() as f64 / RATE as f64);
     let again = (2..=n / 4).any(|times| n % times == 0 && words.chunks(n / times).all(|c| *c == words[..n / times]));
-    again && n as f64 > seconds * 5.0
+    again && n as f64 > seconds * 4.5
 }
 
 /// Cuts a long recording into parts the model accepts, where the speaker pauses.
