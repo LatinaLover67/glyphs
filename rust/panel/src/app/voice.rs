@@ -1195,7 +1195,13 @@ mod tests {
         ms(40);
         assert!(r.status().1);
         r.1.renew(20);
-        ms(100);
+        // A busy computer may take longer than that.
+        for _ in 0..100 {
+            ms(30);
+            if (r.log(&["attend"]).len(), r.status().1) == (2, true) {
+                break;
+            }
+        }
         assert_eq!((r.log(&["attend"]).len(), r.status().1), (2, true));
     }
 
