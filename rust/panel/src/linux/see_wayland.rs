@@ -289,8 +289,7 @@ impl Source for Desktop {
         // Where Glyphs was a moment ago, an older picture would still show it.
         let bared = !self.covers.is_empty() && covers.is_empty();
         if self.covers.len() != covers.len() && super::bus::tracing() {
-            let all: Vec<_> = self.x.iter().flat_map(|x| hidden(x).into_iter().map(|(w, b)| (x.viewable(w), x.place(w), b))).collect();
-            eprintln!("wayland: covered {covers:?}, below an app {}, of {all:?}", self.under);
+            eprintln!("wayland: covers {} instead of {}", covers.len(), self.covers.len());
         }
         let before = std::mem::replace(&mut self.covers, covers);
         // The middle of it, away from its border, which moves.
@@ -308,7 +307,9 @@ impl Source for Desktop {
                 self.copy();
             }
             if bared && super::bus::tracing() {
-                eprintln!("wayland: behind the panel after {:.0} ms", clock() - since + LIFTED);
+                let is = |v: &Vec<u8>| v.iter().map(|b| *b as u64).sum::<u64>() / v.len().max(1) as u64;
+                let now = heart.and_then(|b| self.read(b, false).ok());
+                eprintln!("wayland: behind the panel after {:.0} ms, {:?} was {:?}", clock() - since + LIFTED, now.as_ref().map(is), was.as_ref().map(is));
             }
             return Ok(!self.lost);
         }

@@ -103,7 +103,7 @@ async function check(name, run) {
     const s = await state().catch((x) => ({ error: x.message }));
     try { copyFileSync(join(shots, 'what-the-model-sees.jpg'), join(shots, `failed-${String(results.length).padStart(2, '0')}-seen.jpg`)); } catch { /* it has seen nothing */ }
     if (!windows) await person(`shot ${join(shots, `failed-${String(results.length).padStart(2, '0')}.jpg`)}`).catch(() => {});
-    console.log(`FAIL  ${name}\n      ${e.message.split('\n').slice(0, 12).join('\n      ')}\n      state: ${JSON.stringify({ phase: s.phase, status: s.status, question: s.question, voice: s.voice, rects: s.rects, messages: s.messages?.slice(-3).map((m) => m.text.slice(0, 600)), error: s.error })}\n      said: ${[...errors.slice(-6), ...traces.slice(-14)].join(' | ')}`);
+    console.log(`FAIL  ${name}\n      ${e.message.split('\n').slice(0, 12).join('\n      ')}\n${traces.slice(-14).map((l) => `      ${l.slice(0, 400)}\n`).join('')}      state: ${JSON.stringify({ phase: s.phase, status: s.status, question: s.question, voice: s.voice, rects: s.rects, messages: s.messages?.slice(-3).map((m) => m.text.slice(0, 600)), error: s.error })}\n      said: ${errors.slice(-6).join(' | ')}`);
   }
 }
 const finish = (code) => { for (const p of [app, bench, person]) p?.kill(); process.exit(code); };
@@ -277,7 +277,9 @@ await check('scrolls and uses shortcuts', async () => {
 });
 await check('a nudge of the mouse makes it wait, then it carries on', async () => {
   const before = count('dot');
-  await task('Click the square again', clickDot, (m) => { assert.match(m.told, wayland ? /moved the mouse|moving the mouse|handed control back/ : /moved the mouse|moving the mouse/); return clickDot(m); }, () => ({ text: 'Got it.' }));
+  await task('Click the square again', clickDot, (m) => { assert.match(m.told, wayland ? /moved the mouse|moving the mouse|handed control back/ : /moved the mouse|moving the mouse/); return clickDot(m); },
+    // On Wayland word of the nudge can come late. Then Claude hears that nothing was clicked, and does it again.
+    async (m) => { await sleep(100); if (count('dot') > before) return { text: 'Got it.' }; assert.match(m.told.slice(-300), /mouse|handed control back|[Nn]ot clicked/); return clickDot(m); }, () => ({ text: 'Got it.' }));
   await until('it to act', async () => (await phase()) === 'acting');
   await person('nudge');
   await until('it to give way', async () => ['yielding', 'user'].includes(await phase()) || steps.length <= 1);
@@ -422,7 +424,9 @@ await check('draws on the screen to teach', async () => {
   }, () => ({ text: 'Want me to send it for you?' }));
   await until('the drawing', async () => /Wait/.test((await state()).status));
   await sleep(1300);
-  await person(`shot ${join(shots, 'desktop-teaching.jpg')}`);
+  // The newest GNOME finishes no picture while Glyphs draws, as nothing else gets a turn on a computer without a graphics card.
+  const shot = () => person(`shot ${join(shots, 'desktop-teaching.jpg')}`);
+  await shot().catch(async () => { await idle(); return shot(); });
   const { orange } = await person(`look ${join(shots, 'desktop-teaching.jpg')}`);
   await idle();
   assert.equal(await lastText(), 'Want me to send it for you?');
