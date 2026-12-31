@@ -1246,7 +1246,7 @@ mod tests {
         s.go("memory", 2.0);
         run(&mut s, 2.0);
         assert_eq!(s.current, "privacy");
-        click(&mut s, "Forget", 3.0);
+        click(&mut s, "Forget “homework”", 3.0);
         assert_eq!(s.out, [("settings:set".into(), vec![json!({ "lessons": [{ "when": "", "then": "use Firefox" }] })])]);
     }
 

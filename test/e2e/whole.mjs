@@ -158,7 +158,7 @@ await check('what is taught in the chat is used, and Settings show it', async ()
   assert.equal((await ask('chosen')).lessons.length, 2);
   await ask('settings', { section: 'memory' });
   await until('the settings', async () => (await dialog('section')) === 'privacy');
-  await until('something to forget', () => dialog('use', 'Forget'));
+  await until('something to forget', () => dialog('use', 'Forget “homework”'));
   await until('it to be forgotten', async () => (await ask('chosen')).lessons.length === 1);
   await ask('call', { side: 'panel', what: 'agent:new' });
 });
