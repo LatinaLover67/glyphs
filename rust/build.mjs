@@ -1,13 +1,12 @@
 /**
  * Builds a program in Rust: node rust/build.mjs [install] [--only-font]
  *
- * That is the panel, or with "install" the installer for Linux. It needs Rust, and on Windows the
- * C++ build tools. Without the panel Glyphs shows it as a page, so nobody has to have them.
- * GitHub builds both for every release.
+ * That is Glyphs, or with "install" the installer for Linux. It needs Rust, and on Windows the
+ * C++ build tools. With GLYPHS_ARCH=x64 or arm64 a Mac builds it for the other kind of Mac, too.
  */
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { copyFileSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -46,10 +45,17 @@ const about = JSON.parse(readFileSync(join(rust, '..', 'package.json'), 'utf8'))
 const cargo = (args, more = {}) => execFileSync('cargo', args, { cwd: panel, encoding: 'utf8', maxBuffer: 1e8, ...more });
 /** Then it needs nothing on the computer that Windows does not come with. */
 const flags = process.platform === 'win32' ? '-C target-feature=+crt-static' : '';
-cargo(['build', '--release', '--locked'], { stdio: 'inherit', env: { ...process.env, GLYPHS_REPO: about.updates, GLYPHS_VERSION: about.version, RUSTFLAGS: process.env.RUSTFLAGS ?? flags } });
+const arch = process.env.GLYPHS_ARCH || process.arch;
+const other = process.platform === 'darwin' && arch !== process.arch ? { x64: 'x86_64-apple-darwin', arm64: 'aarch64-apple-darwin' }[arch] : '';
+if (other) execFileSync('rustup', ['target', 'add', other], { stdio: 'inherit' });
+cargo(['build', '--release', '--locked', ...(other ? ['--target', other] : [])], { stdio: 'inherit', env: { ...process.env, GLYPHS_REPO: about.updates, GLYPHS_VERSION: about.version, RUSTFLAGS: process.env.RUSTFLAGS ?? flags } });
 
 // ---- The licences of what is in it ------------------------------------------------------
-const host = /^host: (.*)$/m.exec(execFileSync('rustc', ['-vV'], { encoding: 'utf8' }))[1];
+if (other) {
+  mkdirSync(join(panel, 'target', 'release'), { recursive: true });
+  copyFileSync(join(panel, 'target', other, 'release', 'glyphs-panel'), join(panel, 'target', 'release', 'glyphs-panel'));
+}
+const host = other || /^host: (.*)$/m.exec(execFileSync('rustc', ['-vV'], { encoding: 'utf8' }))[1];
 const { packages, resolve } = JSON.parse(cargo(['metadata', '--format-version', '1', '--locked', '--filter-platform', host]));
 const node = new Map(resolve.nodes.map((n) => [n.id, n])), used = new Set();
 (function follow(id) {

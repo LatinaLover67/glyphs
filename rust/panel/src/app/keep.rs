@@ -29,6 +29,27 @@ pub fn load<T: DeserializeOwned>(file: &Path) -> Option<T> {
     serde_json::from_slice(&fs::read(file).ok()?).ok()
 }
 
+/// Up to 0.25 the windows of Glyphs were made by a browser, which kept things of its own beside ours. Nobody reads them anymore.
+pub fn tidy(dir: &Path) {
+    const FOLDERS: [&str; 20] = [
+        "blob_storage", "Cache", "Code Cache", "Crashpad", "databases", "DawnCache", "DawnGraphiteCache", "DawnWebGPUCache", "Dictionaries", "GPUCache", "IndexedDB", "Local Storage", "Network", "Partitions", "Service Worker", "Session Storage", "Shared Dictionary", "shared_proto_db", "VideoDecodeStats",
+        "WebStorage",
+    ];
+    const FILES: [&str; 16] = [
+        "Cookies", "Cookies-journal", "DevToolsActivePort", "DIPS", "DIPS-shm", "DIPS-wal", "Local State", "lockfile", "Network Persistent State", "Preferences", "SharedStorage", "SharedStorage-wal", "SingletonCookie", "SingletonLock", "TransportSecurity", "Trust Tokens",
+    ];
+    // Without this one, whatever has these names came from somebody else.
+    if !dir.join("Local State").is_file() {
+        return;
+    }
+    for f in FOLDERS {
+        let _ = fs::remove_dir_all(dir.join(f));
+    }
+    for f in FILES.iter().filter(|f| **f != "Local State").chain(["SingletonSocket", "Trust Tokens-journal", "Local State"].iter()) {
+        let _ = fs::remove_file(dir.join(f));
+    }
+}
+
 /// Either all of it is there afterwards, or what was there before.
 pub fn save(file: &Path, what: &impl Serialize) -> io::Result<()> {
     if let Some(d) = file.parent() {
@@ -257,6 +278,22 @@ pub struct Planned {
 mod tests {
     use super::*;
     use crate::app::{download::tests::folder, trouble::Kind};
+
+    #[test]
+    fn only_what_the_browser_left_goes() {
+        let d = std::env::temp_dir().join(format!("glyphs-tidy-{}", std::process::id()));
+        fs::create_dir_all(d.join("Cache/x")).unwrap();
+        fs::create_dir_all(d.join("models")).unwrap();
+        fs::write(d.join("settings.json"), "{}").unwrap();
+        tidy(&d);
+        assert!(d.join("Cache/x").exists());
+        fs::write(d.join("Local State"), "{}").unwrap();
+        tidy(&d);
+        let mut left: Vec<_> = fs::read_dir(&d).unwrap().map(|e| e.unwrap().file_name().into_string().unwrap()).collect();
+        left.sort();
+        assert_eq!(left, ["models", "settings.json"]);
+        fs::remove_dir_all(d).unwrap();
+    }
 
     #[test]
     fn settings_last_and_a_damaged_file_is_kept() {

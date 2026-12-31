@@ -1,5 +1,5 @@
 # Runs Glyphs for real on every system. "[only app]" in the message of a commit runs a part of it:
-# app, wayland, packages, macs, panel, check, installer, setup or published.
+# app, wayland, packages, macs, panel, types, installer, setup or published.
 name: Test
 
 on:
@@ -9,11 +9,49 @@ on:
 permissions:
   contents: read
 
-env:
-  E2E_TIMES: 25
-
 jobs:
+  # What everybody with Linux gets, once for every kind of chip. The jobs below use it.
+  make:
+    if: ${{ !contains(github.event.head_commit.message, '[only ') || contains(github.event.head_commit.message, '[only app]') || contains(github.event.head_commit.message, '[only wayland]') || contains(github.event.head_commit.message, '[only packages]') }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include: [{ os: ubuntu-22.04, arch: x64 }, { os: ubuntu-22.04-arm, arch: arm64 }]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: 26
+      - name: Make them
+        env:
+          CARGO_TERM_COLOR: never
+        run: |
+          (node rust/build.mjs > /tmp/panel.txt 2>&1 || touch bad.txt) &
+          (sleep 40; node rust/build.mjs install > /tmp/install.txt 2>&1 || touch bad.txt) &
+          { sudo apt-get update -q; sudo apt-get install -qy --no-install-recommends rpm squashfs-tools zstd libxkbcommon-x11-0; } > /tmp/apt.txt 2>&1
+          wait
+          { tail -25 /tmp/panel.txt; tail -8 /tmp/install.txt; node scripts/pack.mjs && mkdir release/publish/installer && cp rust/install/target/release/glyphs-install release/publish/installer/${{ matrix.arch }}; } > /tmp/make.txt 2>&1 || touch bad.txt
+          node test/ci/report.mjs "Make ${{ matrix.arch }}" /tmp/make.txt
+          test ! -e bad.txt
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: linux-${{ matrix.arch }}
+          path: release/publish
+          compression-level: 0
+          retention-days: 1
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: program-${{ matrix.arch }}
+          path: rust/panel/target/release/glyphs-panel
+          compression-level: 0
+          retention-days: 1
+
   linux:
+    needs: make
     if: ${{ !contains(github.event.head_commit.message, '[only ') || contains(github.event.head_commit.message, '[only app]') }}
     strategy:
       fail-fast: false
@@ -30,43 +68,48 @@ jobs:
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
           node-version: 26
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: linux-x64
+          path: release/publish
       - name: Install a small desktop
         run: |
           sudo apt-get update -q > /dev/null
-          sudo apt-get install -qy --no-install-recommends ${{ matrix.wm }} xvfb x11-utils xdotool imagemagick dbus at-spi2-core python3-gi gir1.2-gtk-3.0 espeak-ng squashfs-tools rpm zstd fonts-noto-cjk fonts-noto-color-emoji > /dev/null
-          npm ci --no-audit --no-fund
-          node node_modules/electron/install.js
-          sudo chown root node_modules/electron/dist/chrome-sandbox && sudo chmod 4755 node_modules/electron/dist/chrome-sandbox
-      - name: Unit tests
+          sudo apt-get install -qy --no-install-recommends ${{ matrix.wm }} xvfb x11-utils xdotool xclip imagemagick dbus at-spi2-core python3-gi gir1.2-gtk-3.0 espeak-ng fonts-noto-cjk fonts-noto-color-emoji > /dev/null
+          tar -xzf release/publish/Glyphs-linux-x64.tar.gz
+          espeak-ng -m -w voice.wav '<speak><break time="2s"/>Please click the magenta square on the right hand side.<break time="8s"/></speak>'
+      - name: The whole app
         run: |
-          npm run check > unit.txt 2>&1 || touch bad.txt
-          node --test --test-reporter=spec "test/unit/*.test.ts" > all.txt 2>&1 || touch bad.txt
-          sed -n '/failing tests:/,$p' all.txt >> unit.txt; tail -n 9 all.txt >> unit.txt
-          node test/ci/report.mjs "Unit ${{ matrix.os }}" unit.txt
-      - name: End to end
+          export RUST_BACKTRACE=1
+          timeout 60 bash test/ci/linux.sh ${{ matrix.wm }} Glyphs/Glyphs --self-check > check.txt 2>&1 || touch bad.txt
+          timeout 300 bash test/ci/linux.sh ${{ matrix.wm }} node test/e2e/whole.mjs Glyphs/Glyphs voice.wav > whole.txt 2>&1 || touch bad.txt
+          node test/ci/report.mjs "Checks itself ${{ matrix.wm }}" check.txt
+          node test/ci/report.mjs "App ${{ matrix.wm }}" whole.txt
+      - name: What it looked like
+        if: always()
         run: |
-          GLYPHS_TRACE=1 bash test/ci/linux.sh ${{ matrix.wm }} bash test/e2e/run.sh > e2e.txt 2>&1 || touch bad.txt
-          node test/ci/report.mjs "E2E ${{ matrix.wm }}" e2e.txt
-      - name: Voice, listening and Claude Code
-        run: |
-          node test/ci/brains.ts > brains.txt 2>&1 || touch bad.txt
-          node test/ci/report.mjs "Brains ${{ matrix.os }}" brains.txt
-      - name: Picture of the screen
-        run: node test/ci/report.mjs "Screen ${{ matrix.wm }}" test/e2e/output/desktop-teaching.jpg
-      - name: What Claude sees
-        run: node test/ci/report.mjs "Sees ${{ matrix.wm }}" test/e2e/output/what-the-model-sees.jpg 8
-      - name: The first steps
-        run: node test/ci/report.mjs "First ${{ matrix.wm }}" test/e2e/output/first-steps.jpg 10
+          bash test/ci/looks.sh
+          node test/ci/report.mjs "Looks ${{ matrix.wm }}" looks.jpg 20
       - name: The packages
         run: |
-          (node scripts/pack.mjs && bash test/ci/packages.sh ${{ matrix.wm }}) > pack.txt 2>&1 || touch bad.txt
+          bash test/ci/packages.sh ${{ matrix.wm }} > pack.txt 2>&1 || touch bad.txt
           node test/ci/report.mjs "Packages ${{ matrix.os }}" pack.txt
       - run: test ! -e bad.txt
 
-  controls:
-    if: ${{ !contains(github.event.head_commit.message, '[only ') || contains(github.event.head_commit.message, '[only app]') }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 8
+  # The app for Macs, with its own tests and all of it for real.
+  mac-make:
+    if: ${{ !contains(github.event.head_commit.message, '[only ') || contains(github.event.head_commit.message, '[only app]') || contains(github.event.head_commit.message, '[only macs]') }}
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [arm64, x64]
+    # GitHub rarely has a Mac with an Apple chip free, and this one can make both.
+    runs-on: macos-15-intel
+    timeout-minutes: 50
+    env:
+      CARGO_TERM_COLOR: never
+      MACOSX_DEPLOYMENT_TARGET: '13.0'
+      GLYPHS_ARCH: ${{ matrix.arch }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
@@ -74,64 +117,122 @@ jobs:
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
           node-version: 26
-      - run: |
-          sudo apt-get update -q > /dev/null
-          sudo apt-get install -qy --no-install-recommends xfwm4 xvfb x11-utils xdotool imagemagick dbus at-spi2-core python3-gi gir1.2-gtk-3.0 > /dev/null
-          npm ci --no-audit --no-fund
-          node node_modules/electron/install.js
-          sudo chown root node_modules/electron/dist/chrome-sandbox && sudo chmod 4755 node_modules/electron/dist/chrome-sandbox
-      - name: Names of the controls
+      - name: Make it
         run: |
-          bash test/ci/linux.sh xfwm4 timeout 60 node test/ci/controls.ts > controls.txt 2>&1 || touch bad.txt
-          GLYPHS_TRACE=1 NO_VOICE=1 E2E_ONLY='first run|taught in|windows can only|Alt+F4|no name|invisible to|form' timeout 120 bash test/ci/linux.sh xfwm4 bash test/e2e/run.sh >> controls.txt 2>&1 || touch bad.txt
-          node test/ci/report.mjs "Controls xfwm4" controls.txt
+          { node rust/build.mjs && node scripts/pack.mjs; } > make.txt 2>&1 || touch bad.txt
+          grep -vE '^ *(Compiling|Downloaded|Downloading|Updating|Locking|Adding|Checking) ' make.txt > short.txt || true
+          node test/ci/report.mjs "Make mac ${{ matrix.arch }}" short.txt
+          test ! -e bad.txt
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: mac-${{ matrix.arch }}
+          path: release/publish
+          compression-level: 0
+          retention-days: 1
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: program-mac-${{ matrix.arch }}
+          path: rust/panel/target/release/glyphs-panel
+          compression-level: 0
+          retention-days: 1
+
+  mac-tests:
+    if: ${{ !contains(github.event.head_commit.message, '[only ') || contains(github.event.head_commit.message, '[only app]') || contains(github.event.head_commit.message, '[only macs]') }}
+    runs-on: macos-26
+    timeout-minutes: 50
+    env:
+      CARGO_TERM_COLOR: never
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: 26
+      - run: node rust/build.mjs --only-font
+      - name: Its own tests
+        run: |
+          cd rust/panel
+          cargo test --release --locked > ../../tests.txt 2>&1 || touch ../../bad.txt
+          perl -e 'alarm 600; exec @ARGV' cargo test --release --locked -- --ignored --nocapture for_real >> ../../tests.txt 2>&1 || touch ../../bad.txt
+          cd ../..
+          grep -vE '^ *(Compiling|Downloaded|Downloading|Updating|Locking|Adding|Checking) |^test .* ok$' tests.txt > short.txt || true
+          node test/ci/report.mjs "Tests mac arm64" short.txt
+          test ! -e bad.txt
+
+  mac:
+    needs: mac-make
+    if: ${{ !cancelled() && needs.mac-make.result != 'skipped' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include: [{ os: macos-15, arch: arm64 }, { os: macos-26, arch: arm64 }, { os: macos-15-intel, arch: x64 }]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: 26
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: program-mac-${{ matrix.arch }}
+          path: whole
+      - name: The whole app
+        run: |
+          chmod +x whole/glyphs-panel; mkdir -p test/e2e/output
+          swiftc -O -o test/e2e/output/bench test/e2e/target.swift > check.txt 2>&1 & swiftc -O -o test/e2e/output/person test/e2e/person.swift > person.txt 2>&1 & wait
+          say -o voice.wav --file-format=WAVE --data-format=LEI16@48000 "[[slnc 2000]] Please click the magenta square on the right hand side. [[slnc 8000]]"
+          export RUST_BACKTRACE=1
+          grep error person.txt >> check.txt || true
+          perl -e 'alarm 60; exec @ARGV' whole/glyphs-panel --self-check >> check.txt 2>&1 || touch bad.txt
+          # There is no speech for Intel chips. Everything else has to work there, too.
+          if [ -e bad.txt ] && [ "$(uname -m)" = x86_64 ] && [ "$(grep -c FAILED check.txt)" = 1 ] && grep -q '"speech": *"FAILED: there is no version' check.txt; then rm bad.txt; fi
+          perl -e 'alarm 300; exec @ARGV' node test/e2e/whole.mjs whole/glyphs-panel voice.wav > whole.txt 2>&1 || touch bad.txt
+          node test/ci/crashes.mjs >> whole.txt || true
+          node test/ci/report.mjs "Checks itself ${{ matrix.os }}" check.txt
+          node test/ci/report.mjs "App ${{ matrix.os }}" whole.txt
+      - name: The screen
+        if: always()
+        run: |
+          test -e test/e2e/output/desktop-teaching.jpg || screencapture -x -t jpg test/e2e/output/desktop-teaching.jpg || true
+          node test/ci/report.mjs "Screen ${{ matrix.os }}" test/e2e/output/desktop-teaching.jpg
+      - name: What it looked like
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: looks-${{ matrix.os }}
+          path: test/e2e/output/*.*g
+          if-no-files-found: ignore
+          retention-days: 1
       - run: test ! -e bad.txt
 
-  macos:
-    if: ${{ !contains(github.event.head_commit.message, '[only ') || contains(github.event.head_commit.message, '[only app]') }}
+  mac-looks:
+    needs: mac
+    if: ${{ !cancelled() && needs.mac.result != 'skipped' }}
     strategy:
       fail-fast: false
       matrix:
         os: [macos-15, macos-26]
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 25
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           persist-credentials: false
-      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          node-version: 26
-      - run: npm ci --no-audit --no-fund && node node_modules/electron/install.js
-      - name: Unit tests
-        run: |
-          npm run check > unit.txt 2>&1 || touch bad.txt
-          node --test --test-reporter=spec "test/unit/*.test.ts" > all.txt 2>&1 || touch bad.txt
-          sed -n '/failing tests:/,$p' all.txt >> unit.txt; tail -n 9 all.txt >> unit.txt
-          node test/ci/report.mjs "Unit ${{ matrix.os }}" unit.txt
-      - name: End to end
-        run: |
-          perl -e 'alarm 420; exec @ARGV' bash test/e2e/run.sh > e2e.txt 2>&1 || touch bad.txt
-          node test/ci/report.mjs "E2E ${{ matrix.os }}" e2e.txt
-      - name: Voice, listening and Claude Code
-        run: |
-          node test/ci/brains.ts > brains.txt 2>&1 || touch bad.txt
-          node test/ci/report.mjs "Brains ${{ matrix.os }}" brains.txt
-      - name: Picture of the screen
-        run: |
-          test -e test/e2e/output/desktop-teaching.jpg || screencapture -x -t jpg test/e2e/output/desktop-teaching.jpg || true
-          node test/ci/report.mjs "Screen ${{ matrix.os }}" test/e2e/output/desktop-teaching.jpg
-      - name: What Claude sees
-        run: node test/ci/report.mjs "Sees ${{ matrix.os }}" test/e2e/output/what-the-model-sees.jpg 8
-      - name: The first steps
-        run: node test/ci/report.mjs "First ${{ matrix.os }}" test/e2e/output/first-steps.jpg 10
-      - name: The packages
-        run: |
-          (node scripts/pack.mjs && bash test/ci/packages.sh) > pack.txt 2>&1 || touch bad.txt
-          node test/ci/report.mjs "Packages ${{ matrix.os }}" pack.txt
-      - run: test ! -e bad.txt
+          name: looks-${{ matrix.os }}
+          path: test/e2e/output
+      - run: |
+          command -v montage > /dev/null || { sudo apt-get update -q; sudo apt-get install -qy --no-install-recommends imagemagick; } > /dev/null 2>&1
+          bash test/ci/looks.sh
+          node test/ci/report.mjs "Looks ${{ matrix.os }}" looks.jpg 20
 
   wayland:
+    needs: make
     if: ${{ !contains(github.event.head_commit.message, '[only ') || contains(github.event.head_commit.message, '[only wayland]') }}
     strategy:
       fail-fast: false
@@ -158,9 +259,9 @@ jobs:
       - name: Install a desktop
         run: |
           common="pipewire wireplumber xdg-desktop-portal wayland-utils git sudo mesa-vulkan-drivers at-spi2-core"
-          { if command -v apt-get; then export DEBIAN_FRONTEND=noninteractive; apt-get update -q; apt-get install -qy --no-install-recommends $common dbus python3-dbusmock libgl1-mesa-dri libegl1 libgles2 libgl1 libglib2.0-bin xwayland x11-utils libx11-6 libxi6 libxtst6 libatomic1 imagemagick libnss3 libasound2t64 libgbm1 libnotify4 libgtk-3-0t64 espeak-ng curl ca-certificates python3-gi gir1.2-gtk-3.0 fonts-dejavu fonts-noto-cjk ${{ matrix.get }}
-          elif command -v dnf; then dnf install -qy --setopt=install_weak_deps=False $common dbus-daemon dbus-tools util-linux python3-dbusmock mesa-dri-drivers libglvnd-gles libglvnd-egl glib2 xorg-x11-server-Xwayland xdpyinfo libX11 libXi libXtst libatomic ImageMagick nss alsa-lib mesa-libgbm libnotify espeak-ng curl python3-gobject gobject-introspection cairo-gobject gtk3 tar xz dejavu-sans-fonts ${{ matrix.get }}
-          else for n in 1 2 3; do pacman -Syyu --noconfirm > /dev/null && break; sleep 15; done; pacman -Syu --noconfirm --needed ${common/mesa-vulkan-drivers/vulkan-swrast} dbus glib2 mesa python-dbusmock libcap xorg-xwayland xorg-xdpyinfo libxtst libxi imagemagick nss alsa-lib libnotify espeak-ng curl python-gobject gtk3 ttf-dejavu ${{ matrix.get }}; fi; } > /tmp/install.txt 2>&1 || echo "::warning title=Install::$(grep -aiE 'error|warn|conflict|fail' /tmp/install.txt | tail -12 | tr '\n' '|') $(tail -5 /tmp/install.txt | tr '\n' '|')"
+          { if command -v apt-get; then export DEBIAN_FRONTEND=noninteractive; apt-get update -q; apt-get install -qy --no-install-recommends $common procps dbus python3-dbusmock libgl1-mesa-dri libegl1 libgles2 libgl1 libglib2.0-bin xwayland x11-utils libx11-6 libx11-xcb1 libxcursor1 libxi6 libxkbcommon-x11-0 wl-clipboard libatomic1 imagemagick espeak-ng curl ca-certificates python3-gi gir1.2-gtk-3.0 fonts-dejavu fonts-noto-cjk ${{ matrix.get }}
+          elif command -v dnf; then dnf install -qy --setopt=install_weak_deps=False $common procps-ng dbus-daemon dbus-tools util-linux python3-dbusmock mesa-dri-drivers libglvnd-gles libglvnd-egl glib2 xorg-x11-server-Xwayland xdpyinfo libX11-xcb libXcursor libXi libxkbcommon-x11 wl-clipboard libatomic ImageMagick espeak-ng curl python3-gobject gobject-introspection cairo-gobject gtk3 tar xz dejavu-sans-fonts ${{ matrix.get }}
+          else for n in 1 2 3; do pacman -Syyu --noconfirm > /dev/null && break; sleep 15; done; pacman -Syu --noconfirm --needed ${common/mesa-vulkan-drivers/vulkan-swrast} dbus glib2 mesa python-dbusmock libcap xorg-xwayland xorg-xdpyinfo libxcursor libxi libxkbcommon-x11 wl-clipboard imagemagick espeak-ng curl python-gobject gtk3 ttf-dejavu ${{ matrix.get }}; fi; } > /tmp/install.txt 2>&1 || echo "::warning title=Install::$(grep -aiE 'error|warn|conflict|fail' /tmp/install.txt | tail -12 | tr '\n' '|') $(tail -5 /tmp/install.txt | tr '\n' '|')"
           # Node needs it, and Arch has it in a package of its own now.
           ldconfig -p | grep -q libatomic || { command -v pacman > /dev/null && pacman -S --noconfirm libatomic || echo '::warning title=Install::no libatomic'; }
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
@@ -174,59 +275,27 @@ jobs:
         run: |
           { chroot /host bash -c 'apt-get update -q; apt-get install -qy linux-modules-extra-$(uname -r); modprobe vgem; modprobe vkms'; rm -rf /dev/dri; cp -a /host/dev/dri /dev/dri; chmod -R a+rwX /dev/dri; ls -l /dev/dri; } > /tmp/card.txt 2>&1 || true
           tail -12 /tmp/card.txt > /tmp/card-end.txt; node test/ci/report.mjs "Card" /tmp/card-end.txt
-      - run: npm ci --no-audit --no-fund --ignore-scripts > /dev/null
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: program-x64
+          path: whole
       - name: Use it
         run: |
-          useradd -m tester; echo 'tester ALL=(ALL) NOPASSWD: ALL' > /etc/sudoers.d/tester; dbus-uuidgen --ensure 2> /dev/null; mkdir -p /tmp/.X11-unix; chmod 1777 /tmp/.X11-unix; chown -R tester .
-          { { . /etc/os-release; echo "$PRETTY_NAME"; su tester -c "PATH=$PATH GLYPHS_TRACE=1 timeout 130 bash test/ci/wayland.sh ${{ matrix.desk }} node test/ci/hands.ts"; } 2>&1; grep -aE '^#[0-9]' /tmp/desk-*.txt | cut -c1-200; tail -25 /tmp/desk-*.txt; } 2>&1 | grep -avE '^$|Gtk-WARNING|xkbcomp|keysym|Symbol map|Multiple symbols|last definition|ignoring' > /tmp/probe.txt || true
-          node test/ci/report.mjs "Hands ${{ matrix.on }} ${{ matrix.desk }}" /tmp/probe.txt
-      - name: What it sees
-        run: |
-          im=$(command -v magick || command -v convert)
-          if [ -f /tmp/seen.ppm ]; then $im /tmp/seen.ppm -resize 960x -quality 70 /tmp/seen.jpg; node test/ci/report.mjs "Sees ${{ matrix.on }} ${{ matrix.desk }}" /tmp/seen.jpg 6; fi
-          if [ -s /tmp/asked0.png ]; then montage /tmp/asked[0-9].png -crop 1000x700+460+190 +repage -tile 3x -geometry 500x350+2+2 -quality 75 /tmp/asked.jpg || $im /tmp/asked1.png -resize 1200x -quality 75 /tmp/asked.jpg; node test/ci/report.mjs "Asked ${{ matrix.on }} ${{ matrix.desk }}" /tmp/asked.jpg 8; fi
-      - name: The whole app
-        run: |
-          node node_modules/electron/install.js; chown root node_modules/electron/dist/chrome-sandbox; chmod 4755 node_modules/electron/dist/chrome-sandbox
+          chmod +x whole/glyphs-panel; useradd -m tester; echo 'tester ALL=(ALL) NOPASSWD: ALL' > /etc/sudoers.d/tester; dbus-uuidgen --ensure 2> /dev/null; mkdir -p /tmp/.X11-unix; chmod 1777 /tmp/.X11-unix; chown -R tester .
+          espeak-ng -m -w voice.wav '<speak><break time="2s"/>Please click the magenta square on the right hand side.<break time="8s"/></speak>'
+          . /etc/os-release; echo "$PRETTY_NAME"
           # What goes well once may have been luck.
           for n in 1 2 3; do
-          { su tester -c "PATH=$PATH GLYPHS_TRACE=1 EXTENSION=1 timeout 400 bash test/ci/wayland.sh ${{ matrix.desk }} bash test/e2e/run.sh"; } 2>&1 | grep -avE "^ *\[ ':1|^\] same|convert command is deprecated|libedbus" | grep -avE 'portal-WARNING|^$|Gtk-WARNING|xkbcomp|keysym|^controls: |Symbol map|Multiple symbols|last definition|ignoring|input 1' | tail -400 > /tmp/e2e.txt || true
-          grep -aE '^[0-9]+ of [0-9]+ passed|^failed: |too long' /tmp/e2e.txt | sed "s/^/run $n: /" >> /tmp/runs.txt
-          if [ ! -e /tmp/bad.txt ] && ! grep -aqE '^([0-9]+) of \1 passed' /tmp/e2e.txt; then cp /tmp/e2e.txt /tmp/bad.txt; fi
+          { su tester -c "PATH=$PATH RUST_BACKTRACE=1 EXTENSION=$PWD/whole/glyphs-panel timeout 300 bash test/ci/wayland.sh ${{ matrix.desk }} node test/e2e/whole.mjs whole/glyphs-panel voice.wav"; } 2>&1 | grep -avE 'portal-WARNING|^$|Gtk-WARNING|xkbcomp|keysym|^controls: |Symbol map|Multiple symbols|last definition|ignoring|convert command is deprecated' | tail -400 > /tmp/e2e.txt || true
+          grep -aE -A3 '^[0-9]+ of [0-9]+ passed|^FAIL|too long' /tmp/e2e.txt | grep -avE '^ok|^--|state:|said:' | cut -c1-300 | sed "s/^/run $n: /" >> /tmp/runs.txt || true
+          if [ ! -e /tmp/bad.txt ] && ! grep -aqE '^([0-9]+) of \1 passed' /tmp/e2e.txt; then cp /tmp/e2e.txt /tmp/bad.txt; { grep -aE '^#[0-9]' /tmp/desk-*.txt | cut -c1-200 || true; tail -12 /tmp/desk-*.txt || true; } >> /tmp/bad.txt; bash test/ci/looks.sh; fi
           done
-          if [ -e /tmp/bad.txt ]; then cp /tmp/bad.txt /tmp/e2e.txt; fi; cat /tmp/runs.txt >> /tmp/e2e.txt
+          if [ -e /tmp/bad.txt ]; then cp /tmp/bad.txt /tmp/e2e.txt; else bash test/ci/looks.sh; fi; cat /tmp/runs.txt >> /tmp/e2e.txt
           node test/ci/report.mjs "App ${{ matrix.on }} ${{ matrix.desk }}" /tmp/e2e.txt
-          node test/ci/report.mjs "Desk ${{ matrix.on }} ${{ matrix.desk }}" test/e2e/output/desktop-teaching.jpg 7
-          set -- $(ls test/e2e/output/failed-*.jpg 2> /dev/null | head -9)
-          if [ $# -gt 0 ]; then montage "$@" -tile 3x -geometry 480x270+2+2 -quality 75 /tmp/failed.jpg; node test/ci/report.mjs "Failed ${{ matrix.on }} ${{ matrix.desk }}" /tmp/failed.jpg 9; fi
-
-  make:
-    if: ${{ !contains(github.event.head_commit.message, '[only ') || contains(github.event.head_commit.message, '[only packages]') }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include: [{ os: ubuntu-22.04, arch: x64 }, { os: ubuntu-22.04-arm, arch: arm64 }]
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
-        with:
-          node-version: 26
-      - name: Make them
-        run: |
-          { npm ci --no-audit --no-fund && npm run check && npm test && sudo apt-get update -q && sudo apt-get install -qy --no-install-recommends rpm squashfs-tools zstd && node scripts/pack.mjs && node rust/build.mjs install && mkdir release/publish/installer && cp rust/install/target/release/glyphs-install release/publish/installer/${{ matrix.arch }}; } > /tmp/make.txt 2>&1 || touch bad.txt
-          tail -40 /tmp/make.txt > /tmp/make-end.txt
-          node test/ci/report.mjs "Make ${{ matrix.arch }}" /tmp/make-end.txt
-          test ! -e bad.txt
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: linux-${{ matrix.arch }}
-          path: release/publish
-          compression-level: 0
-          retention-days: 1
+          test ! -e /tmp/bad.txt
+      - name: What it looked like
+        if: always()
+        run: node test/ci/report.mjs "Looks ${{ matrix.on }} ${{ matrix.desk }}" looks.jpg 9
 
   one:
     needs: make
@@ -250,29 +319,6 @@ jobs:
           compression-level: 0
           retention-days: 1
 
-  mac-make:
-    if: ${{ !contains(github.event.head_commit.message, '[only ') || contains(github.event.head_commit.message, '[only macs]') }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include: [{ os: macos-26, arch: arm64 }, { os: macos-15-intel, arch: x64 }]
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 25
-    steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
-        with:
-          node-version: 26
-      - run: npm ci --no-audit --no-fund && node scripts/pack.mjs
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: mac-${{ matrix.arch }}
-          path: release/publish
-          compression-level: 0
-          retention-days: 1
-
   mac-one:
     needs: mac-make
     runs-on: macos-15-intel
@@ -290,7 +336,7 @@ jobs:
           merge-multiple: true
           path: parts
       - run: |
-          { npm ci --no-audit --no-fund && node scripts/universal.mjs --x64=parts/Glyphs-mac-x64.zip --arm64=parts/Glyphs-mac-arm64.zip; } > said.txt 2>&1 || touch bad.txt
+          { node scripts/universal.mjs --x64=parts/Glyphs-mac-x64.zip --arm64=parts/Glyphs-mac-arm64.zip; } > said.txt 2>&1 || touch bad.txt
           node test/ci/report.mjs 'Both Macs in one' said.txt
           test ! -e bad.txt
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -359,31 +405,39 @@ jobs:
           path: release/publish
       - name: Install it
         run: |
-          # Only Ubuntu forbids this to apps that are not installed, and the computer below is one whatever runs on top.
-          sudo sysctl -qw kernel.apparmor_restrict_unprivileged_userns=0 || true
+          # The last one that was made with Electron.
+          case ${{ matrix.kind }} in deb|rpm) f=${{ matrix.kind }};; pacman) f=pkg.tar.zst;; *) f=;; esac
+          [ -z "$f" ] || curl -sfLo release/before.$f https://github.com/${{ github.repository }}/releases/download/v0.25.0/Glyphs-linux-${{ matrix.arch }}.$f
           docker run --rm --privileged --shm-size=1g -v "$PWD:/work" -w /work ${{ matrix.on }} sh -c '
             { if command -v apt-get; then export DEBIAN_FRONTEND=noninteractive; apt-get update -q; apt-get install -qy --no-install-recommends bash xvfb openbox x11-utils dbus at-spi2-core procps fuse3
-              [ $1 = deb ] || apt-get install -qy --no-install-recommends libgtk-3-0t64 libnss3 libasound2t64 libgbm1 libxtst6 libxi6 libnotify4 xdg-utils
+              [ $1 = deb ] || apt-get install -qy --no-install-recommends libx11-xcb1 libxcursor1 libxi6 libxkbcommon0 xdg-utils
             elif command -v dnf; then dnf install -qy bash xorg-x11-server-Xvfb openbox xdpyinfo dbus-daemon at-spi2-core procps-ng util-linux fuse3
-              [ $1 = rpm ] || dnf install -qy gtk3 nss alsa-lib mesa-libgbm libXtst libXi libnotify xdg-utils
+              [ $1 = rpm ] || dnf install -qy libX11-xcb libXcursor libXi libxkbcommon xdg-utils
             elif command -v zypper; then zypper -nq install bash xorg-x11-server-Xvfb openbox xdpyinfo dbus-1-daemon dbus-1-tools procps util-linux shadow
             elif command -v pacman; then pacman -Syu --noconfirm --needed bash xorg-server-xvfb openbox xorg-xdpyinfo dbus procps-ng
-              [ $1 = pacman ] || pacman -S --noconfirm --needed gtk3 nss alsa-lib mesa libxtst libxi libnotify xdg-utils at-spi2-core
-            else xbps-install -Syu xbps; xbps-install -Syu; xbps-install -y bash xorg-server-xvfb openbox xdpyinfo dbus procps-ng gtk+3 nss alsa-lib libgbm libXtst libXi libnotify xdg-utils at-spi2-core shadow util-linux; fi; } > /tmp/install.txt 2>&1 || tail -12 /tmp/install.txt
+              [ $1 = pacman ] || pacman -S --noconfirm --needed libxcursor libxi libxkbcommon xdg-utils at-spi2-core
+            else xbps-install -Syu xbps; xbps-install -Syu; xbps-install -y bash xorg-server-xvfb openbox xdpyinfo dbus procps-ng libX11 libXcursor libXi libxkbcommon xdg-utils at-spi2-core shadow util-linux; fi; } > /tmp/install.txt 2>&1 || tail -12 /tmp/install.txt
             dbus-uuidgen --ensure 2> /dev/null; mkdir -p /tmp/.X11-unix; chmod 1777 /tmp/.X11-unix
             bash test/ci/install.sh $1 $2' _ ${{ matrix.kind }} ${{ matrix.arch }} > /tmp/said.txt 2>&1 || touch bad.txt
           node test/ci/report.mjs "Installs ${{ matrix.on }} ${{ matrix.kind }} ${{ matrix.arch }}" /tmp/said.txt
           test ! -e bad.txt
 
-  # Only whether it compiles, for both systems on one machine, and what its own tests say. For work in between.
-  check:
-    if: contains(github.event.head_commit.message, '[only check]')
+  # Whether it can be built at all, in a minute or two. For whoever writes it without having Rust.
+  types:
+    if: ${{ contains(github.event.head_commit.message, '[only types]') }}
     strategy:
       fail-fast: false
       matrix:
-        for: [Windows, Linux]
-    runs-on: ubuntu-24.04
+        include:
+          - { name: Linux, os: ubuntu-24.04 }
+          - { name: Windows, os: windows-2025 }
+          # Looked through on Linux, because the machines with macOS are always busy. Nothing of it is run here.
+          - { name: macOS, os: ubuntu-24.04, target: aarch64-apple-darwin }
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 15
+    defaults:
+      run:
+        shell: bash
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
@@ -393,43 +447,27 @@ jobs:
           node-version: 26
       - env:
           CARGO_TERM_COLOR: never
+          CARGO_TERM_QUIET: true
         run: |
           node rust/build.mjs --only-font
-          cd rust/panel; cargo generate-lockfile > /dev/null 2>&1
-          tidy() { grep -vE '^ *(Compiling|Downloaded|Downloading|Updating|Locking|Adding|Checking) |^test .* ok$' "$1" > "$1.short" || true; (cd ../.. && node test/ci/report.mjs "$2" "rust/panel/$1.short"); }
-          if [ ${{ matrix.for }} = Windows ]; then
-            rustup target add x86_64-pc-windows-msvc > /dev/null 2>&1
-            cargo clippy --target x86_64-pc-windows-msvc --all-targets --message-format short -- -D warnings > w.txt 2>&1 || touch bad
-            tidy w.txt "For Windows"
-          else
-            cargo clippy --all-targets --message-format short -- -D warnings > c.txt 2>&1 || touch bad
-            tidy c.txt "For Linux"
-            cargo test > l.txt 2>&1 || touch bad
-            tidy l.txt "Its tests"
-            (cd ../..; npm ci --ignore-scripts --no-audit --no-fund > /dev/null 2>&1)
-            if cargo build > /dev/null 2>&1; then (cd ../..; node test/ci/same.mjs rust/panel/target/debug/glyphs-panel > same.txt 2>&1 || touch rust/panel/bad; node test/ci/report.mjs "Same rules" same.txt); fi
+          cd rust/panel
+          cp Cargo.lock before.lock; cargo metadata --format-version 1 > /dev/null; if ! cmp -s Cargo.lock before.lock; then xz -9ec Cargo.lock | base64 -w 510 > ../../lock.txt; split -n l/2 -d ../../lock.txt ../../lock.; fi; rm before.lock
+          if [ -n "${{ matrix.target }}" ]; then
+            rustup target add ${{ matrix.target }} > /dev/null 2>&1
+            # What is written in C is left out: it says nothing about ours.
+            printf '%s\n' '#!/bin/sh' 'while [ $# -gt 0 ]; do [ "$1" = -o ] && : > "$2"; shift; done' > /tmp/cc; printf '%s\n' '#!/bin/sh' 'for a; do case "$a" in *.a) : > "$a";; esac; done' > /tmp/ar; chmod +x /tmp/cc /tmp/ar
+            export CC_aarch64_apple_darwin=/tmp/cc AR_aarch64_apple_darwin=/tmp/ar
+            set -- --target ${{ matrix.target }}
           fi
-          test ! -e bad
-      # Every page of the installer, light and dark.
-      - name: The installer
-        if: always() && matrix.for == 'Linux'
-        run: |
-          exe=rust/panel/target/debug/glyphs-panel; test -e $exe
-          for look in light dark; do $exe pages shots/$look 1 $look; done
-          sudo apt-get update -qq > /dev/null; sudo apt-get install -y -qq imagemagick > /dev/null 2>&1
-          cd shots
-          montage light/{welcome,options,options-typed,work,older,here}.png -tile 3x2 -geometry +0+0 one.png
-          montage light/{colour,key,key-other,claude,claude-get,claude-ok}.png -tile 3x2 -geometry +0+0 two.png
-          montage dark/{welcome,options,colour,key,done-voice,remove}.png -tile 3x2 -geometry +0+0 three.png
-          montage light/{privacy,privacy-further,privacy-end,repaired,done,failed}.png -tile 3x2 -geometry +0+0 four.png
-      - if: always() && matrix.for == 'Linux'
-        run: node test/ci/report.mjs One shots/one.png 12
-      - if: always() && matrix.for == 'Linux'
-        run: node test/ci/report.mjs Two shots/two.png 12
-      - if: always() && matrix.for == 'Linux'
-        run: node test/ci/report.mjs Three shots/three.png 12
-      - if: always() && matrix.for == 'Linux'
-        run: node test/ci/report.mjs Four shots/four.png 12
+          cargo clippy "$@" --all-targets -- -D warnings > ../../types.txt 2>&1 || BAD=1
+          cd ../..
+          [ -z "$BAD" ] && echo good >> types.txt
+          node test/ci/report.mjs "Types ${{ matrix.name }}" types.txt
+          test -z "$BAD"
+      - if: always() && matrix.name == 'Linux'
+        run: if [ -e lock.txt ]; then node test/ci/report.mjs Lock1 lock.00; fi
+      - if: always() && matrix.name == 'Linux'
+        run: if [ -e lock.txt ]; then node test/ci/report.mjs Lock2 lock.01; fi
 
   panel:
     if: ${{ !contains(github.event.head_commit.message, '[only ') || contains(github.event.head_commit.message, '[only panel]') }}
@@ -457,26 +495,20 @@ jobs:
           node rust/build.mjs --only-font
           cd rust/panel
           # What was added since is found out here, and told, because not everybody who writes it has Rust.
-          cp Cargo.lock before.lock; cargo metadata --format-version 1 > /dev/null 2> ../../lock-err.txt || cat ../../lock-err.txt; if ! cmp -s Cargo.lock before.lock; then gzip -9c Cargo.lock | base64 -w 600 > ../../lock.txt; fi; rm before.lock
+          cp Cargo.lock before.lock; cargo metadata --format-version 1 > /dev/null 2> ../../lock-err.txt || cat ../../lock-err.txt; if ! cmp -s Cargo.lock before.lock; then xz -9ec Cargo.lock | base64 -w 510 > ../../lock.txt; split -n l/2 -d ../../lock.txt ../../lock.; fi; rm before.lock
           cargo test --release --locked > ../../build.txt 2>&1 || BAD=1
+          timeout 420 cargo test --release --locked -- --ignored --nocapture for_real >> ../../build.txt 2>&1 || BAD=1
           node ../build.mjs >> ../../build.txt 2>&1 || BAD=1
           cargo clippy --release -- -D warnings >> ../../build.txt 2>&1 || BAD=1
           grep -vE '^ *(Compiling|Downloaded|Downloading|Updating|Locking|Adding|Checking) ' ../../build.txt > ../../short.txt || true
           ls -l target/release/glyphs-panel* >> ../../short.txt 2>/dev/null || true
           cd ../.. && node test/ci/report.mjs "Build ${{ runner.os }}" short.txt
           test -z "$BAD"
-      # The rules in Rust are to say what those in TypeScript say.
-      - name: The same rules
-        if: always()
-        run: |
-          npm ci --ignore-scripts --no-audit --no-fund > /dev/null 2>&1
-          EXE=; [ "$RUNNER_OS" = Windows ] && EXE=.exe
-          node test/ci/same.mjs "rust/panel/target/release/glyphs-panel$EXE" > same.txt 2>&1 || BAD=1
-          node test/ci/report.mjs "Same rules ${{ runner.os }}" same.txt
-          test -z "$BAD"
       - name: What it was built from
         if: always() && runner.os == 'Linux'
-        run: if [ -e lock.txt ]; then node test/ci/report.mjs Lock lock.txt; fi
+        run: if [ -e lock.txt ]; then node test/ci/report.mjs Lock1 lock.00; fi
+      - if: always() && runner.os == 'Linux'
+        run: if [ -e lock.txt ]; then node test/ci/report.mjs Lock2 lock.01; fi
       - name: Pictures
         if: always() && runner.os == 'Linux'
         run: |
@@ -513,8 +545,18 @@ jobs:
           node test/ci/set.mjs rust/panel/target/release/glyphs-panel.exe real > set.txt 2>&1 || BAD=1
           node test/ci/report.mjs "Settings" set.txt
           test -z "$BAD"
+      - name: For real on Linux
+        if: always() && runner.os == 'Linux'
+        run: |
+          sudo apt-get install -y -qq xvfb xfwm4 xdotool xclip x11-utils dbus-x11 imagemagick libxkbcommon-x11-0 > /dev/null 2>&1
+          P=rust/panel/target/release/glyphs-panel; export RUST_BACKTRACE=1
+          for T in panel:Real over:"Over the screen" set:Settings; do
+            timeout 150 bash test/ci/linux.sh xfwm4 node test/ci/${T%%:*}.mjs $P real > real.txt 2>&1 || BAD=1
+            node test/ci/report.mjs "${T#*:}" real.txt
+          done
+          test -z "$BAD"
       - name: What it looked like
-        if: always() && runner.os == 'Windows'
+        if: always()
         run: node test/ci/report.mjs Real shots/real.jpg 20
       # A job has room for fifty notes, and pictures take many.
       - name: Pictures for the next job
@@ -593,7 +635,7 @@ jobs:
       - name: What is understood of it
         if: "!cancelled()"
         run: |
-          timeout 600 node test/ci/understood.ts rust/panel/target/release/glyphs-panel.exe ../understood > understood.txt 2>&1 || BAD=1
+          timeout 600 node test/ci/understood.mjs rust/panel/target/release/glyphs-panel.exe ../understood > understood.txt 2>&1 || BAD=1
           node test/ci/report.mjs Understood understood.txt
           test -z "$BAD"
       - name: What it saw
@@ -734,7 +776,7 @@ jobs:
     timeout-minutes: 12
     steps:
       - run: |
-          docker run --rm ${{ matrix.on }} sh -c '(${{ matrix.get }}) > /dev/null 2>&1; curl -fsSLo /tmp/Glyphs-linux.run https://github.com/${{ github.repository }}/releases/latest/download/Glyphs-linux.run && sh /tmp/Glyphs-linux.run --what && sh /tmp/Glyphs-linux.run --yes && test -x /usr/bin/glyphs && cat /opt/Glyphs/version && echo INSTALLED' > said.txt 2>&1 || touch bad.txt
+          docker run --rm ${{ matrix.on }} sh -c '(${{ matrix.get }}) > /dev/null 2>&1; curl -fsSLo /tmp/Glyphs-linux.run https://github.com/${{ github.repository }}/releases/latest/download/Glyphs-linux.run && sh /tmp/Glyphs-linux.run --what && sh /tmp/Glyphs-linux.run --yes && test -x /usr/bin/glyphs && cat /opt/Glyphs/package.txt && echo INSTALLED' > said.txt 2>&1 || touch bad.txt
           echo "::notice title=Published ${{ matrix.on }}::$(tail -n 12 said.txt | tr '\n' '~' | sed 's/~/%0A/g')"
           test ! -e bad.txt
 

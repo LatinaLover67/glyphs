@@ -5,7 +5,8 @@
 //! microphone gives nothing but perfect silence, another one listens as well. The same rules as in src/renderer/voice.
 use crate::{
     ear::{self, BEFORE, Ear, FRAME, Heard, NOTHING, PER_SECOND, Pause, Piece},
-    line::{self, Open, Sound, Want, Watch, listen},
+    line,
+    mic::{Open, Sound, Want, inputs_now, listen},
     say::Mouth,
     wire::{Ask, answer, asked, base64, tell},
 };
@@ -15,7 +16,6 @@ use std::{
     sync::mpsc::{self, RecvTimeoutError, Sender},
     time::{Duration, Instant},
 };
-use windows::Win32::Media::Audio::IMMNotificationClient;
 
 const fn ms(n: u64) -> Duration {
     Duration::from_millis(n)
@@ -421,7 +421,7 @@ impl Ears {
     }
 
     fn devices(&mut self) {
-        let now = line::inputs_now();
+        let now = inputs_now();
         if now != self.known {
             self.known = now;
             self.mute.clear();
@@ -441,16 +441,11 @@ pub fn run(file: Option<String>) {
         asked(|a| ask.send(News::Ask(a)).is_ok());
         let _ = ask.send(News::Gone);
     });
-    let all = line::devices();
-    let watch: IMMNotificationClient = Watch(move || {
+    line::watch(move || {
         let _ = changed.send(News::Devices);
-    })
-    .into();
-    if let Ok(all) = &all {
-        let _ = unsafe { all.RegisterEndpointNotificationCallback(&watch) };
-    }
+    });
     let mouth = Mouth::new();
-    let mut ears = Ears { sounds, file, lines: 0, take: None, wait: None, metered: false, mute: HashSet::new(), level: Instant::now(), known: line::inputs_now() };
+    let mut ears = Ears { sounds, file, lines: 0, take: None, wait: None, metered: false, mute: HashSet::new(), level: Instant::now(), known: inputs_now() };
     tell(&json!({ "t": "ready" }));
     let mut look_at: Option<Instant> = None;
     loop {
@@ -483,7 +478,7 @@ pub fn run(file: Option<String>) {
                             _ => {}
                         }
                         let value = if t == "inputs" {
-                            line::devices().and_then(|d| line::inputs(&d)).unwrap_or_default().into_iter().map(|i| json!({ "id": i.id, "name": i.name })).collect()
+                            line::inputs().into_iter().map(|i| json!({ "id": i.id, "name": i.name })).collect()
                         } else {
                             Value::Null
                         };

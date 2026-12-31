@@ -5,7 +5,7 @@ use serde_json::{Value, json};
 use std::{
     collections::{HashMap, HashSet},
     io::{BufRead, BufReader, Write},
-    process::{Child, Command, Stdio},
+    process::{Child, Command, ExitStatus, Stdio},
     sync::{Arc, Condvar, LazyLock, Mutex, Weak, mpsc},
     time::{Duration, Instant},
 };
@@ -22,6 +22,13 @@ static OURS: LazyLock<Mutex<HashSet<u32>>> = LazyLock::new(|| Mutex::new(HashSet
 
 pub fn is_ours(pid: u32) -> bool {
     OURS.lock().unwrap().contains(&pid)
+}
+
+/// One that was started without a `Part`.
+#[cfg(unix)]
+pub fn ours(pid: u32, on: bool) {
+    let mut all = OURS.lock().unwrap();
+    if on { all.insert(pid) } else { all.remove(&pid) };
 }
 
 /// How it is made.
@@ -131,13 +138,14 @@ impl Part {
         (self.kind.on)(m);
     }
 
-    fn over(&self, n: u64, code: Option<i32>) {
+    fn over(&self, n: u64, how: Option<ExitStatus>) {
         let mut s = self.s.lock().unwrap();
         if s.now.as_ref().is_none_or(|r| r.n != n) {
             return;
         }
         s.now = None;
-        s.fault = format!("{} stopped ({}).", self.kind.name, code.map_or("ended".into(), |c| c.to_string()));
+        let code = how.and_then(|h| h.code());
+        s.fault = format!("{} stopped ({}).", self.kind.name, code.map(|c| c.to_string()).or(how.map(|h| h.to_string())).unwrap_or("ended".into()));
         eprintln!("{}", s.fault);
         drop(s);
         self.woken.notify_all();
@@ -229,11 +237,11 @@ impl Part {
 }
 
 /// Without holding on to it, so that somebody else can end it meanwhile.
-fn wait(child: &Mutex<Child>) -> Option<i32> {
+fn wait(child: &Mutex<Child>) -> Option<ExitStatus> {
     loop {
         match child.lock().unwrap().try_wait() {
             Ok(None) => {}
-            Ok(Some(s)) => return s.code(),
+            Ok(Some(s)) => return Some(s),
             Err(_) => return None,
         }
         std::thread::sleep(Duration::from_millis(20));

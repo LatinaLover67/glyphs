@@ -1,10 +1,11 @@
 /**
  * The agent's cursor and its drawings in Rust: node test/ci/over.mjs <program> <pictures|real>
- * "pictures" draws moments of them into files, on any system. "real" shows them on Windows and looks at the screen.
+ * "pictures" draws moments of them into files, on any system. "real" shows them (Windows, Linux with X11) and looks at the screen.
  */
 import { execFileSync, spawn } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { createInterface } from 'node:readline';
+import { cpu as spent, look as lookAt, use as used, windows } from './pc.mjs';
 
 const [program, what] = process.argv.slice(2), wait = (ms) => new Promise((r) => setTimeout(r, ms));
 mkdirSync('shots', { recursive: true });
@@ -30,7 +31,6 @@ if (what === 'pictures') {
     console.log(name, execFileSync(program, ['drawn', `shots/${name}.json`, `shots/${name}.png`, '1280', '720', String(at)], { encoding: 'utf8' }).trim());
   }
 } else {
-  const ps = (script) => execFileSync('powershell', ['-NoProfile', '-Command', script], { encoding: 'utf8' }).trim();
   const p = spawn(program, ['draw'], { stdio: ['pipe', 'pipe', 'inherit'] }), waiting = new Map(), results = [];
   let id = 0, ready;
   const isReady = new Promise((r) => { ready = r; });
@@ -38,13 +38,23 @@ if (what === 'pictures') {
   const ask = (t, o) => new Promise((r) => { waiting.set(++id, (m) => { if (m.error) console.log('BAD  it said', m.error); r(m.value); }); p.stdin.write(`${JSON.stringify({ ...o, id, t })}\n`); });
   const tell = (event) => ask('over', { event });
   const check = (name, ok, more = '') => { results.push(ok); console.log(ok ? 'ok  ' : 'BAD ', name, JSON.stringify(more)); };
-  /** Colours of places on the screen, and whose window a click there would reach. */
-  const look = (places, name) => JSON.parse(ps(`Add-Type -A System.Drawing; Add-Type -Name M -Namespace U -MemberDefinition '[StructLayout(LayoutKind.Sequential)] public struct P { public int x, y; } [DllImport("user32.dll")] public static extern System.IntPtr WindowFromPoint(P p); [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(System.IntPtr w, out uint p);';
-    $b=New-Object Drawing.Bitmap 1280,720; [Drawing.Graphics]::FromImage($b).CopyFromScreen(0,0,0,0,$b.Size); ${name ? `$s=New-Object Drawing.Bitmap $b,1000,562; $k=[Drawing.Imaging.ImageCodecInfo]::GetImageEncoders()|?{$_.MimeType -eq 'image/jpeg'}; $e=New-Object Drawing.Imaging.EncoderParameters 1; $e.Param[0]=New-Object Drawing.Imaging.EncoderParameter ([Drawing.Imaging.Encoder]::Quality),([long]45); $s.Save("$PWD\\shots\\${name}.jpg",$k,$e);` : ''}
-    $r=foreach($at in ${places.map((a) => `@(${a})`).join(',')},$null){ if($at){ $c=$b.GetPixel($at[0],$at[1]); $q=New-Object U.M+P; $q.x=$at[0]; $q.y=$at[1]; $o=[uint32]0; [void][U.M]::GetWindowThreadProcessId([U.M]::WindowFromPoint($q),[ref]$o); ,@([int]$c.R,[int]$c.G,[int]$c.B,[int]($o -eq ${p.pid})) } }; ConvertTo-Json -Compress -InputObject @($r)`));
+  /** Other programs see everything on Linux. Glyphs takes its own windows out of its pictures itself. */
+  const seenByGlyphs = async (places) => {
+    const eyes = spawn(program, ['see'], { stdio: ['pipe', 'pipe', 'inherit'] }), lines = createInterface({ input: eyes.stdout })[Symbol.asyncIterator]();
+    const ask = async (m) => {
+      eyes.stdin.write(`${JSON.stringify(m)}\n`);
+      for (;;) { const { value, done } = await lines.next(); if (done) throw new Error('It sees nothing.'); const a = JSON.parse(value); if (a.id === m.id) { if (a.error) throw new Error(a.error); return a.value; } }
+    };
+    await ask({ id: 1, t: 'start', area: { x: 0, y: 0, width: 1280, height: 720 } });
+    const { jpeg } = await ask({ id: 2, t: 'grab', region: { x: 0, y: 0, width: 1, height: 1 }, frame: { width: 1280, height: 720 }, hide: [], quality: 0.95 });
+    eyes.stdin.end();
+    writeFileSync('shots/over-hidden.jpg', Buffer.from(jpeg, 'base64'));
+    return places.map(([x, y]) => execFileSync('convert', ['shots/over-hidden.jpg', '-format', `%[fx:round(255*p{${x},${y}}.r)] %[fx:round(255*p{${x},${y}}.g)] %[fx:round(255*p{${x},${y}}.b)]`, 'info:'], { encoding: 'utf8' }).split(' ').map(Number));
+  };
+  const look = (places, name) => lookAt(places, p.pid, name && `${name}.jpg`);
   /** The cursor gets lighter towards one side. */
   const purple = ([r, g, b]) => r > 0x73 && r < 0xb8 && g > 0x25 && g < 0x80 && b > 220;
-  const use = () => ps(`$c=(Get-CimInstance Win32_PerfRawData_PerfProc_Process -Filter 'IDProcess=${p.pid}'); $q=Get-Process -Id ${p.pid}; '{0:N1} MB in memory, {1:N2} s of processor' -f ($c.WorkingSetPrivate/1MB),$q.CPU`);
+  const use = () => used(p.pid);
   await isReady;
   console.log('just started:', use());
   check('it can be kept out of pictures', await ask('protect', { on: true }) === true);
@@ -52,7 +62,7 @@ if (what === 'pictures') {
   await wait(2000);
   // The upper edge of the box, a corner mark, and the middle of the cursor.
   const places = [[380, 115], [10, 40], [309, 309]];
-  const hidden = look(places, 'over-hidden');
+  const hidden = windows ? look(places, 'over-hidden') : await seenByGlyphs(places);
   check('and then it is in none', !hidden.some(purple), hidden);
   check('it can be let into pictures again', await ask('protect', { on: false }) === true);
   await wait(300);
@@ -60,7 +70,7 @@ if (what === 'pictures') {
   check('the box, the marks and the cursor are there', seen.every(purple), seen);
   check('clicks go through all of it', seen.every((s) => s[3] === 0), seen);
   console.log('with drawings:', use());
-  const cpu = () => Number(ps(`(Get-Process -Id ${p.pid}).CPU`));
+  const cpu = () => spent(p.pid);
   const before = cpu();
   await wait(5000);
   check('at rest it does nothing', cpu() - before < 0.05, cpu() - before);

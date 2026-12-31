@@ -182,12 +182,13 @@ jobs:
         with:
           node-version: 26
 
-      - name: Check and build
+      - name: Build
+        env:
+          MACOSX_DEPLOYMENT_TARGET: '13.0'
+          GLYPHS_ARCH: ${{ matrix.for == 'mac-x64' && 'x64' || matrix.for == 'mac-arm64' && 'arm64' || '' }}
         run: |
-          npm ci --no-audit --no-fund
-          npm run check
-          npm test
-          if [ "$(uname)" = Linux ]; then sudo apt-get update -q > /dev/null; sudo apt-get install -qy --no-install-recommends rpm squashfs-tools zstd > /dev/null; fi
+          if [ "$(uname)" = Linux ]; then sudo apt-get update -q > /dev/null; sudo apt-get install -qy --no-install-recommends rpm squashfs-tools zstd libxkbcommon-x11-0 > /dev/null; fi
+          node rust/build.mjs
           node scripts/pack.mjs
           if [ "$(uname)" = Linux ]; then
             node rust/build.mjs install
@@ -206,16 +207,17 @@ jobs:
           retention-days: 5
           overwrite: true
 
-  # GitHub gives up after a quarter of an hour when it has no Mac free, which is often so
-  # for those with an Apple chip. So it is asked again. Either system makes the same app.
+  # GitHub rarely has a Mac with an Apple chip free, so one with Intel makes both. If that
+  # does not work either, it is tried once more. Any of them makes the same app.
   mac:
     needs: build
     if: needs.build.outputs.new == 'yes'
     strategy:
+      fail-fast: false
       matrix:
-        include: [{ os: macos-15, for: mac-arm64 }]
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
+        for: [mac-arm64, mac-x64]
+    runs-on: macos-15-intel
+    timeout-minutes: 60
     permissions:
       contents: read
     defaults: *bash
@@ -225,62 +227,11 @@ jobs:
     needs: [build, mac]
     if: ${{ !cancelled() && needs.build.outputs.new == 'yes' && needs.mac.result != 'success' }}
     strategy:
+      fail-fast: false
       matrix:
-        include: [{ os: macos-26, for: mac-arm64 }]
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
-    permissions:
-      contents: read
-    defaults: *bash
-    steps: *pack
-
-  mac-3:
-    needs: [build, mac, mac-2]
-    if: ${{ !cancelled() && needs.build.outputs.new == 'yes' && needs.mac.result != 'success' && needs.mac-2.result != 'success' }}
-    strategy:
-      matrix:
-        include: [{ os: macos-15, for: mac-arm64 }]
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
-    permissions:
-      contents: read
-    defaults: *bash
-    steps: *pack
-
-  mac-4:
-    needs: [build, mac, mac-2, mac-3]
-    if: ${{ !cancelled() && needs.build.outputs.new == 'yes' && needs.mac.result != 'success' && needs.mac-2.result != 'success' && needs.mac-3.result != 'success' }}
-    strategy:
-      matrix:
-        include: [{ os: macos-26, for: mac-arm64 }]
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
-    permissions:
-      contents: read
-    defaults: *bash
-    steps: *pack
-
-  mac-intel:
-    needs: build
-    if: needs.build.outputs.new == 'yes'
-    strategy:
-      matrix:
-        include: [{ os: macos-15-intel, for: mac-x64 }]
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
-    permissions:
-      contents: read
-    defaults: *bash
-    steps: *pack
-
-  mac-intel-2:
-    needs: [build, mac-intel]
-    if: ${{ !cancelled() && needs.build.outputs.new == 'yes' && needs.mac-intel.result != 'success' }}
-    strategy:
-      matrix:
-        include: [{ os: macos-15-intel, for: mac-x64 }]
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
+        for: [mac-arm64, mac-x64]
+    runs-on: macos-26
+    timeout-minutes: 60
     permissions:
       contents: read
     defaults: *bash
@@ -322,8 +273,8 @@ jobs:
 
   # And one for every Mac, with the app for both kinds of chips in it.
   mac-one:
-    needs: [build, mac, mac-2, mac-3, mac-4, mac-intel, mac-intel-2]
-    if: ${{ !cancelled() && (needs.mac.result == 'success' || needs.mac-2.result == 'success' || needs.mac-3.result == 'success' || needs.mac-4.result == 'success') && (needs.mac-intel.result == 'success' || needs.mac-intel-2.result == 'success') }}
+    needs: [build, mac, mac-2]
+    if: ${{ !cancelled() && (needs.mac.result == 'success' || needs.mac-2.result == 'success') }}
     runs-on: macos-15-intel
     timeout-minutes: 20
     permissions:
@@ -338,7 +289,6 @@ jobs:
           merge-multiple: true
           path: parts
       - run: |
-          npm ci --no-audit --no-fund
           node scripts/universal.mjs --x64=parts/Glyphs-mac-x64.zip --arm64=parts/Glyphs-mac-arm64.zip
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -361,9 +311,9 @@ jobs:
 
   # The only part that may write, and it runs nothing but GitHub's own tools.
   publish:
-    needs: [build, linux, mac, mac-2, mac-3, mac-4, mac-intel, mac-intel-2, linux-one, mac-one, mac-one-2]
+    needs: [build, linux, mac, mac-2, linux-one, mac-one, mac-one-2]
     # Only when every system has its files.
-    if: ${{ !cancelled() && needs.build.result == 'success' && needs.build.outputs.new == 'yes' && needs.linux.result == 'success' && needs.linux-one.result == 'success' && (needs.mac-one.result == 'success' || needs.mac-one-2.result == 'success') && (needs.mac.result == 'success' || needs.mac-2.result == 'success' || needs.mac-3.result == 'success' || needs.mac-4.result == 'success') && (needs.mac-intel.result == 'success' || needs.mac-intel-2.result == 'success') }}
+    if: ${{ !cancelled() && needs.build.result == 'success' && needs.build.outputs.new == 'yes' && needs.linux.result == 'success' && needs.linux-one.result == 'success' && (needs.mac-one.result == 'success' || needs.mac-one-2.result == 'success') }}
     runs-on: windows-latest
     timeout-minutes: 15
     permissions:

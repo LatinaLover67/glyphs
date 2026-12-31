@@ -1,5 +1,9 @@
-//! What is heard of Glyphs: the natural voice, whose sound comes from the app, the voice of Windows, and the ringing of a timer.
-use crate::{line, paint::from_base64, wire::tell};
+//! What is heard of Glyphs: the natural voice, whose sound comes from the app, the voice of the system, and the ringing of a timer.
+use crate::{
+    line::{self, Out, Voice},
+    paint::from_base64,
+    wire::tell,
+};
 use serde_json::json;
 use std::{
     collections::VecDeque,
@@ -7,24 +11,8 @@ use std::{
     sync::mpsc::{self, RecvTimeoutError, Sender},
     time::Duration,
 };
-use windows::{
-    Win32::{
-        Foundation::WAIT_OBJECT_0,
-        Media::{
-            Audio::{
-                AUDCLNT_SHAREMODE_SHARED, AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM, AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY, IAudioClient, IAudioRenderClient, eConsole, eRender,
-            },
-            Speech::{ISpVoice, SPF_ASYNC, SPF_IS_NOT_XML, SPF_PURGEBEFORESPEAK, SpVoice},
-        },
-        System::{
-            Com::{CLSCTX_ALL, CoCreateInstance},
-            Threading::WaitForSingleObject,
-        },
-    },
-    core::{PCWSTR, Result},
-};
-
-const RATE: u32 = 24_000;
+/// So many numbers a second go to the loudspeaker.
+pub const RATE: u32 = 24_000;
 
 enum Do {
     Speak { text: String, rate: f64, rings: usize },
@@ -83,48 +71,6 @@ fn ring(times: usize) -> Vec<f32> {
     out
 }
 
-/// The loudspeaker. It closes when it is dropped, and is silent at once.
-struct Out {
-    client: IAudioClient,
-    to: IAudioRenderClient,
-    room: u32,
-    runs: bool,
-}
-
-impl Out {
-    fn open() -> Result<Self> {
-        unsafe {
-            let client: IAudioClient = line::devices()?.GetDefaultAudioEndpoint(eRender, eConsole)?.Activate(CLSCTX_ALL, None)?;
-            client.Initialize(AUDCLNT_SHAREMODE_SHARED, AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM | AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY, 2_000_000, 0, &line::format(RATE), None)?;
-            Ok(Self { to: client.GetService()?, room: client.GetBufferSize()?, client, runs: false })
-        }
-    }
-    /// True while something of it can still be heard.
-    fn fill(&mut self, from: &mut VecDeque<f32>) -> Result<bool> {
-        unsafe {
-            let still = self.client.GetCurrentPadding()?;
-            let n = (self.room - still).min(from.len() as u32);
-            if n > 0 {
-                let p = self.to.GetBuffer(n)?.cast::<f32>();
-                for (i, v) in from.drain(..n as usize).enumerate() {
-                    p.add(i).write(v);
-                }
-                self.to.ReleaseBuffer(n, 0)?;
-                if !self.runs {
-                    self.client.Start()?;
-                    self.runs = true;
-                }
-            }
-            Ok(still + n > 0)
-        }
-    }
-}
-impl Drop for Out {
-    fn drop(&mut self) {
-        let _ = unsafe { self.client.Stop() };
-    }
-}
-
 #[derive(Default)]
 struct Now {
     /// The text of the natural voice that is being read. Parts of this one or of an older one are not wanted once it is over.
@@ -133,9 +79,9 @@ struct Now {
     sound: VecDeque<f32>,
     last: bool,
     out: Option<Out>,
-    /// To be said by the voice of Windows as soon as it has rung.
+    /// To be said by the voice of the system as soon as it has rung.
     then: Option<(String, f64)>,
-    voice: Option<ISpVoice>,
+    voice: Option<Voice>,
     says: bool,
 }
 
@@ -156,9 +102,7 @@ impl Now {
         self.over = self.over.max(self.id);
         self.sound.clear();
         (self.out, self.then, self.last) = (None, None, false);
-        if let Some(v) = self.voice.take() {
-            let _ = unsafe { v.Speak(PCWSTR::null(), SPF_PURGEBEFORESPEAK.0 as u32, None) };
-        }
+        self.voice = None;
     }
 
     fn does(&mut self, d: Do) {
@@ -197,13 +141,13 @@ impl Now {
     fn goes_on(&mut self) {
         if self.out.is_none() && !self.sound.is_empty() {
             match Out::open() {
-                Ok(o) => self.out = Some(o),
+                Some(o) => self.out = Some(o),
                 // Without a loudspeaker nobody hears anything, and the answer is on the screen as well.
-                Err(_) => self.sound.clear(),
+                None => self.sound.clear(),
             }
         }
         let still = match &mut self.out {
-            Some(o) => o.fill(&mut self.sound).unwrap_or_else(|_| {
+            Some(o) => o.fill(&mut self.sound).unwrap_or_else(|| {
                 // It was unplugged. The next round opens the one that is the usual one now.
                 self.out = None;
                 !self.sound.is_empty()
@@ -215,26 +159,15 @@ impl Now {
         }
         self.out = None;
         if let Some((text, rate)) = self.then.take() {
-            self.voice = speaks(&text, rate).ok();
+            self.voice = Voice::speak(&text, rate);
         }
-        if let Some(v) = &self.voice && unsafe { WaitForSingleObject(v.SpeakCompleteEvent(), 0) } != WAIT_OBJECT_0 {
+        if self.voice.as_mut().is_some_and(|v| !v.done()) {
             return;
         }
         self.voice = None;
         self.last = false;
         self.over = self.over.max(self.id);
         self.told(false);
-    }
-}
-
-fn speaks(text: &str, rate: f64) -> Result<ISpVoice> {
-    let wide: Vec<u16> = text.encode_utf16().chain([0]).collect();
-    unsafe {
-        let v: ISpVoice = CoCreateInstance(&SpVoice, None, CLSCTX_ALL)?;
-        // Ten steps are three times as fast.
-        v.SetRate((rate.max(0.1).log(3.0) * 10.0).round().clamp(-10.0, 10.0) as i32)?;
-        v.Speak(PCWSTR(wide.as_ptr()), (SPF_ASYNC.0 | SPF_IS_NOT_XML.0) as u32, None)?;
-        Ok(v)
     }
 }
 

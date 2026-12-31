@@ -183,6 +183,26 @@ fn does(app: &Arc<App>, v: &Value) -> Result<Value, String> {
     })
 }
 
+/// `write <folder>`: writes down each recording whose path comes in a line, with the speech model in that folder. It is fetched
+/// when it is not there.
+pub fn write(dir: &str) -> Result<(), String> {
+    use super::{local, web::Net};
+    let h = local::Hearing::new(dir.as_ref(), Arc::new(local::files(std::env::consts::OS, std::env::consts::ARCH)), Arc::new(Net), |_| {});
+    if !h.state().hears {
+        h.install();
+    }
+    let s = h.state();
+    if !s.hears {
+        return Err(s.error);
+    }
+    for l in std::io::stdin().lines().map_while(Result::ok) {
+        let text = std::fs::read(l).map_err(|e| e.to_string()).and_then(|wav| h.write(&wav, "en", &Cut::default()).map_err(|e| format!("{e:?}")))?;
+        put(&json!({ "text": text, "wakes": crate::mind::heard::wakes(&text) }));
+    }
+    h.stop();
+    Ok(())
+}
+
 /// Uses every part once, and says what works. It moves nothing, sends nothing and saves no picture.
 pub fn check(app: &Arc<App>) -> (bool, Value) {
     let (mut ok, mut all) = (true, json!({}));
@@ -201,6 +221,8 @@ pub fn check(app: &Arc<App>) -> (bool, Value) {
     step("interface", &|| if app.pane.ask(&[json!("seen")])["buttons"].is_array() { Ok("ready".into()) } else { Err("the panel did not appear".into()) });
     step("glass", &|| Ok(if app.live.see(|s| s.glass) && !super::pc::solid() { "real blur behind the panel" } else { "not available on this system, the panel is solid instead" }.into()));
     step("input control", &|| match app.hands().windows().len() {
+        // The desktop itself is no window there.
+        0 if cfg!(target_os = "macos") => Ok("ready, no window is open".into()),
         0 => Err("no windows were listed".into()),
         n => Ok(format!("ready, {n} windows")),
     });

@@ -3,9 +3,10 @@
 // node test/e2e/whole.mjs <program> [voice.wav] [part of a name|another]
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { lines, openBench as open, person as somebody, wayland, windows } from './desk.mjs';
 
 const [program, wav = '', only = ''] = process.argv.slice(2);
 const shots = resolve('test/e2e/output');
@@ -19,30 +20,12 @@ async function until(what, probe, ms = 8000) {
     await sleep(15);
   }
 }
-function lines(child, on) {
-  let rest = '';
-  child.stdout.setEncoding('utf8').on('data', (d) => {
-    const all = (rest + d).split(/\r?\n/);
-    rest = all.pop();
-    all.filter(Boolean).forEach(on);
-  });
-}
-
-// ---- The person at the desk ------------------------------------------------------------------------------------------
-const desk = spawn('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', 'test/e2e/person.ps1'], { stdio: ['pipe', 'pipe', 'inherit'] });
-const answers = [];
-lines(desk, (l) => answers.shift()?.(JSON.parse(l)));
-const there = new Promise((r) => answers.push(r));
-const person = (what) => new Promise((ok, no) => {
-  answers.push((v) => (v?.error ? no(new Error(v.error)) : ok(v)));
-  desk.stdin.write(`${what}\n`);
-});
-
 // ---- The window it works in --------------------------------------------------------------------------------------------
 const events = [];
 let bench;
 async function openBench() {
-  bench = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-STA', '-Command', readFileSync('test/e2e/target.ps1', 'utf8')], { windowsHide: true, stdio: ['ignore', 'pipe', 'inherit'] });
+  bench = open();
+  bench.on('exit', (code, signal) => errors.push(`the test bench ended with ${code ?? signal}`));
   lines(bench, (l) => l.startsWith('{') && events.push(JSON.parse(l)));
   return (await until('test bench', () => last('ready'), 20_000)).data;
 }
@@ -50,11 +33,12 @@ const last = (event) => events.findLast((e) => e.event === event);
 const count = (event, data) => events.filter((e) => e.event === event && (data === undefined || e.data === data)).length;
 
 // ---- Glyphs ----------------------------------------------------------------------------------------------------------------
-const began = Date.now(), errors = [], opened = [], chats = [], clips = [];
+const began = Date.now(), errors = [], traces = [], opened = [], chats = [], clips = [];
 let steps = [], writes = '', cuts = 0, asked = 0;
-const app = spawn(program, ['proof', mkdtempSync(join(tmpdir(), 'glyphs-e2e-'))], { stdio: ['pipe', 'pipe', 'pipe'], env: { ...process.env, ...(wav && { GLYPHS_SOUND: resolve(wav) }) } });
+const person = await somebody(program);
+const app = spawn(program, ['proof', mkdtempSync(join(tmpdir(), 'glyphs-e2e-'))], { stdio: ['pipe', 'pipe', 'pipe'], env: { ...process.env, ...((wayland || process.platform === 'darwin') && { GLYPHS_TRACE: '1' }), ...(wav && { GLYPHS_SOUND: resolve(wav) }) } });
 let half = '';
-app.stderr.setEncoding('utf8').on('data', (d) => { const all = (half + d).split(/\r?\n/); half = all.pop(); errors.push(...all.filter(Boolean)); });
+app.stderr.setEncoding('utf8').on('data', (d) => { const all = (half + d).split(/\r?\n/); half = all.pop(); for (const l of all.filter(Boolean)) (l.startsWith('wayland:') ? traces : errors).push(l); });
 let over = null;
 app.on('exit', (code, signal) => { over = `${code ?? signal}`; for (const w of waiting.values()) w.no(new Error(`Glyphs ended with ${over}`)); });
 const waiting = new Map();
@@ -110,6 +94,7 @@ const results = [];
 async function check(name, run) {
   if (over || (only && !only.split('|').some((o) => name.includes(o)))) return;
   const t = Date.now();
+  traces.length = 0;
   try {
     const note = await run();
     results.push(true);
@@ -117,21 +102,24 @@ async function check(name, run) {
   } catch (e) {
     results.push(false);
     const s = await state().catch((x) => ({ error: x.message }));
-    console.log(`FAIL  ${name}\n      ${e.message.split('\n').slice(0, 12).join('\n      ')}\n      state: ${JSON.stringify({ phase: s.phase, status: s.status, question: s.question, voice: s.voice, rects: s.rects, messages: s.messages?.slice(-3).map((m) => m.text.slice(0, 600)), error: s.error })}\n      said: ${errors.slice(-6).join(' | ')}`);
+    try { copyFileSync(join(shots, 'what-the-model-sees.jpg'), join(shots, `failed-${String(results.length).padStart(2, '0')}-seen.jpg`)); } catch { /* it has seen nothing */ }
+    if (!windows) await person(`shot ${join(shots, `failed-${String(results.length).padStart(2, '0')}.jpg`)}`).catch(() => {});
+    console.log(`FAIL  ${name}\n      ${e.message.split('\n').slice(0, 12).join('\n      ')}\n${traces.slice(-14).map((l) => `      ${l.slice(0, 400)}\n`).join('')}      state: ${JSON.stringify({ phase: s.phase, status: s.status, question: s.question, voice: s.voice, rects: s.rects, messages: s.messages?.slice(-3).map((m) => m.text.slice(0, 600)), error: s.error })}\n      said: ${errors.slice(-6).join(' | ')}`);
   }
 }
-const finish = (code) => { for (const p of [app, bench, desk]) p?.kill(); process.exit(code); };
-setTimeout(() => { console.log(`FAIL  the run took too long; ${errors.slice(-8).join(' | ')}`); finish(2); }, 170_000).unref();
+const finish = (code) => { for (const p of [app, bench, person]) p?.kill(); process.exit(code); };
+setTimeout(() => { console.log(`FAIL  the run took too long; ${errors.slice(-8).join(' | ')}`); finish(2); }, windows ? 170_000 : 280_000).unref();
 
-await there;
-await until('the panel', async () => { const s = await state(); return s.visible && s.rects.length; }, 15_000);
+await until('the panel', async () => { const s = await state(); return s.visible && s.rects[0]?.height; }, 15_000);
 console.log(`the panel was there after ${Date.now() - began} ms`);
 await sleep(400);
 
 await check('first run: it asks for Claude, and opens things even before that', async () => {
   assert.match((await panel('seen')).hint, /Connect Claude to start/);
   const s = await state();
-  assert.deepEqual([s.claude.status, s.local.status, s.glass], ['absent', 'absent', true]);
+  // The speech model is not made for a Mac with Intel.
+  assert.deepEqual([s.claude.status, s.local.status], ['absent', process.platform === 'darwin' && process.arch === 'x64' ? 'unsupported' : 'absent']);
+  if (process.platform !== 'linux') assert.ok(s.glass, 'the system does not blur what is behind the panel');
   await save('panel-first-run');
   await ask('send', { text: 'open google docs in my browser' });
   await idle();
@@ -190,6 +178,20 @@ await check('the settings close, and nothing of them stays', async () => {
   await until('them to be closed', async () => !(await state()).settings);
 });
 
+if (wayland) await check('the desktop gives its permission', async () => {
+  let all, control;
+  // The keys that answer the question may come before all of it is there. Then it is asked once more, as anybody would.
+  for (let n = 0; n < 2 && !/granted|not-needed/.test(control?.status); n++) {
+    let done = false;
+    const asked = ask('call', { side: 'settings', what: 'permissions:request', with: ['control'] }).finally(() => { done = true; });
+    for (let i = 0; i < 8 && !done; i++) { await sleep(1500); if (!done) await person('allow'); }
+    all = await Promise.race([asked, sleep(4000)]) ?? [];
+    control = all.find((p) => p.id === 'control');
+  }
+  assert.match(control?.status ?? '', /granted|not-needed/, JSON.stringify(all));
+  return all.map((p) => `${p.id}: ${p.status}`).join(', ');
+});
+
 const ready = await openBench();
 await sleep(300);
 await set({ ink: '#ff4f00', control: { cursorSpeed: 'natural' } }); // a colour that is nowhere else on the screen
@@ -205,8 +207,9 @@ await check('sees and clicks something that has no name, by looking only', async
   return `picture ${width} px wide, landed ${off.toFixed(1)} px from centre`;
 });
 await check('its own windows are invisible to the model', async () => {
-  const { orange } = await seen(chats.at(-1));
-  assert.ok(orange < 12, `${orange} orange pixels found`);
+  const { orange, spot, w, h } = await seen(chats.at(-1));
+  // A Wayland desktop shows them to everybody, so there only the panel is covered.
+  assert.ok(orange < (wayland ? 400 : 12), `${orange} orange pixels found${spot ? `, from ${spot.slice(0, 2)} to ${spot.slice(2)} of ${w} x ${h}` : ''}`);
 });
 
 const message = 'Hello from Glyphs! ñ é 漢字 🎉 "quotes" & <tags>';
@@ -265,24 +268,42 @@ await check('refuses to type into a password field', async () => {
 await check('scrolls and uses shortcuts', async () => {
   await task('Look through the list',
     async (m) => {
-      const d = await findDot(m), k = d.w / m.seen.view.width; // The list is 200 pixels below the square.
-      return { text: 'Scroll down.', calls: [['scroll', { x: ((d.x - 300 * k) / d.w) * 1000, y: ((d.y + 200 * k) / d.h) * 1000, direction: 'down', amount: 6 }]] };
+      const d = await findDot(m), k = d.w / m.seen.view.width; // The list is below the square, and on a small Mac not much of it above the Dock.
+      return { text: 'Scroll down.', calls: [['scroll', { x: ((d.x - 300 * k) / d.w) * 1000, y: ((d.y + (process.platform === 'darwin' && (await ask('screens'))[0].pixels.height < 900 ? 130 : 200) * k) / d.h) * 1000, direction: 'down', amount: 6 }]] };
     },
-    () => ({ calls: [['click', { called: 'To' }], ['press_keys', { keys: ['ctrl+a', 'delete'] }]] }), () => ({ text: 'Done.' }));
+    () => ({ calls: [['click', { called: 'To' }], ['press_keys', { keys: [process.platform === 'darwin' ? 'cmd+a' : 'ctrl+a', 'delete'] }]] }), () => ({ text: 'Done.' }));
   await idle();
   await until('the list to scroll', () => (last('scrolled')?.data ?? 0) > 5, 1000);
   await until('the field to be empty', () => last('to')?.data === '', 3000);
 });
 await check('a nudge of the mouse makes it wait, then it carries on', async () => {
   const before = count('dot');
-  await task('Click the square again', clickDot, (m) => { assert.match(m.told, /moved the mouse|moving the mouse/); return clickDot(m); }, () => ({ text: 'Got it.' }));
+  await task('Click the square again', clickDot, (m) => { assert.match(m.told, wayland ? /moved the mouse|moving the mouse|handed control back/ : /moved the mouse|moving the mouse/); return clickDot(m); },
+    // On Wayland word of the nudge can come late. Then Claude hears that nothing was clicked, and does it again.
+    async (m) => { await sleep(100); if (count('dot') > before) return { text: 'Got it.' }; assert.match(m.told.slice(-300), /mouse|handed control back|[Nn]ot clicked/); return clickDot(m); }, () => ({ text: 'Got it.' }));
   await until('it to act', async () => (await phase()) === 'acting');
   await person('nudge');
-  await until('it to give way', async () => (await phase()) === 'yielding' || steps.length <= 1);
+  await until('it to give way', async () => ['yielding', 'user'].includes(await phase()) || steps.length <= 1);
+  // Some Wayland desktops do not say where the pointer is. Then it cannot be told from a key, and the user has control.
+  if (wayland) await until('it to go on', async () => { const s = await state(); if (s.phase === 'user') await panel('press', 'Hand back'); return !s.running; }, 20_000);
   await idle();
   assert.equal(await lastText(), 'Got it.');
   assert.equal(count('dot'), before + 1);
 });
+/** GNOME and KDE only tell that somebody is there, so one short press can drown in what Glyphs types itself. */
+const vague = ['gnome', 'kde'].includes(wayland);
+async function insist(key) {
+  for (let n = 1; ; n++) {
+    await person(key);
+    if (!vague) await until('user control', async () => (await phase()) === 'user');
+    else for (const end = Date.now() + 170; Date.now() < end && (await phase()) !== 'user';) await sleep(5);
+    if ((await phase()) === 'user') return n;
+    if (n < 6) continue;
+    // A desktop that is late with everything tells of the last one later, too.
+    await until('user control', async () => (await phase()) === 'user', 1000).catch(() => { throw new Error('six presses were not noticed'); });
+    return n;
+  }
+}
 await check('a key press takes control at once, mid-word; Hand back resumes', async () => {
   const start = count('body');
   await set({ control: { typingDelayMs: 20 } });
@@ -290,9 +311,10 @@ await check('a key press takes control at once, mid-word; Hand back resumes', as
     (m) => { assert.match(m.told, /handed control back/); return { text: 'You stopped me part way.' }; });
   await until('typing', () => count('body') > start + 25);
   const t = Date.now();
-  await person('key 135');
-  await until('user control', async () => (await phase()) === 'user');
-  const took = Date.now() - t, at = count('body');
+  const presses = await insist('key shift');
+  const took = Date.now() - t;
+  await sleep(80); // what was typed before that is still on its way
+  const at = count('body');
   await sleep(350);
   assert.ok(count('body') - at <= 2, `${count('body') - at} more characters arrived`);
   await save('panel-you-have-control');
@@ -300,16 +322,24 @@ await check('a key press takes control at once, mid-word; Hand back resumes', as
   await idle();
   assert.equal(await lastText(), 'You stopped me part way.');
   await set({ control: { typingDelayMs: 6 } });
-  return `locked and shown within ${took} ms`;
+  return `locked and shown within ${took} ms${vague ? `, ${presses} presses` : ''}`;
 });
 await check('Esc twice stops everything', async () => {
   const start = count('body');
-  await task('Type forever', () => ({ calls: [['click', { called: 'Message body' }], ['type_text', { text: 'xyz '.repeat(400) }]] }));
+  await task('Type forever', () => ({ calls: [['click', { called: 'Message body' }], ['type_text', { text: 'xyz '.repeat(400) }]] }), async () => { await sleep(1500); return { text: 'Too late.' }; });
   await until('typing', () => count('body') > start + 20);
-  await person('key 27');
+  if (vague) {
+    // There no app hears which key it was, so any key takes control at once, and the button stops it.
+    const n = await insist('key escape');
+    await ask('call', { side: 'panel', what: 'agent:stop' });
+    await idle();
+    assert.match(await lastText(), /^Stopped/);
+    return `in the hands of the user after ${n} presses`;
+  }
+  await person('key escape');
   await sleep(60);
   const t = Date.now();
-  await person('key 27');
+  await person('key escape');
   await idle();
   const took = Date.now() - t, at = count('body');
   await sleep(300);
@@ -339,7 +369,8 @@ await check('clicks through its own panel when it is in the way', async () => {
   const [n] = (await state()).rects;
   assert.ok(ready.dotX > n.x && ready.dotX < n.x + n.width && ready.dotY > n.y && ready.dotY < n.y + n.height, `the panel is not covering the square: ${JSON.stringify([r, n, ready])}`);
   const before = count('dot');
-  await task('Click the square under you', clickDot, () => ({ text: 'Done.' }));
+  // Wayland cannot take a picture without the panel, so there it looks behind it first.
+  await task('Click the square under you', ...(wayland ? [() => ({ calls: [['look', {}]] })] : []), clickDot, (m) => ({ text: `Done. ${count('dot') === before ? m.told.slice(-400) : ''}` }));
   await idle();
   await move(r.x - n.x, r.y - n.y);
   assert.equal(count('dot'), before + 1);
@@ -387,6 +418,7 @@ await check('a part that is ended comes back', async () => {
 });
 await check('draws on the screen to teach', async () => {
   await set({ privacy: { visibleInRecordings: true } });
+  let after;
   await task('Show me how to send this', async (m) => {
     const d = await findDot(m), k = d.w / m.seen.view.width, at = (x, y, w, h) => ({ x: ((d.x + x * k) / d.w) * 1000, y: ((d.y + y * k) / d.h) * 1000, width: ((w * k) / d.w) * 1000, height: ((h * k) / d.h) * 1000 });
     return { text: 'Show where to send it.', calls: [
@@ -394,13 +426,15 @@ await check('draws on the screen to teach', async () => {
       ['draw', { shapes: [{ kind: 'box', ...at(-680, -398, 740, 34), label: 'Who it goes to' }, { kind: 'circle', ...at(-680, -70, 190, 42), label: 'Press this when you are ready' }] }],
       ['wait', { seconds: 2 }],
     ] };
-  }, () => ({ text: 'Want me to send it for you?' }));
+  }, (m) => { after = m; return { text: 'Want me to send it for you?' }; });
   await until('the drawing', async () => /Wait/.test((await state()).status));
   await sleep(1300);
-  await person(`shot ${join(shots, 'desktop-teaching.jpg')}`);
-  const { orange } = await person(`look ${join(shots, 'desktop-teaching.jpg')}`);
+  // The newest GNOME cannot save one in a container. What Claude gets comes from the desktop as well, and shows it now.
+  const taken = await person(`shot ${join(shots, 'desktop-teaching.jpg')}`).then(() => true, (e) => { if (wayland !== 'gnome') throw e; });
   await idle();
+  const { orange } = taken ? await person(`look ${join(shots, 'desktop-teaching.jpg')}`) : await seen(after);
   assert.equal(await lastText(), 'Want me to send it for you?');
+  if (errors.some((l) => /nothing can be shown here/.test(l))) return 'an older Xwayland, where every click would land on it';
   assert.ok(orange > 300, `only ${orange} orange pixels on the screen`);
 });
 await check('light appearance', async () => {

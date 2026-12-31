@@ -21,8 +21,7 @@ case $kind in
 esac
 case $kind in
   deb|rpm|pacman)
-    stat -c '%A %U %n' /opt/Glyphs/chrome-sandbox /usr/bin/glyphs; cat /opt/Glyphs/package.txt
-    [ "$(stat -c %a%u /opt/Glyphs/chrome-sandbox)" = 47550 ] || { echo 'FAIL  the sandbox is not set up'; bad=1; }
+    ls -l /opt/Glyphs /usr/bin/glyphs; cat /opt/Glyphs/package.txt
     try /usr/bin/glyphs --self-check
     # What the updater does: the same version once more, and then away with it.
     case $kind in
@@ -31,7 +30,17 @@ case $kind in
       pacman) pacman -U --noconfirm "$out/Glyphs-linux-$arch.pkg.tar.zst" > /tmp/up.txt 2>&1 ;;
     esac && echo 'ok    updated' || { cat /tmp/up.txt; bad=1; }
     case $kind in deb) dpkg -r glyphs ;; rpm) rpm -e glyphs ;; pacman) pacman -R --noconfirm glyphs ;; esac > /tmp/away.txt 2>&1 || { cat /tmp/away.txt; bad=1; }
-    gone ;;
+    gone
+    # The version with Electron updates itself like this, without anything that would be fetched.
+    if ls release/before.* > /dev/null 2>&1; then
+      { case $kind in
+        deb) apt-get install -qy --no-install-recommends ./release/before.deb && dpkg -i "$out/Glyphs-linux-$arch.deb" ;;
+        rpm) { command -v dnf > /dev/null && dnf install -qy --nogpgcheck ./release/before.rpm || zypper -nq install --allow-unsigned-rpm ./release/before.rpm; } && rpm -U --nosignature --force "$out/Glyphs-linux-$arch.rpm" ;;
+        pacman) pacman -U --noconfirm release/before.pkg.tar.zst && pacman -U --noconfirm "$out/Glyphs-linux-$arch.pkg.tar.zst" ;;
+      esac; } > /tmp/over.txt 2>&1 && echo 'ok    updated from the one with Electron' || { echo 'FAIL  the update from the one with Electron'; tail -15 /tmp/over.txt; bad=1; }
+      echo "left in the folder: $(ls /opt/Glyphs | tr '\n' ' ')"
+      try /usr/bin/glyphs --self-check
+    fi ;;
   AppImage) cp "$out/Glyphs-linux-$arch.AppImage" /home/tester/Glyphs.AppImage; chown tester /home/tester/Glyphs.AppImage; chmod 755 /home/tester/Glyphs.AppImage
     try /home/tester/Glyphs.AppImage --self-check ;;
   folder) if [ "$what" = "linux-$arch-folder" ]; then

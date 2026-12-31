@@ -93,7 +93,7 @@ const VOICES: [(&str, &str); 10] = [
     ("am_puck", "Puck"),
     ("bf_emma", "Emma, British"),
     ("bm_george", "George, British"),
-    ("system", "The one of Windows"),
+    ("system", if cfg!(windows) { "The one of Windows" } else if cfg!(target_os = "macos") { "The one of macOS" } else { "The one of the system" }),
 ];
 const LANGUAGES: [(&str, &str); 15] = [
     ("", "Find out by itself"),
@@ -134,15 +134,30 @@ fn capital(s: &str) -> String {
     c.next().map_or(String::new(), |f| f.to_uppercase().chain(c).collect())
 }
 
+const MAC: bool = cfg!(target_os = "macos");
+/// "CommandOrControl+Shift+Space" the way it stands on the keyboard.
+pub fn keys_shown(shortcut: &str) -> String {
+    shortcut.split('+').map(|k| match k {
+        "CommandOrControl" if MAC => "⌘",
+        "CommandOrControl" | "Control" => "Ctrl",
+        k => k,
+    }).collect::<Vec<_>>().join(" + ")
+}
+
 /// `{"a":{"b":v}}` from "a/b".
 pub fn patch(path: &str, v: Value) -> Value {
     path.rsplit('/').fold(v, |v, key| json!({ key: v }))
 }
 
+/// Whether a key can be held to talk: nobody misses these while they write.
+pub fn can_talk(code: &str) -> bool {
+    matches!(code, "ControlRight" | "Insert" | "Pause" | "ScrollLock") || (MAC && code == "AltRight") || code.strip_prefix('F').and_then(|n| n.parse::<u8>().ok()).is_some_and(|n| (1..=24).contains(&n))
+}
+
 pub fn key_name(code: &str) -> String {
     match code {
         "" | "ControlRight" => "Right Ctrl".into(),
-        "AltRight" => "Right Alt".into(),
+        "AltRight" => if MAC { "Right Option" } else { "Right Alt" }.into(),
         "ScrollLock" => "Scroll Lock".into(),
         c => c.into(),
     }
@@ -317,8 +332,8 @@ impl Facts {
 
     fn voice(&self) -> Vec<Item> {
         let mut all: Vec<Item> = self.speech().into_iter().collect();
-        all.push(row("Hold to talk", "In any app. It can be right Ctrl, F1 to F24, Insert, Pause or Scroll Lock.", Control::Key(key_name(self.set("voice/key")), "Press a key")));
-        all.push(self.switch("voice/wake", "Come when I say “Hey Glyphs, wake up”", "Only while it is in the system tray. The microphone stays open there to listen for it, and nothing leaves this computer."));
+        all.push(row("Hold to talk", format!("In any app. It can be {}right Ctrl, F1 to F24, Insert, Pause or Scroll Lock.", if MAC { "right Option, " } else { "" }), Control::Key(key_name(self.set("voice/key")), "Press a key")));
+        all.push(self.switch("voice/wake", "Come when I say “Hey Glyphs, wake up”", if MAC { "Only while it is in the menu bar. The microphone stays open there to listen for it, and nothing leaves this computer." } else { "Only while it is in the system tray. The microphone stays open there to listen for it, and nothing leaves this computer." }));
         all.push(self.pick("voice/speak", "Speak aloud", "", [("off", "Never"), ("answers", "Answers and questions"), ("everything", "Everything it says")]));
         let s = &self.state["speaker"];
         let (status, done, total) = (text(s, "/status"), number(s, "/done"), number(s, "/total"));
@@ -414,11 +429,13 @@ impl Facts {
             let mut with = vec![Control::Fixed(says.into(), tone)];
             let ask = text(p, "/ask");
             if !ask.is_empty() || matches!(status, "denied" | "unknown") {
-                with.push(Control::Button(if ask.is_empty() { "Open system settings" } else { ask }.into(), false, Act::Call("permissions:request", vec![p["id"].clone()])));
+                with.push(Control::Button(if !ask.is_empty() { ask } else if MAC { "Allow" } else { "Open system settings" }.into(), false, Act::Call("permissions:request", vec![p["id"].clone()])));
             }
             Item::Row { name: text(p, "/title").into(), hint: text(p, "/why").into(), with }
         }).collect();
-        items.push(Item::Lead("Glyphs cannot control windows that run as administrator. Windows does not allow it.".into()));
+        if cfg!(windows) {
+            items.push(Item::Lead("Glyphs cannot control windows that run as administrator. Windows does not allow it.".into()));
+        }
         let now = if rights.is_empty() {
             words("")
         } else if rights.iter().any(|p| text(p, "/status") == "denied") {
@@ -426,14 +443,24 @@ impl Facts {
         } else {
             words("All fine")
         };
-        all.push(Item::Fold { id: "permissions", title: "Permissions".into(), now, items });
+        // Where every app may do everything, there is nothing to say.
+        if !items.is_empty() {
+            all.push(Item::Fold { id: "permissions", title: "Permissions".into(), now, items });
+        }
         all.push(Item::Fold {
             id: "more-privacy",
             title: "More".into(),
             now: words(""),
             items: vec![
                 Item::Row { name: "History folder".into(), hint: "Also notes why Claude could not answer, without anything you said.".into(), with: vec![button("Open", "history:open"), button("Delete all", "history:clear")] },
-                self.switch("privacy/visibleInRecordings", "Show Glyphs in recordings", "Screen recorders and calls see it then, and so does Claude."),
+                // No Linux desktop can keep a window from other programs, and not every recorder on a Mac holds to it.
+                if cfg!(target_os = "linux") {
+                    self.switch("privacy/visibleInRecordings", "Show Glyphs to Claude", "Screen recorders and calls on Linux always see it.")
+                } else if MAC {
+                    self.switch("privacy/visibleInRecordings", "Show Glyphs in recordings", "Claude sees it then, too. Some screen recorders always do.")
+                } else {
+                    self.switch("privacy/visibleInRecordings", "Show Glyphs in recordings", "Screen recorders and calls see it then, and so does Claude.")
+                },
             ],
         });
         all
@@ -448,7 +475,7 @@ impl Facts {
         }
         let (loading, here) = (status == "loading", matches!(status, "found" | "ready"));
         let by = if by_hand {
-            "The system asks for your password. "
+            if MAC { "macOS asks for its permissions once more afterwards. " } else { "The system asks for your password. " }
         } else if yes(&self.settings, "/autoUpdate") && error.is_empty() && status == "ready" {
             "It installs itself once you are not using it. "
         } else {
@@ -495,21 +522,26 @@ impl Facts {
     }
 
     fn app(&self) -> Vec<Item> {
-        let shortcut: Vec<String> = self.set("shortcut").split('+').map(|k| if k == "CommandOrControl" || k == "Control" { "Ctrl".into() } else { k.to_owned() }).collect();
         let on_off = [("on", "On"), ("system", "Match the system"), ("off", "Off")];
         let ink = |path: &str| Rgba::parse(self.set(path)).or_else(|| Rgba::parse(self.set("ink"))).unwrap_or(Rgba::hex(0x8b3dff));
         let mut all = self.updates();
         all.extend([
-            row("Shortcut", "Opens the panel, or stops a running task.", Control::Key(shortcut.join(" + "), "Press the new keys")),
-            self.switch("startup", "Start with Windows", ""),
+            row("Shortcut", "Opens the panel, or stops a running task.", Control::Key(keys_shown(self.set("shortcut")), "Press the new keys")),
+            self.switch("startup", if cfg!(windows) { "Start with Windows" } else { "Start with the computer" }, ""),
             self.pick("theme", "Appearance", "", [("system", "Match the system"), ("light", "Light"), ("dark", "Dark")]),
             self.pick("motion", "Animations", "", on_off),
             Item::Fold { id: "ink", title: "Accent colour".into(), now: Now::Dot(ink("ink")), items: vec![Item::Inks(false)] },
             Item::Fold { id: "cursorInk", title: "Cursor colour".into(), now: Now::Dot(ink("cursorInk")), items: vec![Item::Inks(true)] },
-            row("Quit Glyphs", "The cross on the panel only puts it in the system tray.", button("Quit", "app:quit")),
+            row("Quit Glyphs", if MAC { "The cross on the panel only puts it in the menu bar." } else { "The cross on the panel only puts it in the system tray." }, button("Quit", "app:quit")),
         ]);
         if yes(&self.state, "/installed") {
-            all.push(row("Uninstall Glyphs", "Asks you once more first, and whether your settings should go, too.", button("Uninstall", "app:uninstall")));
+            all.push(if cfg!(windows) {
+                row("Uninstall Glyphs", "Asks you once more first, and whether your settings should go, too.", button("Uninstall", "app:uninstall"))
+            } else {
+                let with = [("Keep settings", false), ("Remove all", true)].map(|(name, all)| Control::Button(name.into(), false, Act::Call("app:uninstall", vec![json!(all)]))).into();
+                let ask = Item::Row { name: "Take Glyphs off this computer?".into(), hint: "It closes right away. Your settings can stay for the next time.".into(), with };
+                Item::Fold { id: "uninstall", title: "Uninstall Glyphs".into(), now: words(""), items: vec![ask] }
+            });
         }
         all
     }

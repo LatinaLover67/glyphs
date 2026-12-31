@@ -1,4 +1,4 @@
-//! For the test that compares these rules with the ones they were made from: one question a line, one answer a line.
+//! Compares these rules with what is known to be right: a question and its answer in every line of tests/rules.txt.
 use super::{
     aloud, bars, calls, heard, js, keys, lessons, models, named, pattern, places,
     prefs::Prefs,
@@ -8,7 +8,6 @@ use super::{
 };
 use serde::{Serialize, de::DeserializeOwned};
 use serde_json::{Value, json};
-use std::io::{BufRead, Write};
 
 struct Test;
 
@@ -184,12 +183,30 @@ fn answer(f: &str, a: &[Value]) -> Result<Value, String> {
     })
 }
 
-pub fn run() -> Result<(), String> {
-    let mut out = std::io::BufWriter::new(std::io::stdout().lock());
-    for line in std::io::stdin().lock().lines() {
-        let q: Value = serde_json::from_str(&line.map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
-        let a = answer(q[0].as_str().unwrap_or(""), q[1].as_array().map_or(&[], Vec::as_slice)).unwrap_or_else(|e| json!({"wrong": e}));
-        writeln!(out, "{a}").map_err(|e| e.to_string())?;
+/// Whole numbers and others are the same to whoever reads them, and so is the kind of space in "5:00 PM".
+fn plain(v: Value) -> Value {
+    match v {
+        Value::Number(n) => json!(n.as_f64()),
+        Value::String(s) => s.replace(['\u{202f}', '\u{a0}'], " ").into(),
+        Value::Array(a) => a.into_iter().map(plain).collect(),
+        Value::Object(o) => o.into_iter().map(|(k, v)| (k, plain(v))).collect(),
+        v => v,
     }
-    out.flush().map_err(|e| e.to_string())
+}
+
+#[test]
+fn everything_known_is_still_right() {
+    // The times in it are those of Greenwich.
+    if super::clock::read(0).hour != 0 {
+        return;
+    }
+    let mut wrong = Vec::new();
+    for line in include_str!("../../tests/rules.txt").lines() {
+        let q: Value = serde_json::from_str(line).unwrap();
+        let is = answer(q[0].as_str().unwrap(), q[1].as_array().unwrap()).unwrap_or_else(|e| json!({"wrong": e}));
+        if plain(is.clone()) != plain(q[2].clone()) {
+            wrong.push(format!("{} {}\n  was {}\n  is  {is}", q[0], q[1], q[2]));
+        }
+    }
+    assert!(wrong.is_empty(), "{} are wrong\n{}", wrong.len(), wrong[..wrong.len().min(8)].join("\n"));
 }

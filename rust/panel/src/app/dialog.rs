@@ -5,7 +5,7 @@ use super::{
 };
 use crate::mind::js::re;
 use serde_json::{Value, json};
-use std::sync::{Arc, Mutex, Weak};
+use std::sync::{Arc, Mutex, Weak, atomic::{AtomicU32, Ordering}};
 
 pub trait Around: Send + Sync {
     /// Something was used in it.
@@ -96,6 +96,20 @@ impl Dialog {
         }
         if !was {
             self.load(true);
+            // macOS tells nobody when something was allowed there.
+            if cfg!(target_os = "macos") {
+                static OPENED: AtomicU32 = AtomicU32::new(0);
+                let (me, n) = (self.me.clone(), OPENED.fetch_add(1, Ordering::SeqCst) + 1);
+                std::thread::spawn(move || {
+                    loop {
+                        std::thread::sleep(std::time::Duration::from_secs(2));
+                        let Some(d) = me.upgrade().filter(|d| d.is_open() && OPENED.load(Ordering::SeqCst) == n) else { return };
+                        if let Ok(list) = d.a.call("permissions:list", &[]) {
+                            d.tell("set", json!({ "lists": { "permissions": list } }));
+                        }
+                    }
+                });
+            }
         }
         self.then(&self.out, |d| {
             if !d.is_open() {

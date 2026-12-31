@@ -20,6 +20,10 @@ use std::{
     time::{Duration, Instant},
 };
 
+/// So long the user may think about a question of the system.
+const THINKING_MS: u64 = 130_000;
+/// So long a no of the user counts.
+const NO: Duration = Duration::from_secs(4);
 /// So long the hand of the user has to be at rest.
 const QUIET: Duration = Duration::from_millis(450);
 
@@ -31,6 +35,12 @@ pub trait Around: Send + Sync {
     fn press(&self, at: Point, count: u32, button: Button);
     /// Makes our own panel let the mouse through if it covers one of these. What comes back undoes it.
     fn step_aside(&self, points: &[Point]) -> Box<dyn FnOnce() + Send>;
+    /// Where the mouse has to go first, so that the desktop notices that the panel lets it through.
+    fn past(&self, _: Point) -> Option<Point> {
+        None
+    }
+    /// Our panel has the keyboard, although another app is in front, and gives it back.
+    fn let_go(&self) {}
     /// Waiting for the hand of the user to come to rest.
     fn yields(&self, on: bool);
     /// The user clicked or typed somewhere else.
@@ -38,6 +48,10 @@ pub trait Around: Send + Sync {
     /// Esc twice.
     fn panic(&self);
     fn crashed(&self);
+    /// Which of our windows a question of the desktop belongs to, as Linux names it.
+    fn over(&self) -> String {
+        String::new()
+    }
     fn desktop(&self) -> Desktop {
         desktop::now()
     }
@@ -69,6 +83,8 @@ struct Known {
     typing: bool,
     key: u32,
     fault: Option<String>,
+    /// The desktop did not let us look, and why.
+    refused: Option<(Instant, String)>,
 }
 
 pub struct Hands {
@@ -85,10 +101,14 @@ fn not(why: Why, message: &str) -> NotDone {
 }
 
 impl Hands {
-    pub fn new(helper: PathBuf, a: Arc<dyn Around>) -> Arc<Hands> {
+    pub fn new(helper: PathBuf, dir: PathBuf, a: Arc<dyn Around>) -> Arc<Hands> {
         Hands::with(Kind::new("Input control", move || {
             let mut c = Command::new(&helper);
             c.arg("act");
+            // Where the desktop has to agree, what it said is kept there.
+            if cfg!(unix) {
+                c.arg(&dir);
+            }
             c
         }), a)
     }
@@ -135,7 +155,7 @@ impl Hands {
         let _ = self.part.open();
     }
 
-    fn put(&self, what: Value, most_ms: u64) -> Result<Value, NotDone> {
+    pub fn put(&self, what: Value, most_ms: u64) -> Result<Value, NotDone> {
         let mut m = self.part.put(what, most_ms).map_err(|e| not(Why::Failed, &e))?;
         if m["ok"] == true {
             return Ok(m["value"].take());
@@ -153,6 +173,13 @@ impl Hands {
 
     pub fn arm(&self) -> Result<(), String> {
         self.part.open()?;
+        // The system may have to ask the user first.
+        if cfg!(unix) {
+            let v = self.put(json!({"t": "connect", "ask": true, "over": self.a.over()}), THINKING_MS).map_err(|e| e.message)?;
+            if v["ok"] != true {
+                return Err(v["why"].as_str().unwrap_or("The system did not allow it.").into());
+            }
+        }
         self.k.lock().unwrap().fault = None;
         self.part.tell(&json!({"t": "arm"}));
         self.places();
@@ -160,6 +187,25 @@ impl Hands {
         // It hears everything in order. So with an answer it has either worked, or it has said what is wrong.
         self.put(json!({"t": "cursor"}), 4000).map_err(|e| e.message)?;
         self.k.lock().unwrap().fault.take().map_or(Ok(()), Err)
+    }
+    /// Where the pictures of the screen come from, on a desktop that has to be asked. Somebody who has just said no is not
+    /// asked again right away.
+    pub fn look(&self, ask: bool) -> Result<Value, String> {
+        if let Some((_, why)) = self.k.lock().unwrap().refused.as_ref().filter(|r| r.0.elapsed() < NO) {
+            return Err(why.clone());
+        }
+        let v = self.put(json!({"t": "connect", "ask": ask, "over": self.a.over()}), THINKING_MS).map_err(|e| e.message)?;
+        if v["ok"] != true {
+            let why = v["why"].as_str().filter(|w| !w.is_empty()).unwrap_or("The desktop has not allowed Glyphs to look at the screen.").to_owned();
+            if ask {
+                self.k.lock().unwrap().refused = Some((Instant::now(), why.clone()));
+            }
+            return Err(why);
+        }
+        self.put(json!({"t": "screen"}), 8000).map_err(|e| e.message)
+    }
+    pub fn blind(&self) {
+        self.part.tell(&json!({"t": "blind"}));
     }
     pub fn disarm(&self) {
         self.part.tell(&json!({"t": "disarm"}));
@@ -206,6 +252,13 @@ impl Hands {
     }
     /// What is typed goes to the window in front. If that is ours, the one before it gets the keyboard back.
     fn give_back(&self) {
+        if cfg!(target_os = "macos") && self.k.lock().unwrap().typing {
+            self.a.let_go();
+            let until = Instant::now() + Duration::from_millis(400);
+            while self.k.lock().unwrap().typing && Instant::now() < until {
+                std::thread::sleep(Duration::from_millis(5));
+            }
+        }
         let all = self.windows();
         if all.iter().any(|w| w.focused && !is_ours(w.pid)) {
             return;
@@ -267,7 +320,13 @@ impl Hands {
                 }
             }
         }
+        let past = points.first().and_then(|p| self.a.past(*p));
         let back = if points.is_empty() { None } else { Some(self.a.step_aside(&points)) };
+        if let Some(p) = past {
+            // Movements within the same picture count as one, and it would not have left.
+            let _ = self.run(&Op::Move { at: p }, "", &control);
+            sleep(Duration::from_millis(70));
+        }
         let done = self.run(op, label, &control);
         if let Some(f) = back {
             f();
@@ -296,7 +355,7 @@ impl Hands {
                 self.k.lock().unwrap().pointer = Some(*to);
                 (json!({"kind": "drag", "from": at(from), "to": at(to), "durationMs": ms}), ms as u64 + 5000)
             }
-            Op::Type { text } => (json!({"kind": "type", "text": text, "delayMs": control.typing_delay_ms}), 5000 + text.chars().count() as u64 * (control.typing_delay_ms as u64 + 25)),
+            Op::Type { text } => (json!({"kind": "type", "text": text, "delayMs": control.typing_delay_ms}), 5000 + text.chars().count() as u64 * (control.typing_delay_ms as u64 + if cfg!(target_os = "linux") { 240 } else { 25 })),
             Op::Keys { combos } => (json!({"kind": "keys", "combos": combos, "delayMs": if instant { 25 } else { 45 }}), 8000),
         };
         self.put(json!({"t": "op", "op": op}), most).map(drop)

@@ -4,6 +4,9 @@
 //! into a file, anywhere. `same` is for a test, see `mind`. It also installs and removes itself, see `install`.
 #![cfg_attr(windows, windows_subsystem = "windows")]
 #![cfg_attr(not(windows), allow(dead_code))]
+mod above;
+#[cfg(unix)]
+mod act;
 mod app;
 mod draw;
 mod ear;
@@ -11,22 +14,27 @@ mod ease;
 mod field;
 #[cfg(windows)]
 mod files;
+mod gift;
 #[cfg(windows)]
 mod glass;
 mod glow;
-#[cfg(windows)]
 mod hear;
 mod install;
+mod leaf;
 #[cfg(windows)]
 mod line;
+#[cfg(target_os = "linux")]
+mod linux;
 mod look;
+#[cfg(target_os = "macos")]
+mod mac;
+mod mic;
 mod mind;
 #[cfg(windows)]
 mod over;
 mod page;
 mod paint;
 mod panel;
-#[cfg(windows)]
 mod say;
 #[cfg(windows)]
 mod see;
@@ -35,15 +43,21 @@ mod settings;
 mod settings_window;
 #[cfg(windows)]
 mod sheet;
+mod stage;
 mod state;
 mod still;
 mod text;
 #[cfg(windows)]
 mod tools;
+mod watch;
 #[cfg(windows)]
 mod window;
 mod wire;
 
+#[cfg(target_os = "linux")]
+use linux::{line, over, see, settings_window, tools, window};
+#[cfg(target_os = "macos")]
+use mac::{line, over, see, settings_window, tools, window};
 use std::process::ExitCode;
 
 fn picture(args: &[String]) -> Result<(), String> {
@@ -145,38 +159,53 @@ fn main() -> ExitCode {
         Some("set") => set(&args[1..]),
         Some("pack") => install::pack(&args[1..]),
         Some("pages") => install::pages(&args[1..]),
-        Some("same") => mind::same::run(),
+        Some("write") => app::proof::write(args.get(1).map_or("", String::as_str)),
         #[cfg(windows)]
         Some("settings") => settings_window::run(args.get(1).map(String::as_str)).map_err(|e| e.to_string()),
         #[cfg(windows)]
         Some("choose") => files::dialog(args.get(1).and_then(|a| a.parse().ok()).unwrap_or(0)).map_err(|e| e.to_string()),
-        #[cfg(windows)]
+        #[cfg(unix)]
+        Some("settings") => settings_window::run(),
         Some("see") => {
-            see::run();
+            watch::run();
             Ok(())
         }
-        #[cfg(windows)]
         Some("hear") => {
             hear::run(args.get(1).cloned());
             Ok(())
         }
-        #[cfg(windows)]
         Some("draw") => over::run().map_err(|e| e.to_string()),
         #[cfg(windows)]
         Some("read") => app::wic::lock_away().map_err(|e| e.message()).and_then(|()| app::given::run(&app::wic::paint)),
-        #[cfg(windows)]
+        #[cfg(unix)]
+        Some("read") => app::pictures::lock_away().and_then(|()| app::given::run(&app::pictures::paint)),
+        #[cfg(target_os = "linux")]
+        Some("controls") => {
+            linux::atspi::run();
+            Ok(())
+        }
+        #[cfg(target_os = "linux")]
+        Some(app::WELCOME) => app::welcome(linux::welcome::run),
+        #[cfg(target_os = "macos")]
+        Some("controls") => {
+            mac::ax::run();
+            Ok(())
+        }
+        #[cfg(target_os = "macos")]
+        Some(app::WELCOME) => app::welcome(mac::welcome::run),
+        #[cfg(target_os = "macos")]
+        Some("act") => mac::act(),
+        // For tests: what the user can allow in GNOME, which only notices it at the next login.
+        #[cfg(target_os = "linux")]
+        Some("extension") => linux::extension::add(),
+        #[cfg(target_os = "linux")]
+        Some("act") => linux::act(std::path::Path::new(args.get(1).map_or("", String::as_str))),
         Some("proof") => app::run(&[], false, args.get(1).map(String::as_str)),
-        #[cfg(windows)]
         Some("--self-check") => app::run(&args, true, None),
         // As Glyphs.exe it is the app itself. Until then the app starts it for its panel.
-        #[cfg(windows)]
         Some("app") => app::run(&args[1..], false, None),
-        #[cfg(windows)]
         _ if std::env::current_exe().is_ok_and(|e| e.file_stem().is_some_and(|n| n.eq_ignore_ascii_case("glyphs"))) => app::run(&args, false, None),
-        #[cfg(windows)]
         _ => window::run().map_err(|e| e.to_string()),
-        #[cfg(not(windows))]
-        _ => Err("for now, the window is there on Windows only".into()),
     };
     match done {
         Ok(()) => ExitCode::SUCCESS,

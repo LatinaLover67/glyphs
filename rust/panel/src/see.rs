@@ -1,16 +1,12 @@
-//! Looks at a screen, for as long as a task goes on. Only single pictures that somebody asks for leave this process.
+//! Pictures of the screen on Windows.
 //!
 //! The graphics card tells when something has changed and keeps the last picture, so there is always one ready. Where it
 //! cannot, as in a remote session, Windows is asked for a picture again and again.
 use crate::{
-    still::{self, Box2, Part, Settling},
-    wire::{self, Ask, answer, asked, base64},
+    still::Box2,
+    watch::{Seen, Source, Way},
 };
-use serde_json::{Value, json};
-use std::{
-    sync::mpsc::{self, RecvTimeoutError},
-    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
-};
+use std::time::{Duration, Instant};
 use windows::{
     Win32::{
         Foundation::{HMODULE, POINT, RECT},
@@ -27,24 +23,34 @@ use windows::{
     core::{Error, Interface, Result},
 };
 
-fn day() -> f64 {
-    SystemTime::now().duration_since(UNIX_EPOCH).map_or(0.0, |d| d.as_secs_f64() * 1000.0)
-}
+pub const WAYS: &[Way] = &[("with the graphics card", |a| Ok(Box::new(Card::open(a)?))), ("without the graphics card", |a| Ok(Box::new(Plain::open(a)?)))];
 
-trait Source {
-    /// True when there is a new picture.
-    fn look(&mut self) -> Result<bool>;
-    fn size(&self) -> (i32, i32);
-    /// The whole screen, much smaller or as it is: enough to compare.
-    fn glance(&mut self) -> Result<(Vec<u8>, usize, usize)>;
-    /// A piece of the last picture, or of the one that was kept.
-    fn read(&mut self, part: Box2, kept: bool) -> Result<Vec<u8>>;
-    fn keep(&mut self) -> Result<()>;
-    /// Since when it has not been able to look at all.
-    fn blind(&self) -> Option<Instant> {
-        None
-    }
+macro_rules! source {
+    ($t:ty) => {
+        impl Source for $t {
+            fn look(&mut self) -> Seen<bool> {
+                Ok(<$t>::look(self)?)
+            }
+            fn size(&self) -> (i32, i32) {
+                <$t>::size(self)
+            }
+            fn glance(&mut self) -> Seen<(Vec<u8>, usize, usize)> {
+                Ok(<$t>::glance(self)?)
+            }
+            fn read(&mut self, part: Box2, kept: bool) -> Seen<Vec<u8>> {
+                Ok(<$t>::read(self, part, kept)?)
+            }
+            fn keep(&mut self) -> Seen<()> {
+                Ok(<$t>::keep(self)?)
+            }
+            fn blind(&self) -> Option<Instant> {
+                <$t>::blind(self)
+            }
+        }
+    };
 }
+source!(Card);
+source!(Plain);
 
 // ---- The graphics card -----------------------------------------------------------------------------
 
@@ -218,7 +224,7 @@ impl Card {
     }
 }
 
-impl Source for Card {
+impl Card {
     fn look(&mut self) -> Result<bool> {
         if self.twin.is_none() {
             // While Windows asks for permission, nobody may look. It comes back afterwards.
@@ -325,7 +331,10 @@ impl Drop for Plain {
     }
 }
 
-impl Source for Plain {
+impl Plain {
+    fn blind(&self) -> Option<Instant> {
+        None
+    }
     fn look(&mut self) -> Result<bool> {
         let a = self.area;
         unsafe {
@@ -350,177 +359,5 @@ impl Source for Plain {
     fn keep(&mut self) -> Result<()> {
         self.kept = self.all().to_vec();
         Ok(())
-    }
-}
-
-// ---- What is asked ------------------------------------------------------------------------------------
-
-struct Eyes {
-    area: Box2,
-    from: Box<dyn Source>,
-    squares: Vec<u8>,
-    /// Times of day.
-    change: f64,
-    big: f64,
-    remembers: bool,
-    slow: bool,
-}
-
-impl Eyes {
-    fn open(area: Box2) -> std::result::Result<Self, String> {
-        let mut why = String::new();
-        for slow in [false, true] {
-            // For the tests, where only one of them would ever be tried.
-            if !slow && std::env::var("GLYPHS_EYES").is_ok_and(|e| e == "plain") {
-                continue;
-            }
-            let from: Result<Box<dyn Source>> = if slow { Plain::open(area).map(|p| Box::new(p) as _) } else { Card::open(area).map(|c| Box::new(c) as _) };
-            let mut eyes = match from {
-                Ok(from) => Self { area, from, squares: Vec::new(), change: 0.0, big: 0.0, remembers: false, slow },
-                Err(e) => {
-                    why = format!("{why} {}", e.message());
-                    continue;
-                }
-            };
-            // Some give an empty picture first. A screen on which there is truly nothing is rare enough to look twice.
-            for _ in 0..40 {
-                eyes.look();
-                if eyes.squares.iter().any(|&s| s > 0) {
-                    eprintln!("see: {}", if slow { "without the graphics card" } else { "with the graphics card" });
-                    return Ok(eyes);
-                }
-                std::thread::sleep(Duration::from_millis(10));
-            }
-            why = format!("{why} It only gave black.");
-        }
-        Err(format!("No picture of the screen.{why}"))
-    }
-
-    fn look(&mut self) {
-        if !self.from.look().unwrap_or(false) {
-            // An old picture must not be taken for the screen of now. The card may have let go of it for good.
-            let gone = self.from.blind().is_some_and(|t| t.elapsed() > Duration::from_millis(1500));
-            let Some(mut other) = gone.then(|| Plain::open(self.area).ok()).flatten().filter(|_| !self.slow) else { return };
-            if !other.look().unwrap_or(false) || other.all().iter().all(|&b| b == 0) {
-                return;
-            }
-            eprintln!("see: from now on without the graphics card");
-            (self.from, self.slow, self.remembers) = (Box::new(other), true, false);
-        }
-        let Ok((data, w, h)) = self.from.glance() else { return };
-        let (next, now) = (still::squares(&data, w, h), day());
-        let n = if self.squares.is_empty() { usize::MAX } else { still::changed(&self.squares, &next) };
-        if n > 3 {
-            self.change = now;
-        }
-        if n > still::BIG {
-            self.big = now;
-        }
-        self.squares = next;
-    }
-
-    fn grab(&mut self, ask: &Ask) -> std::result::Result<Value, String> {
-        let t = Instant::now();
-        let (region, frame, hide): (Part, Part, Vec<Part>) = (ask.as_a("region")?, ask.as_a::<Size>("frame")?.into(), ask.as_a("hide")?);
-        self.look();
-        let (sw, sh) = self.from.size();
-        let on = |v: f64, all: i32| (v * all as f64).round() as i32;
-        let r = Box2 { x: on(region.x, sw), y: on(region.y, sh), w: on(region.width, sw).max(8), h: on(region.height, sh).max(8) };
-        let (w, h) = (frame.width as usize, frame.height as usize);
-        if !(8..=8192).contains(&w) || !(8..=8192).contains(&h) {
-            return Err("a picture of that size cannot be made".into());
-        }
-        let there = r.within(sw, sh);
-        let data = self.from.read(there, false).map_err(|e| e.message())?;
-        let mut out = still::frame(&data, there, r, w, h);
-        for part in hide {
-            still::paint_over(&mut out, w, h, r, part, sw, sh);
-        }
-        if !ask.yes("passing") {
-            self.from.keep().map_err(|e| e.message())?;
-            self.remembers = true;
-        }
-        let jpeg = still::jpeg(&out, w, h, ask.number("quality"))?;
-        Ok(json!({ "jpeg": base64(&jpeg), "width": w, "height": h, "tookMs": t.elapsed().as_secs_f64() * 1000.0 }))
-    }
-
-    fn drift(&mut self, fx: f64, fy: f64) -> std::result::Result<f64, String> {
-        if !self.remembers {
-            return Ok(0.0);
-        }
-        self.look();
-        let (w, h) = self.from.size();
-        let size = (w / 640).max(1);
-        let spot = Box2 { x: (fx * w as f64) as i32 - 9 * size, y: (fy * h as f64) as i32 - 9 * size, w: 19 * size, h: 19 * size }.within(w, h);
-        let (then, now) = (self.from.read(spot, true).map_err(|e| e.message())?, self.from.read(spot, false).map_err(|e| e.message())?);
-        Ok(still::drift(&then, &now, spot.w as usize, spot.h as usize, size as usize))
-    }
-}
-
-#[derive(serde::Deserialize)]
-struct Size {
-    width: f64,
-    height: f64,
-}
-impl From<Size> for Part {
-    fn from(s: Size) -> Self {
-        Self { x: 0.0, y: 0.0, width: s.width, height: s.height }
-    }
-}
-
-pub fn run() {
-    let (to, from) = mpsc::channel::<Ask>();
-    std::thread::spawn(move || asked(|a| to.send(a).is_ok()));
-    wire::tell(&json!({ "t": "ready" }));
-    let mut eyes: Option<Eyes> = None;
-    let mut waiting: Vec<(u64, Settling, f64)> = Vec::new();
-    loop {
-        let ask = match &eyes {
-            None => from.recv().map_err(|_| RecvTimeoutError::Disconnected),
-            // Without a graphics card every look costs something.
-            Some(e) => from.recv_timeout(Duration::from_millis(match (waiting.is_empty(), e.slow) {
-                (false, false) => 12,
-                (false, true) => 30,
-                (true, false) => 40,
-                (true, true) => 150,
-            })),
-        };
-        match ask {
-            Err(RecvTimeoutError::Disconnected) => return,
-            Err(RecvTimeoutError::Timeout) => {}
-            Ok(ask) => match (ask.t.as_str(), &mut eyes) {
-                ("start", _) => {
-                    eyes = None;
-                    let done = ask.as_a::<Part>("area").and_then(|a| Eyes::open(Box2 { x: a.x.round() as i32, y: a.y.round() as i32, w: a.width.round() as i32, h: a.height.round() as i32 }));
-                    answer(ask.id, done.map(|e| eyes = Some(e)).map(|()| Value::Null));
-                }
-                ("stop", _) => {
-                    eyes = None;
-                    answer(ask.id, Ok(Value::Null));
-                }
-                (_, None) => answer(ask.id, Err("Screen capture is not running.".into())),
-                ("grab", Some(e)) => answer(ask.id, e.grab(&ask)),
-                ("drift", Some(e)) => answer(ask.id, e.drift(ask.number("fx"), ask.number("fy")).map(Value::from)),
-                ("settle", Some(_)) => match serde_json::from_value(Value::Object(ask.with)) {
-                    Ok(o) => waiting.push((ask.id, o, day())),
-                    Err(e) => answer(ask.id, Err(e.to_string())),
-                },
-                (t, _) => answer(ask.id, Err(format!("there is no {t}"))),
-            },
-        }
-        let Some(e) = &mut eyes else {
-            for (id, ..) in waiting.drain(..) {
-                answer(id, Ok(Value::Bool(false)));
-            }
-            continue;
-        };
-        e.look();
-        waiting.retain(|(id, o, begun)| match still::at_rest(o, *begun, day(), e.change, e.big) {
-            Some(over) => {
-                answer(*id, Ok(Value::Bool(over)));
-                false
-            }
-            None => true,
-        });
     }
 }

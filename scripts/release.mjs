@@ -3,15 +3,15 @@
  *
  *   node scripts/release.mjs [1.2.3]
  *
- * It raises the version (the last number, unless one is given), runs the checks,
- * builds the app and the installer, and puts the files into release/publish. Then
- * commit and push: GitHub does the same once more and publishes the result
- * (.github/workflows/release.yml). Glyphs finds it there within ten minutes.
+ * It raises the version (the last number, unless one is given), builds the app and
+ * the installer, and puts the files into release/publish. Then commit and push: GitHub
+ * does the same once more and publishes the result (.github/workflows/release.yml).
+ * Glyphs finds it there within ten minutes.
  *
  * GitHub calls this with --as-is, which keeps the number, and one step at a time,
  * so that files can be signed in between:
  *
- *   --step=programs   checks, and makes making/programs: the program and its helper
+ *   --step=programs   makes making/programs: the program and its helper
  *   --step=installer  packs them, and makes making/installer
  *   --step=finish     takes the installer, and writes latest.json with its fingerprint
  *
@@ -43,7 +43,6 @@ const PROGRAMS = ['Glyphs.exe', 'helper.exe'];
 
 const steps = {
   async programs() {
-    await Promise.all([run('node_modules/typescript/bin/tsc', '-p', '.'), run('--test', 'test/unit/*.test.ts')]);
     rmSync(work, { recursive: true, force: true });
     mkdirSync(programs, { recursive: true });
     await run('scripts/windows.mjs', 'app', `--app=${app}`);

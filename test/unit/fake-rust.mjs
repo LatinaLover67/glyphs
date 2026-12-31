@@ -16,7 +16,7 @@ const act = (id, t, o) => {
     if (o.op.text === 'nudge') return tell({ t: 'yield' }), no('user', 'The user moved the mouse.', 2);
     if (o.op.text === 'takeover') return tell({ t: 'takeover' }), no('user', 'The user took over.');
   }
-  tell({ t: 'result', id, ok: true, value: t === 'windows' ? [{ id: '7', title: 'Demo', app: 'demo.exe', name: 'Demo', pid: 4, bounds: { x: 0, y: 0, width: 800, height: 600 }, focused: true }] : t === 'cursor' ? { x: 0, y: 0 } : true });
+  tell({ t: 'result', id, ok: true, value: t === 'windows' ? [{ id: '7', title: 'Demo', app: 'demo.exe', name: 'Demo', pid: 4, bounds: { x: 0, y: 0, width: 800, height: 600 }, focused: true }] : t === 'cursor' ? { x: 0, y: 0 } : t === 'connect' ? { ok: true } : true });
 };
 createInterface({ input: process.stdin }).on('line', (line) => {
   const { id, t, ...o } = JSON.parse(line);

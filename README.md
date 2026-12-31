@@ -14,16 +14,16 @@ While it works, your requests and pictures of your screen go to Anthropic. Your 
 
 ## Build
 
-On Windows it is a program in Rust with helpers in Blood:
+It is one program in Rust. On Windows two helpers are in Blood.
 
 ```sh
-npm install
-node rust/build.mjs
+node rust/build.mjs      # every system
+npm run package          # macOS and Linux
+
+npm install              # Windows
 pwsh native/build.ps1
 npm run windows
 ```
-
-On macOS and Linux, `npm install` and `npm start` with Node 24.
 
 ## Code signing policy
 

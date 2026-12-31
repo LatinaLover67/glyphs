@@ -7,6 +7,8 @@ use std::io::{BufRead, Write};
 
 #[derive(Deserialize)]
 pub struct Ask {
+    /// 0 when no answer is wanted.
+    #[serde(default)]
     pub id: u64,
     pub t: String,
     #[serde(flatten)]

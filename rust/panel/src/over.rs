@@ -1,14 +1,13 @@
 //! Shows on Windows what draw.rs paints. Each picture is a small window that clicks go through, so that nothing has to be
 //! kept for the rest of the screen.
-//!
-//! In: {"id":1,"t":"over","event":{…}} and {"id":2,"t":"protect","on":true}, which says whether that worked.
 use crate::{
-    draw::{Event, Over, Patch},
+    above::{self, Above},
+    draw::Patch,
     sheet::Sheet,
-    wire::{Ask, answer, asked, tell},
+    wire::{Ask, asked, tell},
 };
-use serde_json::{Value, json};
-use std::{rc::Rc, sync::mpsc, time::Instant};
+use serde_json::json;
+use std::{rc::Rc, sync::mpsc};
 use tiny_skia::Pixmap;
 use windows::{
     Win32::{
@@ -58,7 +57,7 @@ impl Panes {
         Ok(win)
     }
 
-    fn protect(&mut self, on: bool) -> Result<bool> {
+    fn private(&mut self, on: bool) -> Result<bool> {
         self.private = on;
         if self.shown.is_empty() && self.spare.is_empty() {
             // Then it is found out before there is anything to see.
@@ -83,7 +82,7 @@ impl Panes {
         }
     }
 
-    fn show(&mut self, patches: Vec<Patch>) -> Result<()> {
+    fn lay(&mut self, patches: Vec<Patch>) -> Result<()> {
         let mut old: Vec<Option<Pane>> = std::mem::take(&mut self.shown).into_iter().map(Some).collect();
         // What is gone leaves first, so that its window can be used again.
         for o in &mut old {
@@ -137,6 +136,18 @@ impl Panes {
     }
 }
 
+impl above::Panes for Panes {
+    fn protect(&mut self, on: bool) -> std::result::Result<bool, String> {
+        self.private(on).map_err(|e| e.message())
+    }
+    fn show(&mut self, patches: Vec<Patch>) -> std::result::Result<(), String> {
+        self.lay(patches).map_err(|e| e.message())
+    }
+    fn settle(&mut self) {
+        let _ = unsafe { DwmFlush() };
+    }
+}
+
 extern "system" fn over(win: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     match msg {
         WM_NCHITTEST => LRESULT(HTTRANSPARENT as isize),
@@ -160,9 +171,7 @@ pub fn run() -> Result<()> {
     });
     tell(&json!({ "t": "ready" }));
 
-    let (start, mut paint) = (Instant::now(), Over::new());
-    let mut panes = Panes { me, shown: Vec::new(), spare: Vec::new(), private: true };
-    let mut due: Option<f64> = None;
+    let mut above = Above::new(Panes { me, shown: Vec::new(), spare: Vec::new(), private: true }, news);
     loop {
         while unsafe { PeekMessageW(&mut msg, None, 0, 0, PM_REMOVE) }.as_bool() {
             if msg.message == WM_QUIT {
@@ -170,31 +179,7 @@ pub fn run() -> Result<()> {
             }
             unsafe { DispatchMessageW(&msg) };
         }
-        let now = start.elapsed().as_secs_f64();
-        while let Ok(a) = news.try_recv() {
-            let done = match a.t.as_str() {
-                "over" => a.as_a::<Event>("event").map(|e| {
-                    paint.take(e, now);
-                    due = Some(now);
-                    Value::Null
-                }),
-                "protect" => panes.protect(a.yes("on")).map(|ok| json!(ok)).map_err(|e| e.message()),
-                t => Err(format!("{t} is not known here")),
-            };
-            answer(a.id, done);
-        }
-        if due.is_some_and(|d| now >= d) {
-            let (patches, next) = paint.frame(now);
-            if let Err(e) = panes.show(patches) {
-                eprintln!("draw: {e}");
-            }
-            // On a fast screen some of its pictures are left out.
-            due = next.map(|n| now + n.max(0.007));
-            if next == Some(0.0) {
-                let _ = unsafe { DwmFlush() };
-            }
-        }
-        let wait = due.map_or(u32::MAX, |d| ((d - start.elapsed().as_secs_f64()).max(0.0) * 1000.0).ceil() as u32);
+        let wait = above.tick().map_or(u32::MAX, |s| (s * 1000.0).ceil() as u32);
         unsafe { MsgWaitForMultipleObjectsEx(None, wait, QS_ALLINPUT, MWMO_INPUTAVAILABLE) };
     }
 }

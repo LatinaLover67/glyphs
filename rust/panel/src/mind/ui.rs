@@ -46,6 +46,10 @@ pub struct Window {
     pub minimized: bool,
     /// Windows refuses our input here. That is said, and never worked around.
     pub protected: bool,
+    /// Nobody says where it is. The place is the one of all screens it could be on.
+    pub loose: bool,
+    /// It fills the screen, and lies above everything else.
+    pub full: bool,
 }
 
 /// The controls of a screen under the names Claude is told, in their order.

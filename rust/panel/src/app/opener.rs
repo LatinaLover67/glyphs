@@ -260,8 +260,8 @@ impl Opener {
         self.to_front(&before, |w| match thing {
             Thing::App(a) => match_app(&a.name, std::slice::from_ref(w), |w| &w.name, 0.0).is_some(),
             Thing::Place(Place::Web { .. }) => is_browser(&w.app),
-            Thing::Place(Place::Settings { .. }) => re!("^(ApplicationFrameHost|SystemSettings)", "i").is(&w.app),
-            Thing::Place(Place::Folder { .. }) => re!("^explorer", "i").is(&w.app),
+            Thing::Place(Place::Settings { .. }) => re!("^(ApplicationFrameHost|SystemSettings|gnome-control-center|systemsettings)", "i").is(&w.app),
+            Thing::Place(Place::Folder { .. }) => re!(r"^(explorer|finder|nautilus|org\.gnome\.nautilus|nemo|caja|thunar|dolphin|pcmanfm)", "i").is(&w.app),
         });
         Opened { ok: true, message: format!("Opening {name}. It may take a moment to appear."), name }
     }

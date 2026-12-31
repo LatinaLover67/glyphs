@@ -650,7 +650,8 @@ impl Settings {
         // They are the first ones for the keyboard.
         first.append(&mut self.spots);
         self.spots = first;
-        for (i, name) in ["minimise", "maximise", "close"].into_iter().enumerate() {
+        // A Mac puts its own on every window.
+        for (i, name) in ["minimise", "maximise", "close"].into_iter().enumerate().filter(|_| !cfg!(target_os = "macos")) {
             let r = Rect::new(self.size.0 - CAPTION.0 * (3 - i) as f32, 0.0, CAPTION.0, CAPTION.1);
             let warm = self.warmth(name);
             sheet.round(r, 0.0, if i == 2 { Rgba::hex(0xc42b1c).fade(warm) } else { l.fill.fade(warm) });
@@ -773,7 +774,7 @@ impl Settings {
     /// One of the buttons of the window: 0 to 2. The system wants to know about them.
     pub fn caption(&self, x: f32, y: f32) -> Option<usize> {
         let from = x - (self.size.0 - 3.0 * CAPTION.0);
-        ((0.0..CAPTION.1).contains(&y) && from >= 0.0).then_some((from / CAPTION.0) as usize).filter(|i| *i < 3)
+        (!cfg!(target_os = "macos") && (0.0..CAPTION.1).contains(&y) && from >= 0.0).then_some((from / CAPTION.0) as usize).filter(|i| *i < 3)
     }
 
     /// A place that moves the window.
@@ -1033,7 +1034,7 @@ impl Settings {
         self.recording.is_some()
     }
 
-    /// A key while one is asked for, with the names that Electron and browsers give them.
+    /// A key while one is asked for, with the names that browsers give them.
     pub fn record(&mut self, code: &str, ctrl: bool, alt: bool, shift: bool) {
         let Some(id) = self.recording.clone() else { return };
         self.moving = true;
@@ -1042,8 +1043,7 @@ impl Settings {
             return;
         }
         if id.starts_with("voice/") {
-            let fine = matches!(code, "ControlRight" | "Insert" | "Pause" | "ScrollLock") || code.strip_prefix('F').is_some_and(|n| n.parse::<u8>().is_ok_and(|n| (1..=24).contains(&n)));
-            if !fine {
+            if !page::can_talk(code) {
                 self.shake = (id, self.now);
                 return;
             }
@@ -1196,6 +1196,7 @@ mod tests {
             "capture": { "display": "auto", "rate": 30 }, "control": { "cursorSpeed": "natural", "typingDelayMs": 6, "afterTakeover": "wait" }, "maxSteps": 80,
             "ink": "#8b3dff", "cursorInk": "", "shortcut": "CommandOrControl+Shift+Space", "theme": "system", "motion": "on", "lessons": [], "remember": true
         }));
+        s.facts.lists = json!({ "permissions": [{ "id": "screen", "title": "Screen", "why": "", "status": "granted" }] });
         run(&mut s, 0.0);
         s
     }
@@ -1215,7 +1216,7 @@ mod tests {
     fn it_comes_to_rest() {
         let mut s = some();
         assert!(!s.frame(1.1), "something still moves");
-        assert!(s.names().contains(&"Uninstall".into()));
+        assert!(s.names().iter().any(|n| n.starts_with("Uninstall")), "{:?}", s.names());
     }
 
     #[test]
