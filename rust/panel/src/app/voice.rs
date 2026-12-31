@@ -1243,7 +1243,8 @@ mod tests {
         *r.0.natural.lock().unwrap() = Some(9);
         r.1.say("Two parts.".into(), Kind::Answer);
         // A busy computer takes longer for it.
-        (0..40).take_while(|_| r.0.log.lock().unwrap().iter().filter(|l| l.starts_with("play")).count() < 3).for_each(|_| ms(50));
+        let until = |what: &str, n: usize| (0..40).take_while(|_| r.0.log.lock().unwrap().iter().filter(|l| l.starts_with(what)).count() < n).for_each(|_| ms(50));
+        until("play", 3);
         assert_eq!(r.log(&["play", "speak"]), ["play 2", "play 2", "play 2 true"]);
         r.1.say("Two parts.".into(), Kind::Answer);
         ms(30);
@@ -1253,11 +1254,11 @@ mod tests {
         assert_eq!(r.log(&["play", "hush"]), ["play 3", "hush"], "nothing follows a hush");
         *r.0.natural.lock().unwrap() = Some(0);
         r.1.say("Now it breaks.".into(), Kind::Answer);
-        ms(60);
+        until("speak", 1);
         assert_eq!(r.log(&["play", "speak"]), ["speak Now it breaks."]);
         *r.0.natural.lock().unwrap() = Some(1);
         r.1.announce("Tea.".into(), 3);
-        ms(100);
+        until("play", 3);
         assert_eq!(r.log(&["play", "speak"]), ["play 5 3", "play 5", "play 5 true"], "nothing is said twice");
         r.1.typed();
         r.1.say("Midnight.".into(), Kind::Answer);

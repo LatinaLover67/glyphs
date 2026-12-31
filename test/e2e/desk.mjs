@@ -49,7 +49,7 @@ function shot(path) {
   else {
     run('bash', ['test/ci/shoot.sh', '/tmp/desk.png']);
     if (!existsSync('/tmp/desk.png')) throw new Error(`no picture of the desktop: ${readFileSync('/tmp/shoot.txt', 'utf8').slice(0, 400)}`);
-    if (readFileSync('/tmp/desk.png').readUInt32BE(0) !== 0x89504e47) throw new Error(`no picture of the desktop: ${readFileSync('/tmp/desk.png', 'latin1').slice(0, 300)}`);
+    if (readFileSync('/tmp/desk.png').toString('latin1', 1, 4) !== 'PNG') throw new Error(`no picture of the desktop: ${readFileSync('/tmp/desk.png', 'latin1').slice(0, 300)}`);
     run(magick(), ['/tmp/desk.png', '-quality', '88', path]);
   }
 }

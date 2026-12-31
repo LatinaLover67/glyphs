@@ -141,7 +141,8 @@ pub struct Own(Ref);
 impl Own {
     /// None for nothing.
     pub fn new(r: Ref) -> Option<Own> {
-        (!r.is_null()).then_some(Own(r))
+        // Not `then_some`: that would make one of nothing first, and giving back nothing ends the program.
+        (!r.is_null()).then(|| Own(r))
     }
     pub fn of(&self) -> Ref {
         self.0

@@ -103,7 +103,7 @@ async function check(name, run) {
     const s = await state().catch((x) => ({ error: x.message }));
     try { copyFileSync(join(shots, 'what-the-model-sees.jpg'), join(shots, `failed-${String(results.length).padStart(2, '0')}-seen.jpg`)); } catch { /* it has seen nothing */ }
     if (!windows) await person(`shot ${join(shots, `failed-${String(results.length).padStart(2, '0')}.jpg`)}`).catch(() => {});
-    console.log(`FAIL  ${name}\n      ${e.message.split('\n').slice(0, 12).join('\n      ')}\n      state: ${JSON.stringify({ phase: s.phase, status: s.status, question: s.question, voice: s.voice, rects: s.rects, messages: s.messages?.slice(-3).map((m) => m.text.slice(0, 600)), error: s.error })}\n      said: ${[...errors.slice(-6), ...traces.slice(-8)].join(' | ')}`);
+    console.log(`FAIL  ${name}\n      ${e.message.split('\n').slice(0, 12).join('\n      ')}\n      state: ${JSON.stringify({ phase: s.phase, status: s.status, question: s.question, voice: s.voice, rects: s.rects, messages: s.messages?.slice(-3).map((m) => m.text.slice(0, 600)), error: s.error })}\n      said: ${[...errors.slice(-6), ...traces.slice(-14)].join(' | ')}`);
   }
 }
 const finish = (code) => { for (const p of [app, bench, person]) p?.kill(); process.exit(code); };
@@ -116,7 +116,8 @@ await sleep(400);
 await check('first run: it asks for Claude, and opens things even before that', async () => {
   assert.match((await panel('seen')).hint, /Connect Claude to start/);
   const s = await state();
-  assert.deepEqual([s.claude.status, s.local.status], ['absent', 'absent']);
+  // The speech model is not made for a Mac with Intel.
+  assert.deepEqual([s.claude.status, s.local.status], ['absent', process.platform === 'darwin' && process.arch === 'x64' ? 'unsupported' : 'absent']);
   if (process.platform !== 'linux') assert.ok(s.glass, 'the system does not blur what is behind the panel');
   await save('panel-first-run');
   await ask('send', { text: 'open google docs in my browser' });
@@ -362,7 +363,7 @@ await check('clicks through its own panel when it is in the way', async () => {
   const before = count('dot');
   if (wayland === 'gnome') await person('pointer start');
   // Wayland cannot take a picture without the panel, so there it looks behind it first.
-  await task('Click the square under you', ...(wayland ? [() => ({ calls: [['look', {}]] })] : []), clickDot, (m) => ({ text: `Done. ${count('dot') === before ? m.told.slice(-700) : ''}` }));
+  await task('Click the square under you', ...(wayland ? [() => ({ calls: [['look', {}]] })] : []), clickDot, (m) => ({ text: `Done. ${count('dot') === before ? m.told.slice(-400) : ''}` }));
   await idle();
   await move(r.x - n.x, r.y - n.y);
   if (count('dot') === before && wayland === 'gnome') console.log(await person('pointer end'));

@@ -261,6 +261,14 @@ impl Desktop {
         out
     }
 
+    fn copy(&mut self) {
+        let Way::Copies(c) = &mut self.way else { return };
+        self.lost = c.take().is_err();
+        if self.lost && !c.wl.gone.is_empty() {
+            over(&c.wl.gone);
+        }
+    }
+
     fn cut(&self, part: Box2) -> Result<Vec<u8>, String> {
         if self.lost {
             return Err(NONE.into());
@@ -280,19 +288,28 @@ impl Source for Desktop {
         let covers = self.ours();
         // Where Glyphs was a moment ago, an older picture would still show it.
         let bared = !self.covers.is_empty() && covers.is_empty();
-        self.covers = covers;
+        let before = std::mem::replace(&mut self.covers, covers);
+        // The middle of it, away from its border, which moves.
+        let heart = before.iter().max_by_key(|b| b.w * b.h).filter(|_| bared).map(|b| Box2 { x: b.x + b.w / 4, y: b.y + b.h / 4, w: b.w / 2, h: b.h / 2 });
         let since = clock() + LIFTED;
-        match &mut self.way {
-            Way::Copies(c) => {
-                if bared {
-                    std::thread::sleep(Duration::from_millis(LIFTED as u64));
-                }
-                self.lost = c.take().is_err();
-                if self.lost && !c.wl.gone.is_empty() {
-                    over(&c.wl.gone);
-                }
-                Ok(!self.lost)
+        if let Way::Copies(_) = self.way {
+            let was = heart.and_then(|b| self.read(b, false).ok());
+            if bared {
+                std::thread::sleep(Duration::from_millis(LIFTED as u64));
             }
+            self.copy();
+            // A slow desktop still shows it.
+            while let (Some(b), Some(w)) = (heart, &was) && clock() < since + 2.0 * FRESH && self.read(b, false).is_ok_and(|now| now == *w) {
+                std::thread::sleep(Duration::from_millis(30));
+                self.copy();
+            }
+            if bared && super::bus::tracing() {
+                eprintln!("wayland: behind the panel after {:.0} ms", clock() - since + LIFTED);
+            }
+            return Ok(!self.lost);
+        }
+        match &mut self.way {
+            Way::Copies(_) => Ok(false),
             Way::Consent(c) => {
                 let mut fresh = c.pump().unwrap_or_else(|e| over(&e));
                 while bared && c.at < since && clock() < since + FRESH {
@@ -330,6 +347,8 @@ impl Source for Desktop {
             for y in part.y..part.y + part.h {
                 out.extend_from_slice(k.get((y as usize * w as usize + part.x as usize) * 4..).and_then(|r| r.get(..part.w as usize * 4)).ok_or(NONE)?);
             }
+            // What is behind the panel by now has not changed only because it can no longer be seen.
+            black(&mut out, part, &self.covers);
             return Ok(out);
         }
         Ok(self.cut(part)?)
