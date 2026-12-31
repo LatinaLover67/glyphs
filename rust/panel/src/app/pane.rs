@@ -57,6 +57,16 @@ fn touches(boxes: &[Rect], p: Point) -> bool {
     boxes.iter().any(|r| p.x >= r.x - 4.0 && p.y >= r.y - 4.0 && p.x <= r.x + r.width + 4.0 && p.y <= r.y + r.height + 4.0)
 }
 
+fn holds(r: &Rect, p: Point, by: f64) -> bool {
+    p.x >= r.x - by && p.y >= r.y - by && p.x <= r.x + r.width + by && p.y <= r.y + r.height + by
+}
+fn beside(boxes: &[Rect], p: Point, screen: Rect) -> Option<Point> {
+    let far = |q: &Point| (q.x - p.x).hypot(q.y - p.y);
+    let all = boxes.iter().filter(|r| holds(r, p, 4.0)).flat_map(|r| [(r.x - 16.0, p.y), (r.x + r.width + 16.0, p.y), (p.x, r.y - 16.0), (p.x, r.y + r.height + 16.0)]);
+    let free = all.map(|(x, y)| Point { x, y }).filter(|q| holds(&screen, *q, -8.0) && !boxes.iter().any(|r| holds(r, *q, 8.0)));
+    free.min_by(|a, b| far(a).total_cmp(&far(b)))
+}
+
 impl Pane {
     pub fn open(self: &Arc<Self>, a: Arc<dyn Around>) -> Result<(), String> {
         let _ = self.a.set(a.clone());
@@ -237,6 +247,23 @@ impl Pane {
         })
     }
 
+    /// Off the screen for the length of one picture. What comes back undoes it.
+    pub fn lift(&self) -> Box<dyn FnOnce() + Send> {
+        if self.other.get().is_some() {
+            return Box::new(|| {});
+        }
+        let s = self.s.lock().unwrap();
+        let before = s.stepped;
+        window::news(&json!({ "lift": true }));
+        let _s = self.woken.wait_timeout_while(s, ASIDE, |s| s.stepped == before).unwrap();
+        Box::new(|| window::news(&json!({ "lift": false })))
+    }
+    /// The nearest place on the same screen that it does not cover, if it covers this one.
+    pub fn beside(&self, p: Point, d: &Desktop) -> Option<Point> {
+        let screen = d.at(p)?.pixels;
+        beside(&self.boxes(), d.pixels(p), screen).map(|q| d.points(q))
+    }
+
     /// For the app's own tests: where something is, what it says, or to press something.
     pub fn ask(&self, what: &[Value]) -> Value {
         let (tx, rx) = std::sync::mpsc::channel();
@@ -255,6 +282,15 @@ impl Pane {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_mouse_leaves_it_on_the_shortest_way() {
+        let r = |x, y, width, height| Rect { x, y, width, height };
+        let (panel, screen) = (r(100.0, 800.0, 400.0, 190.0), r(0.0, 0.0, 1920.0, 1000.0));
+        assert_eq!(beside(&[panel], Point { x: 450.0, y: 950.0 }, screen), Some(Point { x: 516.0, y: 950.0 }));
+        assert_eq!(beside(&[panel], Point { x: 300.0, y: 985.0 }, screen), Some(Point { x: 300.0, y: 784.0 }), "below there is no room");
+        assert_eq!(beside(&[panel], Point { x: 600.0, y: 900.0 }, screen), None);
+    }
 
     #[test]
     fn a_click_close_by_counts_as_well() {

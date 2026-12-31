@@ -42,7 +42,7 @@ const CORNER: f32 = 27.0;
 const TWICE: Duration = Duration::from_millis(400);
 
 pub enum Wish {
-    News(News),
+    News(Box<News>),
     /// Files were chosen, or a picture was pasted.
     Given(Vec<Given>),
     Quit,
@@ -75,7 +75,7 @@ pub fn open(ear: Ear) -> Result<(), String> {
 /// Tells the panel something, in the same words as a line of JSON would.
 pub fn news(what: &Value) {
     match News::deserialize(what) {
-        Ok(n) => wish(Wish::News(n)),
+        Ok(n) => wish(Wish::News(Box::new(n))),
         Err(e) => eprintln!("news: {e}"),
     }
 }
@@ -86,7 +86,7 @@ pub fn run() -> Result<(), String> {
         std::thread::spawn(|| {
             for line in std::io::stdin().lock().lines().map_while(Result::ok) {
                 match serde_json::from_str(&line) {
-                    Ok(n) => wish(Wish::News(n)),
+                    Ok(n) => wish(Wish::News(Box::new(n))),
                     Err(e) => eprintln!("news: {e}"),
                 }
             }
@@ -140,6 +140,7 @@ struct Here {
     /// It is to be left out of pictures, and this is where something is on it.
     private: bool,
     drawn: Vec<[i32; 4]>,
+    lifted: bool,
     again: Vec<Instant>,
     /// Every click on it counts, however empty it is there. So it moves out of the way for as long as nothing may land on it.
     swallows: bool,
@@ -154,7 +155,7 @@ fn swallows(x: &X) -> bool {
 impl Here {
     fn mark(&self) {
         if let Some((x, id)) = &self.x {
-            see::hide(x, *id, self.private.then_some(&self.drawn[..]));
+            see::hide(x, *id, self.private.then_some(if self.lifted { &[] } else { &self.drawn[..] }));
             x.flush();
         }
     }
@@ -354,6 +355,10 @@ impl Stage for Here {
         // On Wayland it takes a detour through Xwayland, and GNOME only looks again with its next picture.
         std::thread::sleep(Duration::from_millis(if !wayland() { 40 } else if gnome() { 250 } else { 90 }));
     }
+    fn unseen(&mut self, on: bool) {
+        self.lifted = on;
+        self.mark();
+    }
     fn close(&mut self) -> bool {
         say("panel:hide", json!([]));
         true
@@ -429,6 +434,7 @@ fn window(events: &ActiveEventLoop) -> Result<(Here, f32), String> {
         dark: false,
         private: true,
         drawn: Vec::new(),
+        lifted: false,
         again: Vec::new(),
         swallows: false,
     };

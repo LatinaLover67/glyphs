@@ -37,6 +37,12 @@ pub trait Source {
     fn sure(&self) -> bool {
         false
     }
+    /// So many milliseconds may pass until the next look while nobody waits for anything.
+    fn every(&self) -> u64 {
+        40
+    }
+    /// An app fills the screen, and our own windows are below it.
+    fn under(&mut self, _: bool) {}
 }
 
 struct Eyes {
@@ -110,6 +116,7 @@ impl Eyes {
     fn grab(&mut self, ask: &Ask) -> Result<Value, String> {
         let t = Instant::now();
         let (region, frame, hide): (Part, Part, Vec<Part>) = (ask.as_a("region")?, ask.as_a::<Size>("frame")?.into(), ask.as_a("hide")?);
+        self.from.under(ask.yes("under"));
         self.look();
         let (sw, sh) = self.from.size();
         let on = |v: f64, all: i32| (v * all as f64).round() as i32;
@@ -166,12 +173,16 @@ pub fn run() {
         let ask = match &eyes {
             None => from.recv().map_err(|_| RecvTimeoutError::Disconnected),
             // Without a graphics card every look costs something.
-            Some(e) => from.recv_timeout(Duration::from_millis(match (waiting.is_empty(), e.slow()) {
-                (false, false) => 12,
-                (false, true) => 30,
-                (true, false) => 40,
-                (true, true) => 150,
-            })),
+            Some(e) => {
+                let every = if e.slow() { 150 } else { e.from.every() };
+                from.recv_timeout(Duration::from_millis(if waiting.is_empty() {
+                    every
+                } else if every < 150 {
+                    12
+                } else {
+                    30
+                }))
+            }
         };
         match ask {
             Err(RecvTimeoutError::Disconnected) => return,
@@ -179,6 +190,8 @@ pub fn run() {
             Ok(ask) => match (ask.t.as_str(), &mut eyes) {
                 ("start", _) => {
                     eyes = None;
+                    #[cfg(target_os = "linux")]
+                    crate::see::given(ask.with.get("source"));
                     let done = ask.as_a::<Part>("area").and_then(|a| Eyes::open(Box2 { x: a.x.round() as i32, y: a.y.round() as i32, w: a.width.round() as i32, h: a.height.round() as i32 }));
                     answer(ask.id, done.map(|e| eyes = Some(e)).map(|()| Value::Null));
                 }

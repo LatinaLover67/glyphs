@@ -88,8 +88,8 @@ pub trait Driver {
         json!({ "way": "open", "ready": true, "places": true })
     }
     /// Asks the system for what it needs. That may bring up its own question, if `ask` says so. Whatever comes of it is told
-    /// by `granted`, once.
-    fn connect(&mut self, _ask: bool) {}
+    /// by `granted`, once. `over` is the window that the question belongs to.
+    fn connect(&mut self, _ask: bool, _over: &str) {}
     fn granted(&mut self) -> Option<Granted> {
         Some(Granted { ok: true, why: String::new() })
     }
@@ -98,6 +98,12 @@ pub trait Driver {
         Ok(Value::Null)
     }
     fn blind(&mut self) {}
+    /// Gives back at once what the system has lent.
+    fn forget(&mut self) {}
+    /// What has to be looked after while nobody wants anything. Says when it has to be done again.
+    fn tick(&mut self) -> Duration {
+        Duration::from_secs(3600)
+    }
 }
 
 #[derive(Clone, Debug, Deserialize, PartialEq)]
@@ -185,7 +191,7 @@ impl Host {
             "access" => ok(self.d.driver.access()),
             "connect" => {
                 if self.asking.is_empty() {
-                    self.d.driver.connect(a.yes("ask"));
+                    self.d.driver.connect(a.yes("ask"), &a.text("over"));
                 }
                 self.asking.push(a.id);
                 return self.granted();
@@ -193,6 +199,10 @@ impl Host {
             "screen" => self.d.driver.screen().map_err(Oops::failed),
             "blind" => {
                 self.d.driver.blind();
+                ok(Value::Null)
+            }
+            "forget" => {
+                self.d.driver.forget();
                 ok(Value::Null)
             }
             "op" => match a.as_a::<Op>("op") {
@@ -238,7 +248,8 @@ pub fn run(driver: Box<dyn Driver>) {
     let mut h = Host { d: Doing::new(driver, Box::new(|v| tell(&v))), from, gone: false, asking: Vec::new() };
     while !h.gone {
         if !h.turn(Duration::from_millis(4)) {
-            h.hear(Some(Duration::from_secs(3600)));
+            let next = h.d.driver.tick();
+            h.hear(Some(next));
         }
     }
 }

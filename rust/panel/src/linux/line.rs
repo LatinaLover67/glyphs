@@ -47,6 +47,7 @@ pub struct Line {
     later: VecDeque<Vec<u8>>,
 }
 
+#[allow(clippy::large_enum_variant)]
 pub enum News {
     /// From a microphone.
     Data(Vec<u8>),

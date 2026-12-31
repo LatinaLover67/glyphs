@@ -45,6 +45,24 @@ pub trait Around: Send + Sync {
     fn covered(&self, _: Point) -> bool {
         false
     }
+    /// Where the pictures come from, on a desktop that has to be asked. `ask`: the user may see a question for it.
+    fn source(&self, _ask: bool) -> Result<Value, String> {
+        Ok(Value::Null)
+    }
+    /// Nobody looks anymore.
+    fn closed(&self) {}
+    /// Whether our panel lies on this part of the desktop and nothing can keep it out of the picture.
+    fn veils(&self, _: Rect) -> bool {
+        false
+    }
+    /// Takes it off the screen for a moment. What comes back undoes it.
+    fn lift(&self) -> Box<dyn FnOnce() + Send> {
+        Box::new(|| {})
+    }
+    /// Only the app itself knows which windows there are, so whoever reads one is told all about it.
+    fn tells(&self) -> bool {
+        false
+    }
 }
 
 #[derive(Default)]
@@ -192,6 +210,7 @@ impl Eyes {
             // Nobody waits for the answer.
             self.sight.tell(&json!({"id": 0, "t": "stop"}));
             self.linger();
+            self.a.closed();
         }
         self.a.watching(None);
     }
@@ -213,7 +232,9 @@ impl Eyes {
             s.lingering = None;
             s.closed
         };
-        self.sight.ask("start", json!({"area": d.pixels}))?;
+        let busy = self.s.lock().unwrap().busy;
+        let source = self.a.source(busy)?;
+        self.sight.ask("start", json!({"area": d.pixels, "source": source}))?;
         {
             let mut s = self.s.lock().unwrap();
             if s.closed == closed {
@@ -224,6 +245,7 @@ impl Eyes {
             // Nobody wants it anymore.
             self.sight.tell(&json!({"id": 0, "t": "stop"}));
             self.linger();
+            self.a.closed();
             return Err("The picture was closed again.".into());
         }
         let n = self.a.desktop().0.iter().position(|o| o.id == d.id).unwrap_or(0) + 1;
@@ -259,8 +281,14 @@ impl Eyes {
                 hide.push(part_of(desktop.rect_to_points(w.bounds), b));
             }
         }
+        // An app that fills the screen is above the panel.
+        let under = front.as_ref().is_some_and(|w| w.full && w.focused);
+        let mut back = None;
+        if !under && self.a.veils(b) {
+            if o.behind { back = Some(self.a.lift()) } else { hidden.push(view::OWN.into()) }
+        }
         // When something has the keyboard that is not in the list, such as an open menu of the system, it could be anywhere.
-        let around = front.as_ref().filter(|_| keyboard).map(|w| desktop.rect_to_points(w.bounds));
+        let around = front.as_ref().filter(|w| keyboard && !w.loose).map(|w| desktop.rect_to_points(w.bounds));
         let view = view_of(b, around, view::FRAME);
         let (tx, rx) = mpsc::channel();
         if !o.passing && let Some(me) = self.me.upgrade() {
@@ -268,8 +296,12 @@ impl Eyes {
             std::thread::spawn(move || tx.send(me.elements(front.as_ref(), &display, MAX_ELEMENTS)));
         }
         let picture = self.sight.ask("grab", json!({
-            "quality": QUALITY, "hide": hide, "frame": {"width": view::FRAME.0, "height": view::FRAME.1}, "region": part_of(view, b), "passing": o.passing,
-        }))?;
+            "quality": QUALITY, "hide": hide, "frame": {"width": view::FRAME.0, "height": view::FRAME.1}, "region": part_of(view, b), "passing": o.passing, "under": under,
+        }));
+        if let Some(back) = back {
+            back();
+        }
+        let picture = picture?;
         cut.check()?;
         let size = |k: &str| picture[k].as_f64().unwrap_or(0.0);
         let mut sight = Sight { view, image: (size("width"), size("height")), hidden, ..self.scene(all, front, &display) };
@@ -299,7 +331,7 @@ impl Eyes {
     fn elements(&self, front: Option<&Window>, display: &Display, most: usize) -> Elements {
         let prefs = self.a.prefs();
         let Some(w) = front.filter(|w| prefs.capture.read_controls && !w.protected && is_hidden(w, &prefs.privacy.hidden_apps).is_none()) else { return Vec::new() };
-        let mut read = self.tree(json!({"t": "read", "window": {"id": w.id}, "limit": 400}), 2500);
+        let mut read = self.tree(json!({"t": "read", "window": if self.a.tells() { json!(w) } else { json!({"id": w.id}) }, "limit": 400}), 2500);
         let all: Vec<Element> = serde_json::from_value(read["elements"].take()).unwrap_or_default();
         let (b, desktop) = (display.bounds(), self.a.desktop());
         let mut s = self.s.lock().unwrap();
@@ -365,10 +397,13 @@ impl Eyes {
         if self.a.covered(p) {
             return None;
         }
-        self.one(json!({"t": "at", "x": p.x, "y": p.y}))
+        let holds = |w: &Window| !w.minimized && !is_ours(w.pid) && p.x >= w.bounds.x && p.y >= w.bounds.y && p.x < w.bounds.x + w.bounds.width && p.y < w.bounds.y + w.bounds.height;
+        let window = if self.a.tells() { self.a.windows().into_iter().find(holds) } else { None };
+        self.one(json!({"t": "at", "x": p.x, "y": p.y, "window": window}))
     }
     pub fn focused(&self) -> Option<Element> {
-        self.one(json!({"t": "focused"}))
+        let window = if self.a.tells() { self.front() } else { None };
+        self.one(json!({"t": "focused", "window": window}))
     }
     /// The window in use, without ours.
     pub fn front(&self) -> Option<Window> {

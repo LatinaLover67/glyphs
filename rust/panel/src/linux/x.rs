@@ -226,7 +226,8 @@ impl X {
         let whole = [s[0], s[1], s[0] + s[2], s[1] + s[3]];
         let now = self.numbers(self.root, "_NET_CURRENT_DESKTOP").first().copied().unwrap_or(0) as usize;
         let areas = self.numbers(self.root, "_NET_WORKAREA");
-        let Some(a) = areas.chunks_exact(4).nth(now).or_else(|| areas.chunks_exact(4).next()) else { return whole };
+        let areas = areas.as_chunks::<4>().0;
+        let Some(a) = areas.get(now).or(areas.first()) else { return whole };
         let a: Vec<i32> = a.iter().map(|v| *v as i32).collect();
         // It is one area for all screens together, so with several of them only their common part counts.
         let r = [whole[0].max(a[0]), whole[1].max(a[1]), whole[2].min(a[0] + a[2]), whole[3].min(a[1] + a[3])];

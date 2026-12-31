@@ -997,6 +997,27 @@ impl eyes::Around for App {
     fn covered(&self, p: Point) -> bool {
         is_ours(desktop::at(p))
     }
+    #[cfg(target_os = "linux")]
+    fn tells(&self) -> bool {
+        crate::linux::x::wayland()
+    }
+    #[cfg(target_os = "linux")]
+    fn source(&self, ask: bool) -> Result<Value, String> {
+        if crate::linux::x::wayland() { self.hands().look(ask) } else { Ok(Value::Null) }
+    }
+    #[cfg(target_os = "linux")]
+    fn closed(&self) {
+        self.hands().blind();
+    }
+    #[cfg(target_os = "linux")]
+    fn veils(&self, b: Rect) -> bool {
+        let on = |r: &Rect| r.x < b.x + b.width && r.y < b.y + b.height && r.x + r.width > b.x && r.y + r.height > b.y;
+        crate::linux::x::wayland() && !self.settings.get().privacy.visible_in_recordings && self.pane.rects().iter().any(on)
+    }
+    #[cfg(target_os = "linux")]
+    fn lift(&self) -> Box<dyn FnOnce() + Send> {
+        self.pane.lift()
+    }
 }
 
 impl hands::Around for App {
@@ -1011,6 +1032,11 @@ impl hands::Around for App {
     }
     fn step_aside(&self, points: &[Point]) -> Box<dyn FnOnce() + Send> {
         self.pane.step_aside(points, &desktop::now())
+    }
+    #[cfg(target_os = "linux")]
+    fn past(&self, at: Point) -> Option<Point> {
+        use crate::linux::x::{gnome, wayland};
+        if wayland() && gnome() { self.pane.beside(at, &desktop::now()) } else { None }
     }
     fn yields(&self, on: bool) {
         if self.engine().running() {
@@ -1225,6 +1251,11 @@ impl voice::Around for App {
 impl World for App {
     fn prefs(&self) -> Prefs {
         self.settings.get()
+    }
+    #[cfg(target_os = "linux")]
+    fn reveal(&self) -> Box<dyn FnOnce() + Send> {
+        let me = arc!(self);
+        crate::linux::reveal::reveal(|| App::windows(self), move |id| me.hands().focus(id))
     }
     fn settled(&self) {
         if self.o.proof.is_none() {

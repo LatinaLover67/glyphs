@@ -62,6 +62,8 @@ pub trait Stage {
     fn protect(&mut self, on: bool) -> bool;
     /// Waits until the screen shows what was drawn last.
     fn settle(&mut self);
+    /// Nothing of it is on the screen for a moment, so nothing has to be left out of pictures.
+    fn unseen(&mut self, _: bool) {}
     /// As if the user had closed it.
     fn close(&mut self) -> bool;
 }
@@ -89,6 +91,8 @@ pub struct News {
     level: Option<f32>,
     /// For the length of one action it fades, and clicks go to what is behind.
     aside: Option<bool>,
+    /// For the length of one picture it is not to be seen at all.
+    lift: Option<bool>,
     /// Pictures and recordings of the screen may not show it.
     protect: Option<bool>,
     ping: Option<f64>,
@@ -139,6 +143,7 @@ pub struct App<S> {
     pub entry: bool,
     typing: bool,
     aside: bool,
+    lifted: bool,
     /// Where it is has to be looked at again.
     pub check: bool,
     told: Value,
@@ -165,6 +170,7 @@ impl<S: Stage> App<S> {
             entry: false,
             typing: false,
             aside: false,
+            lifted: false,
             check: false,
             told: Value::Null,
             wrote: -9.0,
@@ -193,7 +199,13 @@ impl<S: Stage> App<S> {
         self.panel.state.glass = self.sys.glass();
         let s = self.panel.frame(now);
         self.moving = s.moving;
-        let solid = if self.aside { 0.25 } else { 1.0 };
+        let solid = if self.lifted {
+            0.0
+        } else if self.aside {
+            0.25
+        } else {
+            1.0
+        };
         self.sys.paint(self.panel.picture(), solid)?;
         if s != self.shown || self.check {
             let k = self.k();
@@ -335,6 +347,20 @@ impl<S: Stage> App<S> {
             }
             if on {
                 self.sys.settle();
+                say("aside", json!([]));
+            }
+        }
+        if let Some(on) = n.lift {
+            self.lifted = on;
+            self.check = true;
+            if !on {
+                self.sys.unseen(false);
+            }
+            if let Err(e) = self.draw() {
+                eprintln!("lift: {e}");
+            }
+            if on {
+                self.sys.unseen(true);
                 say("aside", json!([]));
             }
         }

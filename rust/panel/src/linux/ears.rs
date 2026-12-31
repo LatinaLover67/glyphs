@@ -348,7 +348,7 @@ mod tests {
     fn a_desktop_that_does_not_become_quiet_has_somebody_at_it() {
         let (mut e, mut n) = (ears(), Notice::new(true));
         n.start(0.0);
-        assert!(!n.pump(&mut e, 80.0) && n.unsure(&e, 80.0) == false);
+        assert!(!n.pump(&mut e, 80.0) && !n.unsure(&e, 80.0));
         assert!(n.pump(&mut e, 95.0), "it could stand still");
         n.awake(96.0);
         assert!(!n.pump(&mut e, 100.0) && !e.wondering());

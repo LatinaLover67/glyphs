@@ -21,6 +21,7 @@ use x11rb::{
     },
 };
 
+pub use super::see_wayland::given;
 pub const WAYS: &[Way] = &[("through the desktop", other::open), ("through the X server", |a| Ok(Box::new(Root::open(a)?)))];
 
 // ---- Which windows are not to be seen ----------------------------------------------------------------------

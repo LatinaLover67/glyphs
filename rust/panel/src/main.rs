@@ -185,6 +185,11 @@ fn main() -> ExitCode {
         #[cfg(unix)]
         Some("read") => app::pictures::lock_away().and_then(|()| app::given::run(&app::pictures::paint)),
         #[cfg(target_os = "linux")]
+        Some("controls") => {
+            linux::atspi::run();
+            Ok(())
+        }
+        #[cfg(target_os = "linux")]
         Some("act") => linux::act(std::path::Path::new(args.get(1).map_or("", String::as_str))),
         #[cfg(any(windows, target_os = "linux"))]
         Some("proof") => app::run(&[], false, args.get(1).map(String::as_str)),

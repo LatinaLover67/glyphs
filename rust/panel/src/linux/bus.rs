@@ -18,6 +18,7 @@ use std::{
 
 /// Something in a message.
 #[derive(Clone, Debug, PartialEq)]
+#[allow(clippy::enum_variant_names)]
 pub enum V {
     Y(u8),
     B(bool),
