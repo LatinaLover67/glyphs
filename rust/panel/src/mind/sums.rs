@@ -96,7 +96,7 @@ pub fn written(v: f64) -> String {
     for (i, d) in digits.iter().enumerate() {
         if i == whole {
             out.push('.');
-        } else if i > 0 && i < whole && (whole - i) % 3 == 0 {
+        } else if i > 0 && i < whole && (whole - i).is_multiple_of(3) {
             out.push(',');
         }
         out.push((b'0' + d) as char);

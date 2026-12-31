@@ -16,6 +16,14 @@ import { parseCall } from '../../src/services/agent/tools.ts';
 import * as routines from '../../src/services/agent/routines.ts';
 import { bare, vary } from '../../src/services/agent/pattern.ts';
 import * as undo from '../../src/services/agent/undo.ts';
+import { called, namesOf, sameName } from '../../src/services/agent/called.ts';
+import { describe } from '../../src/services/agent/describe.ts';
+import * as talk from '../../src/services/claude/talk.ts';
+import { readModels } from '../../src/services/claude/models.ts';
+import { familyOf, included } from '../../src/services/claude/spec.ts';
+import { cover, isCoarse, viewOf } from '../../src/services/capture/view.ts';
+import { isHiddenApp } from '../../src/services/capture/hidden.ts';
+import { atRest } from '../../src/services/capture/rest.ts';
 import { defaultSettings, mergeSettings } from '../../src/shared/settings.ts';
 
 // ---- What is asked ----------------------------------------------------------------------------------------
@@ -68,7 +76,7 @@ const riskInput = () => ({
   app: one(APPS), title: one(TITLES), ...(roll(2) && { declared: one(EFFECT) }), ...(roll(3) === 0 && { selected: true }),
   ...one([() => ({ kind: 'click', target: maybe() }), () => ({ kind: 'drag', target: maybe() }), () => ({ kind: 'type', text: one(['hello', 'a\nb', '4111 1111 1111 1111', '4111-1111-1111-1112', '']), focused: maybe() }), () => ({ kind: 'keys', combos: keys.parseSequence(one(COMBOS)), focused: maybe() }), () => ({ kind: 'open', name: one(['cmd', 'Terminal', 'Command Prompt', 'Paint', 'regedit.exe']) })])(),
 });
-const windowOf = () => (roll(6) ? { id: 'w1', pid: 1, app: one(APPS), title: one(TITLES), name: one(['Google Chrome', 'Notepad', '']), bounds: { x: 0, y: 0, width: 9, height: 9 }, focused: true, minimized: false, elevated: false } : null);
+const windowOf = () => (roll(6) ? { id: 'w1', pid: 1, app: one(APPS), title: one(TITLES), name: one(['Google Chrome', 'Notepad', '']), bounds: { x: 0, y: 0, width: 9, height: 9 }, focused: true, minimized: false, protected: false } : null);
 
 const ASKS = ['rename report to summary', 'turn on night light', 'search for cats', 'open notes and type hello world', 'make a folder called big ideas', 'type report', 'rename a to b', 'open settings', 'launch the summary'];
 const SAID = [...ASKS, 'rename notes to ideas', 'Hey Glyphs, please rename my shopping list to Sam’s list.', 'switch HDR on', 'enable bluetooth', 'activate the night light', 'search for black dogs', 'rename notes to ideas.md', 'rename notes to my dog', 'create a directory named cats', 'rename to', '', 'type goodbye', 'rename summary to report',
@@ -109,6 +117,8 @@ const PATCHES = [{}, null, { voice: { key: 'F2', rate: 1.5 } }, { voice: { key: 
 const tried = (f) => { try { return f(); } catch { return { error: true }; } };
 const find = (t) => (t.kind === 'search' ? places.searchFor(t.what, t.on) : places.findPlace(t.what, { platform: 'win32', loose: false, create: t.create }) ?? guess(t));
 const guess = (t) => { const a = places.readAddress(nameOf(t)); return a && { kind: 'web', name: a.hostname, url: a.href }; };
+const { FRAME } = talk;
+const move = (c) => [c.name, JSON.parse(c.arguments)];
 const RULES = {
   parseCombo: (s) => tried(() => keys.parseCombo(s)),
   parseSequence: (s) => tried(() => keys.parseSequence(s)),
@@ -162,8 +172,43 @@ const RULES = {
   readUndo: undo.readUndo,
   deedOf: (name, args, t, category) => undo.deedOf(parseCall(name, JSON.stringify(args)), t, category),
   askBack: (d) => [undo.askBack(d), undo.stays(d.deeds)],
+  instructions: talk.instructions,
+  tell: (turns, fresh, taught) => talk.tell(turns, { fresh, taught }),
+  announcedBy: talk.announcedBy,
+  readClaude: (s) => { const r = talk.readClaude(s); return [r.text, r.calls.map(move), r.next, r.done]; },
+  moves: (parts) => { const m = new talk.Moves(); return parts.map((p) => m.hear(p).map(move)); },
+  describe: (front, elements, hidden, width, note, before) => describe({ front, elements: new Map(elements), hidden, view: { width }, image: FRAME }, note, before),
+  called: (all, name) => [called(new Map(all), name).map((e) => e[0]), namesOf(new Map(all))],
+  sameName,
+  readModels,
+  included: (id, plan) => [included(id, plan), familyOf(id)],
+  viewOf: (screen, focus) => { const v = viewOf(screen, focus, FRAME); return [v, isCoarse(v, FRAME)]; },
+  cover,
+  isHiddenApp,
+  atRest: ([since, quietMs, maxMs, begun, now, change, big], only) => atRest({ since, quietMs, maxMs, big: only }, begun, now, { change, big }),
   mergeSettings: (p) => tried(() => mergeSettings(defaultSettings(), p)),
 };
+
+const PLACES = [[960, 540], ['100', 200.5], ['Next'], ['  Save  '], [1], ['x', 'y'], [null, 2], ['']];
+const ACTIONS = [...PLACES.flatMap((p) => ['click', 'double', 'triple', 'right', 'move'].flatMap((k) => [[k, ...p], [k, ...p, 'send'], [k, ...p, 'sent']])), ['type', 'send'], ['type', 'a', 'send'], ['type', 5], ['type', true, 'delete'], ['type'], ['type', 'x ] " \\ é 😀\n'], ['key', 'ctrl+a', 'delete'],
+  ['key', 'ctrl+a', 'delete', 'delete'], ['key'], ['scroll', 1, 2, 'up', 3], ['scroll', 1, 2, 'sideways', 99], ['scroll', 1, 2], ['scroll', 1, 2, 'down', 2.5], ['drag', 1, 2, 3, 4], ['drag', 1, 2, 3], ['drag', 1, 2, 3, 4, 'share'], ['look'], ['wait'], ['wait', 99], ['wait', '2'], ['wait', 0],
+  ['open', 'Paint'], ['open', ''], ['open', 0], ['open', 'x'.repeat(120), 'system'], ['fly', 1], 'click', [], [['a']], ['click', 1e9, -5]];
+const reply = () => {
+  const o = { ...(roll(5) && { say: one(['Click it', ' Type [it] in ', 'x'.repeat(90), 5, '', 'Say "yes" \\ é']) }), ...(roll(8) && { do: mix(roll(5), () => one(ACTIONS)) }), ...(roll(2) && { done: one(['There.', ' ', '', 7]) }), ...(roll(9) === 0 && { ask: one(['Which?', '', 'x'.repeat(300)]), options: one([undefined, ['a', 1, null, [1, 2], 'e'], 'a']) }) };
+  const s = JSON.stringify(o, null, roll(4) ? 0 : 1);
+  return one([s, s, s, '```json\n' + s + '\n```', `Sure: ${s}`, s.slice(0, roll(s.length) + 1), s.replace(']', ']]')]);
+};
+const pieces = (s) => { const out = []; for (let at = 0; at < s.length;) { const n = roll(12) + 1; out.push(s.slice(at, at + n).replace(/[\ud800-\udbff]$/, '')); at += out.at(-1).length || 2; } return out; };
+const PICTURE = 'data:image/jpeg;base64,/9j/4AAQ';
+const GIVEN = [{ name: 'a.txt', kind: 'text', text: 'x </file> <FILE name>' }, { name: 'b.png', kind: 'image', image: PICTURE, thumb: PICTURE }, { name: 'c.pdf', kind: 'pdf', pdf: 'JVBERi0=' }, { name: 'long.txt', kind: 'text', text: 'word '.repeat(30_000) }, { name: 'odd', kind: 'image', image: 'data:text/plain,x', thumb: '' }];
+const turn = () => one([
+  () => ({ role: 'user', text: one(['hello', '[It is late.]', '[a] b', 'x'.repeat(8100), '[two\nlines]']), ...(roll(3) === 0 && { files: mix(roll(3) + 1, () => one(GIVEN)) }) }),
+  () => ({ role: 'assistant', text: one(['', 'Fine.', 'y'.repeat(500)]), calls: mix(roll(3), () => ({ id: 'c1', name: 'click', args: {}, arguments: '{}' })), ...(roll(2) && { did: one(['', 'Click it']) }) }),
+  () => ({ role: 'tool', callId: 'c1', name: 'click', text: one(['Clicked.', 'Error: no', 'Typed 5 characters.', 'z'.repeat(700), 'Not run: x']) }),
+  () => ({ role: 'observation', text: one(['', 'The window in front is "a".']), images: mix(roll(3), () => one([PICTURE, PICTURE, 'data:image/png;base64,', 'nothing'])) }),
+])();
+const box = () => ({ x: roll(4000) - 1000, y: roll(3000) - 800, width: roll(4000) / 2, height: roll(2400) / 2 });
+const listed = () => ({ value: one(['opus', 'default', 'claude-opus-5-5', 'Odd!', 'sonnet', 'haiku']), displayName: one(['Opus 5.6', 'Older']), ...(roll(2) && { resolvedModel: one(['claude-opus-5-6', 'claude-opus-5-5', 'claude-sonnet-5-6']) }), ...(roll(2) && { overflow: roll(2) > 0 }), ...(roll(2) && { supportedEffortLevels: one([['high', 'low'], ['low', 'medium', 'high', 'xhigh', 'max', 'ultra'], []]) }) });
 
 const questions = [];
 const put = (f, ...a) => questions.push([f, JSON.parse(JSON.stringify(a))]);
@@ -203,6 +248,20 @@ for (let i = 0; i < 3000; i++) put('trace', one(ASKS), one([[], ['b', 'a', 'Ä']
 for (let i = 0; i < 2000; i++) { const all = mix(roll(5) + 1, element).map((e, n) => [`e${n + 1}`, e]), c = roll(4) ? one(all)[1] : null; const s = step(); put('scene', windowOf(), all, roll(3) && c ? { ...c, within: element() } : c, roll(2) && c && s.do === 'click' ? { ...s, app: 'chrome.exe', on: { ...s.on, role: c.role, name: c.name.toLowerCase(), state: c.state ?? '' } } : s); }
 for (let i = 0; i < 1500; i++) { const c = fine(['click', 'type_text', 'press_keys', 'open_app', 'drag', 'wait']); put('deedOf', c.name, c.args, touched(), one([null, 'send', 'delete', 'purchase'])); }
 for (const ask of ['', 'send it']) put('askBack', { ask, at: 0, deeds: [{ text: 'Typed "a"' }, { text: 'Clicked "Send", to send it', gone: true }] });
+for (const p of ['win32', 'darwin', 'linux']) put('instructions', p);
+for (const s of [...asked.filter((s) => s.includes('{')), 'Fine.', '', ...mix(4000, reply)]) { put('readClaude', s); put('announcedBy', s); put('moves', pieces(s)); }
+for (let i = 0; i < 1500; i++) put('tell', mix(roll(i % 50 ? 9 : 90) + 1, turn), roll(2) > 0, one([[], ['Be brief', 'homework: open it']]));
+const named = () => mix(roll(9), element).map((e, n) => [`e${n + 1}`, roll(3) ? e : { ...e, name: one(['Next', 'next →', 'NEXT', '→', '+', ' Next ', 'Next page']), bounds: one([{ x: 1, y: 1, width: 9, height: 9 }, { x: 0, y: 0, width: 20, height: 20 }, { x: 50, y: 50, width: 9, height: 9 }]) }]);
+for (let i = 0; i < 3000; i++) {
+  put('called', named(), one(['Next', 'next', '→', '+', 'Search', 'OK', '']));
+  put('describe', roll(5) ? { ...FRONTS[1], ...windowOf(), title: one([...TITLES, 'x'.repeat(100)]), protected: roll(4) === 0 } : null, named(), one([[], ['1Password'], ['your own panel'], ['KeePass', 'your own panel']]), one([1920, 2560]), one(['', 'Try it.']), roll(4));
+  put('viewOf', { x: 0, y: 0, width: one([1920, 2560, 1366]), height: one([1080, 1440, 768]) }, roll(5) ? box() : null);
+  put('cover', box());
+  put('atRest', [1000, one([0, 60, 100, 300, 600]), one([600, 900, 3000]), 1000 + roll(100), 1000 + roll(4000), 900 + roll(3000), 900 + roll(3000)], roll(2) > 0);
+}
+for (const w of [...FRONTS.slice(1), { app: 'KeePass.exe', name: 'KeePass', title: '' }, { app: '1password beta.app', name: '', title: '' }, { app: 'chrome.exe', name: 'Chrome', title: 'Vault - BITWARDEN' }]) for (const h of [['1Password', 'Bitwarden', 'KeePass'], [], [' x ', 'a'], ['Discord.exe']]) put('isHiddenApp', w, h);
+for (let i = 0; i < 400; i++) put('readModels', roll(20) ? mix(roll(6), listed) : one([null, 'x', [{ value: 1 }]]));
+for (const id of ['opus', 'claude-opus-5-5', 'fable', 'claude-fable-5-2', 'haiku', 'mythos', 'claude-']) for (const plan of ['', 'pro', 'max', 'Max 20x', 'team', 'ultra', 'enterprise']) put('included', id, plan);
 for (const p of PATCHES) put('mergeSettings', p);
 for (let i = 0; i < 300; i++) put('timers', [...mix(4, () => one(timed)), one(['snooze', 'remind me again in 5 minutes', 'cancel all timers', 'what reminders do i have', 'cancel the reminder to call mom', 'cancel my timer']), 'remind me in 1 second to stand up', 'x', 'snooze for 2 minutes', 'list my reminders'], NOW);
 
@@ -217,8 +276,8 @@ console.log(`${questions.length} questions, TypeScript took ${Math.round(perform
 if (process.argv[2]) {
   start = performance.now();
   const ran = spawnSync(process.argv[2], ['same'], { input: questions.map((q) => JSON.stringify(q)).join('\n'), maxBuffer: 1 << 30, encoding: 'utf8' });
-  if (ran.status !== 0) console.log(`Rust ended with ${ran.status}: ${ran.stderr.slice(0, 2000)}`);
-  const there = ran.stdout.trimEnd().split('\n').map((l) => { try { return flat(JSON.parse(l)); } catch { return l; } });
+  if (ran.status !== 0) console.log(`Rust ended with ${ran.status}: ${ran.error ?? ran.stderr.slice(0, 2000)}`);
+  const there = (ran.stdout ?? '').trimEnd().split('\n').map((l) => { try { return flat(JSON.parse(l)); } catch { return l; } });
   console.log(`Rust took ${Math.round(performance.now() - start)} ms`);
   const bad = new Map();
   questions.forEach(([f, a], i) => { if (here[i] !== there[i]) bad.set(f, [...(bad.get(f) ?? []), `${JSON.stringify(a).slice(0, 500)}\n     was  ${here[i].slice(0, 400)}\n     is   ${(there[i] ?? 'nothing').slice(0, 400)}`]); });

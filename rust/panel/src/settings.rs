@@ -1294,7 +1294,7 @@ mod tests {
         }
         s.key(Key::Enter, 5.0);
         assert_eq!(s.out, [("lesson".into(), vec![json!({ "when": "homework", "then": "open Google Classroom" })])]);
-        assert_eq!(s.field_mut().map(|f| f.text.clone()), None);
+        assert_eq!(s.field_mut().map(|f| f.text.clone()), Some(String::new()));
         assert_eq!(s.focus.as_deref(), Some("when"));
     }
 

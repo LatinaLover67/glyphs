@@ -440,7 +440,9 @@ jobs:
           cd rust/panel
           # What was added since is found out here, and told, because not everybody who writes it has Rust.
           cp Cargo.lock before.lock; cargo metadata --format-version 1 > /dev/null 2> ../../lock-err.txt || cat ../../lock-err.txt; if ! cmp -s Cargo.lock before.lock; then gzip -9c Cargo.lock | base64 -w 600 > ../../lock.txt; fi; rm before.lock
-          { cargo test --release --locked && node ../build.mjs; RAN=$?; cargo clippy --release -- -D warnings && test $RAN = 0; } > ../../build.txt 2>&1 || BAD=1
+          cargo test --release --locked > ../../build.txt 2>&1 || BAD=1
+          node ../build.mjs >> ../../build.txt 2>&1 || BAD=1
+          cargo clippy --release -- -D warnings >> ../../build.txt 2>&1 || BAD=1
           grep -vE '^ *(Compiling|Downloaded|Downloading|Updating|Locking|Adding|Checking) ' ../../build.txt > ../../short.txt || true
           ls -l target/release/glyphs-panel* >> ../../short.txt 2>/dev/null || true
           cd ../.. && node test/ci/report.mjs "Build ${{ runner.os }}" short.txt
@@ -458,7 +460,7 @@ jobs:
         if: always() && runner.os == 'Linux'
         run: if [ -e lock.txt ]; then node test/ci/report.mjs Lock lock.txt; fi
       - name: Pictures
-        if: runner.os == 'Linux'
+        if: always() && runner.os == 'Linux'
         run: |
           sudo apt-get update -qq > /dev/null; sudo apt-get install -y -qq imagemagick > /dev/null 2>&1
           node test/ci/panel.mjs rust/panel/target/release/glyphs-panel pictures > pictures.txt 2>&1 || BAD=1
@@ -482,7 +484,7 @@ jobs:
         if: always() && runner.os == 'Linux'
         run: node test/ci/report.mjs New shots/new.png 12
       - name: For real
-        if: runner.os == 'Windows'
+        if: always() && runner.os == 'Windows'
         run: |
           powershell -NoProfile -Command 'try { Set-DisplayResolution -Width 1920 -Height 1080 -Force | Out-Null } catch {}'
           powershell -NoProfile -Command '(New-Object -ComObject Shell.Application).MinimizeAll()'

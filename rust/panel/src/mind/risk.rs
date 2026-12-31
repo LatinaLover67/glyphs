@@ -118,7 +118,7 @@ fn has_card_number(text: &str) -> bool {
     re!(r"\d(?:[ -]?\d){12,18}", "g").all(text).iter().any(|m| {
         let digits = m.all().bytes().rev().filter(u8::is_ascii_digit).map(|b| (b - b'0') as u32);
         let sum: u32 = digits.enumerate().map(|(i, d)| if i % 2 == 0 { d } else if d * 2 > 9 { d * 2 - 9 } else { d * 2 }).sum();
-        sum % 10 == 0
+        sum.is_multiple_of(10)
     })
 }
 

@@ -1,10 +1,10 @@
 //! For the test that compares these rules with the ones they were made from: one question a line, one answer a line.
 use super::{
-    bars, calls, js, keys, lessons, pattern, places,
+    bars, calls, js, keys, lessons, models, named, pattern, places,
     prefs::Prefs,
     quick,
     request::{self, Known, Target},
-    risk, routines, sums, timers, ui, undo, when,
+    risk, routines, story, sums, talk, timers, ui, undo, view, when,
 };
 use serde::{Serialize, de::DeserializeOwned};
 use serde_json::{Value, json};
@@ -52,6 +52,11 @@ fn trace(a: &[Value]) -> Result<Value, String> {
     let r = t.result(&of::<String>(a, 3)?, 5);
     let speaks = r.as_ref().map(routines::speaks_for_itself);
     Ok(json!([r, speaks]))
+}
+
+/// Each of them has a name of its own, which is never the same twice.
+fn moves(all: &[story::Move]) -> Value {
+    all.iter().map(|m| json!([m.name, m.args])).collect()
 }
 
 fn of<T: DeserializeOwned>(a: &[Value], i: usize) -> Result<T, String> {
@@ -134,6 +139,39 @@ fn answer(f: &str, a: &[Value]) -> Result<Value, String> {
             json!([undo::ask_back(&done), undo::stays(&done.deeds)])
         }
         "mergeSettings" => tried(Prefs::read(json!({})).and_then(|p| p.with(&a[0]))),
+        "instructions" => give(talk::instructions(&text()?)),
+        "tell" => give(talk::tell(of::<Vec<story::Turn>>(a, 0)?.iter(), of(a, 1)?, &of::<Vec<String>>(a, 2)?)),
+        "announcedBy" => give(talk::announced(&text()?)),
+        "readClaude" => {
+            let r = talk::read(&text()?);
+            json!([r.text, moves(&r.calls), r.next, r.done])
+        }
+        "moves" => {
+            let mut m = talk::Moves::default();
+            give(of::<Vec<String>>(a, 0)?.iter().map(|s| moves(&m.hear(s))).collect::<Vec<_>>())
+        }
+        "describe" => {
+            let (front, elements, hidden): (Option<ui::Window>, ui::Elements, Vec<String>) = (of(a, 0)?, of(a, 1)?, of(a, 2)?);
+            let sight = view::Sight { view: ui::Rect { width: of(a, 3)?, ..Default::default() }, image: view::FRAME, front, elements, hidden, ..Default::default() };
+            give(named::describe(&sight, &of::<String>(a, 4)?, of(a, 5)?))
+        }
+        "called" => {
+            let all: ui::Elements = of(a, 0)?;
+            json!([named::called(&all, &of::<String>(a, 1)?).iter().map(|e| &e.0).collect::<Vec<_>>(), named::names_of(&all)])
+        }
+        "sameName" => give(named::same_name(&text()?, &of::<String>(a, 1)?)),
+        "readModels" => give(models::read(&a[0])),
+        "included" => json!([models::included(&text()?, &of::<String>(a, 1)?), models::family(&text()?)]),
+        "viewOf" => {
+            let v = view::view_of(of(a, 0)?, of(a, 1)?, view::FRAME);
+            json!([v, view::is_coarse(v, view::FRAME)])
+        }
+        "cover" => give(view::cover(of(a, 0)?)),
+        "isHiddenApp" => give(view::is_hidden(&of(a, 0)?, &of::<Vec<String>>(a, 1)?)),
+        "atRest" => {
+            let n = of::<Vec<i64>>(a, 0)?;
+            give(view::at_rest(view::Settling { since: n[0], quiet: n[1], most: n[2], big: of(a, 1)? }, n[3], n[4], (n[5], n[6])))
+        }
         _ => return Err(format!("there is no {f}")),
     })
 }

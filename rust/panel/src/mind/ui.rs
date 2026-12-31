@@ -45,7 +45,7 @@ pub struct Window {
     pub focused: bool,
     pub minimized: bool,
     /// Windows refuses our input here. That is said, and never worked around.
-    pub elevated: bool,
+    pub protected: bool,
 }
 
 /// The controls of a screen under the names Claude is told, in their order.
