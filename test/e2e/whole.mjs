@@ -3,7 +3,7 @@
 // node test/e2e/whole.mjs <program> [voice.wav] [part of a name|another]
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { lines, openBench as open, person as somebody, wayland, windows } from './desk.mjs';
@@ -101,6 +101,7 @@ async function check(name, run) {
   } catch (e) {
     results.push(false);
     const s = await state().catch((x) => ({ error: x.message }));
+    try { copyFileSync(join(shots, 'what-the-model-sees.jpg'), join(shots, `failed-${String(results.length).padStart(2, '0')}-seen.jpg`)); } catch { /* it has seen nothing */ }
     if (!windows) await person(`shot ${join(shots, `failed-${String(results.length).padStart(2, '0')}.jpg`)}`).catch(() => {});
     console.log(`FAIL  ${name}\n      ${e.message.split('\n').slice(0, 12).join('\n      ')}\n      state: ${JSON.stringify({ phase: s.phase, status: s.status, question: s.question, voice: s.voice, rects: s.rects, messages: s.messages?.slice(-3).map((m) => m.text.slice(0, 600)), error: s.error })}\n      said: ${[...errors.slice(-6), ...traces.slice(-8)].join(' | ')}`);
   }
@@ -108,7 +109,7 @@ async function check(name, run) {
 const finish = (code) => { for (const p of [app, bench, person]) p?.kill(); process.exit(code); };
 setTimeout(() => { console.log(`FAIL  the run took too long; ${errors.slice(-8).join(' | ')}`); finish(2); }, windows ? 170_000 : 280_000).unref();
 
-await until('the panel', async () => { const s = await state(); return s.visible && s.rects.length; }, 15_000);
+await until('the panel', async () => { const s = await state(); return s.visible && s.rects[0]?.height; }, 15_000);
 console.log(`the panel was there after ${Date.now() - began} ms`);
 await sleep(400);
 
@@ -316,7 +317,7 @@ await check('a key press takes control at once, mid-word; Hand back resumes', as
 });
 await check('Esc twice stops everything', async () => {
   const start = count('body');
-  await task('Type forever', () => ({ calls: [['click', { called: 'Message body' }], ['type_text', { text: 'xyz '.repeat(400) }]] }));
+  await task('Type forever', () => ({ calls: [['click', { called: 'Message body' }], ['type_text', { text: 'xyz '.repeat(400) }]] }), async () => { await sleep(1500); return { text: 'Too late.' }; });
   await until('typing', () => count('body') > start + 20);
   if (vague) {
     // There no app hears which key it was, so any key takes control at once, and the button stops it.
@@ -361,7 +362,7 @@ await check('clicks through its own panel when it is in the way', async () => {
   const before = count('dot');
   if (wayland === 'gnome') await person('pointer start');
   // Wayland cannot take a picture without the panel, so there it looks behind it first.
-  await task('Click the square under you', ...(wayland ? [() => ({ calls: [['look', {}]] })] : []), clickDot, () => ({ text: 'Done.' }));
+  await task('Click the square under you', ...(wayland ? [() => ({ calls: [['look', {}]] })] : []), clickDot, (m) => ({ text: `Done. ${count('dot') === before ? m.told.slice(-700) : ''}` }));
   await idle();
   await move(r.x - n.x, r.y - n.y);
   if (count('dot') === before && wayland === 'gnome') console.log(await person('pointer end'));

@@ -102,9 +102,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include: [{ os: macos-26, arch: arm64 }, { os: macos-26, arch: x64 }]
+        include: [{ os: macos-15, arch: arm64 }, { os: macos-15-intel, arch: x64 }]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
+    timeout-minutes: 50
     env:
       CARGO_TERM_COLOR: never
       MACOSX_DEPLOYMENT_TARGET: '13.0'
@@ -272,7 +272,7 @@ jobs:
           # What goes well once may have been luck.
           for n in 1 2 3; do
           { su tester -c "PATH=$PATH RUST_BACKTRACE=1 EXTENSION=$PWD/whole/glyphs-panel timeout 300 bash test/ci/wayland.sh ${{ matrix.desk }} node test/e2e/whole.mjs whole/glyphs-panel voice.wav"; } 2>&1 | grep -avE 'portal-WARNING|^$|Gtk-WARNING|xkbcomp|keysym|^controls: |Symbol map|Multiple symbols|last definition|ignoring|convert command is deprecated' | tail -400 > /tmp/e2e.txt || true
-          grep -aE '^[0-9]+ of [0-9]+ passed|^FAIL|too long' /tmp/e2e.txt | cut -c1-300 | sed "s/^/run $n: /" >> /tmp/runs.txt || true
+          grep -aE -A3 '^[0-9]+ of [0-9]+ passed|^FAIL|too long' /tmp/e2e.txt | grep -avE '^ok|^--|state:|said:' | cut -c1-300 | sed "s/^/run $n: /" >> /tmp/runs.txt || true
           if [ ! -e /tmp/bad.txt ] && ! grep -aqE '^([0-9]+) of \1 passed' /tmp/e2e.txt; then cp /tmp/e2e.txt /tmp/bad.txt; { grep -aE '^#[0-9]' /tmp/desk-*.txt | cut -c1-200 || true; tail -12 /tmp/desk-*.txt || true; } >> /tmp/bad.txt; bash test/ci/looks.sh; fi
           done
           if [ -e /tmp/bad.txt ]; then cp /tmp/bad.txt /tmp/e2e.txt; else bash test/ci/looks.sh; fi; cat /tmp/runs.txt >> /tmp/e2e.txt
