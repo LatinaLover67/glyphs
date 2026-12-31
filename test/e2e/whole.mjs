@@ -32,12 +32,12 @@ const last = (event) => events.findLast((e) => e.event === event);
 const count = (event, data) => events.filter((e) => e.event === event && (data === undefined || e.data === data)).length;
 
 // ---- Glyphs ----------------------------------------------------------------------------------------------------------------
-const began = Date.now(), errors = [], opened = [], chats = [], clips = [];
+const began = Date.now(), errors = [], traces = [], opened = [], chats = [], clips = [];
 let steps = [], writes = '', cuts = 0, asked = 0;
 const person = await somebody(program);
-const app = spawn(program, ['proof', mkdtempSync(join(tmpdir(), 'glyphs-e2e-'))], { stdio: ['pipe', 'pipe', 'pipe'], env: { ...process.env, ...(wav && { GLYPHS_SOUND: resolve(wav) }) } });
+const app = spawn(program, ['proof', mkdtempSync(join(tmpdir(), 'glyphs-e2e-'))], { stdio: ['pipe', 'pipe', 'pipe'], env: { ...process.env, ...(wayland && { GLYPHS_TRACE: '1' }), ...(wav && { GLYPHS_SOUND: resolve(wav) }) } });
 let half = '';
-app.stderr.setEncoding('utf8').on('data', (d) => { const all = (half + d).split(/\r?\n/); half = all.pop(); errors.push(...all.filter(Boolean)); });
+app.stderr.setEncoding('utf8').on('data', (d) => { const all = (half + d).split(/\r?\n/); half = all.pop(); for (const l of all.filter(Boolean)) (l.startsWith('wayland:') ? traces : errors).push(l); });
 let over = null;
 app.on('exit', (code, signal) => { over = `${code ?? signal}`; for (const w of waiting.values()) w.no(new Error(`Glyphs ended with ${over}`)); });
 const waiting = new Map();
@@ -93,6 +93,7 @@ const results = [];
 async function check(name, run) {
   if (over || (only && !only.split('|').some((o) => name.includes(o)))) return;
   const t = Date.now();
+  traces.length = 0;
   try {
     const note = await run();
     results.push(true);
@@ -101,7 +102,7 @@ async function check(name, run) {
     results.push(false);
     const s = await state().catch((x) => ({ error: x.message }));
     if (!windows) await person(`shot ${join(shots, `failed-${String(results.length).padStart(2, '0')}.jpg`)}`).catch(() => {});
-    console.log(`FAIL  ${name}\n      ${e.message.split('\n').slice(0, 12).join('\n      ')}\n      state: ${JSON.stringify({ phase: s.phase, status: s.status, question: s.question, voice: s.voice, rects: s.rects, messages: s.messages?.slice(-3).map((m) => m.text.slice(0, 600)), error: s.error })}\n      said: ${errors.slice(-6).join(' | ')}`);
+    console.log(`FAIL  ${name}\n      ${e.message.split('\n').slice(0, 12).join('\n      ')}\n      state: ${JSON.stringify({ phase: s.phase, status: s.status, question: s.question, voice: s.voice, rects: s.rects, messages: s.messages?.slice(-3).map((m) => m.text.slice(0, 600)), error: s.error })}\n      said: ${[...errors.slice(-6), ...traces.slice(-8)].join(' | ')}`);
   }
 }
 const finish = (code) => { for (const p of [app, bench, person]) p?.kill(); process.exit(code); };
@@ -175,10 +176,15 @@ await check('the settings close, and nothing of them stays', async () => {
 });
 
 if (wayland) await check('the desktop gives its permission', async () => {
-  let done = false;
-  const asked = ask('call', { side: 'settings', what: 'permissions:request', with: ['control'] }).finally(() => { done = true; });
-  for (let i = 0; i < 8 && !done; i++) { await sleep(1500); if (!done) await person('allow'); }
-  const all = await Promise.race([asked, sleep(4000)]) ?? [], control = all.find((p) => p.id === 'control');
+  let all, control;
+  // The keys that answer the question may come before all of it is there. Then it is asked once more, as anybody would.
+  for (let n = 0; n < 2 && !/granted|not-needed/.test(control?.status); n++) {
+    let done = false;
+    const asked = ask('call', { side: 'settings', what: 'permissions:request', with: ['control'] }).finally(() => { done = true; });
+    for (let i = 0; i < 8 && !done; i++) { await sleep(1500); if (!done) await person('allow'); }
+    all = await Promise.race([asked, sleep(4000)]) ?? [];
+    control = all.find((p) => p.id === 'control');
+  }
   assert.match(control?.status ?? '', /granted|not-needed/, JSON.stringify(all));
   return all.map((p) => `${p.id}: ${p.status}`).join(', ');
 });
@@ -353,10 +359,12 @@ await check('clicks through its own panel when it is in the way', async () => {
   const [n] = (await state()).rects;
   assert.ok(ready.dotX > n.x && ready.dotX < n.x + n.width && ready.dotY > n.y && ready.dotY < n.y + n.height, `the panel is not covering the square: ${JSON.stringify([r, n, ready])}`);
   const before = count('dot');
+  if (wayland === 'gnome') await person('pointer start');
   // Wayland cannot take a picture without the panel, so there it looks behind it first.
   await task('Click the square under you', ...(wayland ? [() => ({ calls: [['look', {}]] })] : []), clickDot, () => ({ text: 'Done.' }));
   await idle();
   await move(r.x - n.x, r.y - n.y);
+  if (count('dot') === before && wayland === 'gnome') console.log(await person('pointer end'));
   assert.equal(count('dot'), before + 1);
 });
 await check('blacks out private apps before the picture is sent', async () => {

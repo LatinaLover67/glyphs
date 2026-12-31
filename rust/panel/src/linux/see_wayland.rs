@@ -30,8 +30,8 @@ use std::{
 
 const PATIENCE: f64 = 4000.0;
 const FRESH: f64 = 250.0;
-/// So long it takes at least until the desktop shows that Glyphs has made itself invisible.
-const LIFTED: f64 = 60.0;
+/// So long it takes until every desktop shows that Glyphs has made itself invisible: it goes through Xwayland first.
+const LIFTED: f64 = 120.0;
 const COPIES: &str = "zwlr_screencopy_manager_v1";
 const NONE: &str = "The desktop did not hand out a picture of the screen.";
 

@@ -49,6 +49,7 @@ function shot(path) {
   else {
     run('bash', ['test/ci/shoot.sh', '/tmp/desk.png']);
     if (!existsSync('/tmp/desk.png')) throw new Error(`no picture of the desktop: ${readFileSync('/tmp/shoot.txt', 'utf8').slice(0, 400)}`);
+    if (readFileSync('/tmp/desk.png').readUInt32BE(0) !== 0x89504e47) throw new Error(`no picture of the desktop: ${readFileSync('/tmp/desk.png', 'latin1').slice(0, 300)}`);
     run(magick(), ['/tmp/desk.png', '-quality', '88', path]);
   }
 }
@@ -83,6 +84,7 @@ export async function person(name) {
     if (windows) return say(what === 'key' ? `key ${{ escape: 27, shift: 135 }[more]}` : line);
     if (what === 'look' && !mac) return look(more);
     if (what === 'shot') return shot(more);
+    if (what === 'pointer') return run('gdbus', ['call', '--session', '--dest', 'org.gnome.Shell', '--object-path', '/org/gnome/Shell', '--method', 'org.gnome.Shell.Eval', more === 'end' ? 'global.trace.join("  ;  ")' : `global.trace = []; const {GLib} = imports.gi; GLib.timeout_add(0, 8, () => { const [x, y, m] = global.get_pointer(), a = global.stage.get_actor_at_pos(1, x, y); let w = a; while (w && !w.meta_window) w = w.get_parent(); const s = [x, y, m & 256, a, w?.meta_window?.title].join(' '); if (s !== global.last) global.trace.push(global.last = s); return global.trace.length < 60; }); 1`]);
     if (what === 'size') {
       const all = family(+more).map((p) => [part(p), own(p)]);
       return { all: +all.reduce((n, a) => n + a[1], 0).toFixed(1), each: all.map(([n, mb]) => `${n} ${mb.toFixed(1)}`) };

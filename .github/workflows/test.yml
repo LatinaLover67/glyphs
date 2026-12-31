@@ -176,6 +176,7 @@ jobs:
           # There is no speech for Intel chips. Everything else has to work there, too.
           if [ -e bad.txt ] && [ "$(uname -m)" = x86_64 ] && [ "$(grep -c FAILED check.txt)" = 1 ] && grep -q '"speech": *"FAILED: there is no version' check.txt; then rm bad.txt; fi
           perl -e 'alarm 300; exec @ARGV' node test/e2e/whole.mjs whole/glyphs-panel voice.wav > whole.txt 2>&1 || touch bad.txt
+          node test/ci/crashes.mjs >> whole.txt || true
           node test/ci/report.mjs "Checks itself ${{ matrix.os }}" check.txt
           node test/ci/report.mjs "App ${{ matrix.os }}" whole.txt
       - name: The screen

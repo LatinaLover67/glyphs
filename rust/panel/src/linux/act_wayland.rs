@@ -372,6 +372,11 @@ impl OnWayland {
         if let Some(g) = &mut self.grab {
             g.keys = self.wl.ask(method, "grab_keyboard", &[A::New(GRAB)]);
             g.keyboard = self.wl.ask(keyboards, "create_virtual_keyboard", &[A::U(seat), A::New(KEYBOARD)]);
+            // A new keyboard counts as somebody who types in Hyprland, so that has to be over before it is listened to.
+            for _ in 0..2 {
+                self.wl.roundtrip(500);
+                self.sort();
+            }
         }
         if tracing() {
             eprintln!("wayland: keys {}", if self.grab.is_some() { "come here first" } else { "are only noticed" });
@@ -727,7 +732,6 @@ impl Driver for OnWayland {
         if on == self.listening {
             return Ok(());
         }
-        let t = clock();
         if on {
             self.need()?;
             if matches!(self.watch, Watch::None) {
@@ -735,7 +739,11 @@ impl Driver for OnWayland {
             }
             self.pointer = None;
             self.follow_cursors();
+            self.take_keys();
+        } else {
+            self.let_keys_go();
         }
+        let t = clock();
         self.listening = on;
         self.ears.listen(on);
         match &mut self.watch {
@@ -753,7 +761,6 @@ impl Driver for OnWayland {
             Watch::Idle(i) => i.listen(on, t),
             Watch::None => {}
         }
-        if on { self.take_keys() } else { self.let_keys_go() }
         self.with_shell(|s, _| s.follow(on));
         self.unused = (!on && !self.looking).then_some(t);
         Ok(())
@@ -791,7 +798,7 @@ impl Driver for OnWayland {
             let k = self.scale();
             for d in std::mem::take(&mut self.ears.out) {
                 if tracing() {
-                    eprintln!("wayland: the user {:?}", d.kind);
+                    eprintln!("wayland: the user {:?} {:?}, {:.0} ms after us", d.kind, d.code, clock() - self.ears.last_acted(clock()));
                 }
                 to.push(Did { at: k.outside(d.at), from: d.from.map(|p| k.outside(p)), ..d });
             }
