@@ -486,7 +486,7 @@ jobs:
           node test/ci/set.mjs rust/panel/target/release/glyphs-panel pictures >> pictures.txt 2>&1 || BAD=1
           node test/ci/report.mjs Pictures pictures.txt
           cd shots
-          montage set-model.png set-teach.png set-voice.png set-control.png -tile 4x1 -geometry +4+4 -background '#7d93ad' set-1.png
+          montage set-model.png set-memory.png set-voice.png set-control.png set-timers.png -tile 5x1 -geometry +4+4 -background '#7d93ad' set-1.png
           montage set-privacy.png set-app.png set-new.png set-voice-new.png -tile 4x1 -geometry +4+4 -background '#7d93ad' set-2.png
           montage rest-light.png works-light.png asks-light.png hears-dark.png works-dark.png says-dark.png -tile 3x2 -geometry +0+0 -background '#7d93ad' all.png
           montage list-light.png absent-light.png update-light.png list-dark.png gets-dark.png update-dark.png -tile 3x2 -geometry +0+0 -background '#7d93ad' new.png
