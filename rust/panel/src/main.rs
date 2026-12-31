@@ -4,6 +4,8 @@
 //! into a file, anywhere. `same` is for a test, see `mind`. It also installs and removes itself, see `install`.
 #![cfg_attr(windows, windows_subsystem = "windows")]
 #![cfg_attr(not(windows), allow(dead_code))]
+#[cfg(windows)]
+mod above;
 mod app;
 mod draw;
 mod ear;
@@ -17,9 +19,12 @@ mod glow;
 #[cfg(windows)]
 mod hear;
 mod install;
+mod leaf;
 #[cfg(windows)]
 mod line;
 mod look;
+#[cfg(windows)]
+mod mic;
 mod mind;
 #[cfg(windows)]
 mod over;
@@ -35,11 +40,14 @@ mod settings;
 mod settings_window;
 #[cfg(windows)]
 mod sheet;
+mod stage;
 mod state;
 mod still;
 mod text;
 #[cfg(windows)]
 mod tools;
+#[cfg(windows)]
+mod watch;
 #[cfg(windows)]
 mod window;
 mod wire;
@@ -152,7 +160,7 @@ fn main() -> ExitCode {
         Some("choose") => files::dialog(args.get(1).and_then(|a| a.parse().ok()).unwrap_or(0)).map_err(|e| e.to_string()),
         #[cfg(windows)]
         Some("see") => {
-            see::run();
+            watch::run();
             Ok(())
         }
         #[cfg(windows)]
