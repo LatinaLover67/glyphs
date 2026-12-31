@@ -26,7 +26,7 @@ let bench;
 async function openBench() {
   bench = open();
   bench.on('exit', (code, signal) => errors.push(`the test bench ended with ${code ?? signal}`));
-  lines(bench, (l) => l.startsWith('{') && events.push(JSON.parse(l)));
+  lines(bench, (l) => l.startsWith('{') && events.push({ ...JSON.parse(l), at: Date.now() }));
   return (await until('test bench', () => last('ready'), 20_000)).data;
 }
 const last = (event) => events.findLast((e) => e.event === event);
@@ -475,6 +475,20 @@ await check('a text and a picture given to the panel are read', async () => {
   assert.deepEqual([s.messages.findLast((m) => m.role === 'user')?.files?.length, s.files.length], [2, 0]);
   assert.match(chats.at(-1).told, /Milk and bread/);
   return `${ms} ms for both`;
+});
+await check('Claude thinks while the screen comes to rest, and nothing is done before that', async () => {
+  let asked = 0, early = 0, before = 0;
+  const vain = (m) => m.told.split('Nothing of your last answer was done').length;
+  const click = async (m) => { asked = Date.now(); return clickDot(m); };
+  // A picture that came too early is taken again, and then nothing is thought ahead.
+  await task('Write and wait', (m) => { before = vain(m); return { calls: [['click', { called: 'Message body' }], ['press_keys', { keys: ['ctrl+end'] }], ['type_text', { text: ' thinking ahead'.repeat(5) }], ['wait', { seconds: 2 }]] }; },
+    click, async (m) => { if (vain(m) === before) return { text: 'Done.' }; early++; return click(m); }, () => ({ text: 'Done.' }));
+  await idle();
+  assert.equal(await lastText(), 'Done.');
+  const ahead = last('dot').at - asked;
+  assert.ok(ahead > 0);
+  if (!early) assert.ok(ahead > 300, `only ${ahead} ms`);
+  return early ? 'the picture came too early' : `asked ${ahead} ms before the click`;
 });
 await check('put away it takes little again', async () => {
   await ask('show', { on: false });
