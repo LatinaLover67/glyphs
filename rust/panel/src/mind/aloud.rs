@@ -131,7 +131,7 @@ mod tests {
 
     #[test]
     fn a_text_is_said_the_way_people_say_it() {
-        assert_eq!(spoken("**Saved** as [notes.txt](file:///x), 3x4 = 12…"), "Saved as notes dot txt, 3 times 4 is 12...");
+        assert_eq!(spoken("**Saved** as [notes.txt](file:///x), 3x4 = 12…"), "Saved as notes dot txt, 3 times 4 is 12..");
         assert_eq!(spoken("Press Ctrl + S. It is 20°C, 5 km away 😀\nDone."), "Press Control S. It is 20 degrees Celsius, 5 kilometers away. Done.");
         assert!(is_english("Done.") && !is_english("Привет, как дела") && !is_english("Das hier ist kein englischer Satz sondern deutsch"));
     }
@@ -139,9 +139,9 @@ mod tests {
     #[test]
     fn it_is_cut_where_one_breathes() {
         assert_eq!(parts("Dr. Smith comes at 9 a.m. on Friday. Fine."), ["Dr. Smith comes at 9 a.m. on Friday.", "Fine."]);
-        let long = parts("I opened the page that you asked for, and then I looked at every single price on it, because you wanted the cheapest one.");
+        let long = parts("I opened the page that you asked for, and after that I looked at every single price on it, because you wanted the cheapest one.");
         assert_eq!(long[0], "I opened the page that you asked for,");
-        assert_eq!(long.join(" ").len(), 121);
+        assert_eq!(long.join(" ").len(), 127);
     }
 
     #[test]

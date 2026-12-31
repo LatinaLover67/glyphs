@@ -130,7 +130,11 @@ impl Server {
         u.busy -= 1;
         if u.busy == 0 {
             let me = self.me.clone();
-            u.idle = Some(after(IDLE_MS, move || drop(me.upgrade().map(|s| s.stop()))));
+            u.idle = Some(after(IDLE_MS, move || {
+                if let Some(s) = me.upgrade() {
+                    s.stop();
+                }
+            }));
         }
         done
     }
@@ -142,9 +146,13 @@ impl Server {
     fn ready_unless(&self, cut: &Cut) -> Result<Line, Fault> {
         let (tx, rx) = std::sync::mpsc::channel();
         let broken = tx.clone();
-        let _telling = cut.tell(move || drop(broken.send(Err(Fault::Aborted))));
+        let _telling = cut.tell(move || {
+            let _ = broken.send(Err(Fault::Aborted));
+        });
         let me = self.me.upgrade().ok_or(Fault::Aborted)?;
-        std::thread::spawn(move || tx.send(me.ready()));
+        std::thread::spawn(move || {
+            let _ = tx.send(me.ready());
+        });
         rx.recv().unwrap_or(Err(Fault::Aborted))
     }
 
@@ -179,7 +187,10 @@ impl Server {
             }
         }
         quiet(&mut c);
-        c.args(args).args(["--host", "127.0.0.1", "--port", &port.to_string()]).env("LLAMA_API_KEY", &key).current_dir(folder);
+        c.args(args).args(["--host", "127.0.0.1", "--port", &port.to_string()]).env("LLAMA_API_KEY", &key);
+        if folder.is_dir() {
+            c.current_dir(folder);
+        }
         self.lines.lock().unwrap().clear();
         let mut child = c.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().map_err(|e| self.explain(&e.to_string(), false))?;
         let (out, err) = (child.stdout.take(), child.stderr.take());
@@ -235,7 +246,9 @@ fn send(line: &Line, how: &str, path: &str, what: Option<(&str, &[u8])>, most: D
     let mut to = TcpStream::connect_timeout(&(Ipv4Addr::LOCALHOST, line.port).into(), Duration::from_secs(2)).map_err(stopped)?;
     let _ = (to.set_read_timeout(Some(most)), to.set_nodelay(true));
     let other = to.try_clone().map_err(stopped)?;
-    let _telling = cut.tell(move || drop(other.shutdown(Shutdown::Both)));
+    let _telling = cut.tell(move || {
+        let _ = other.shutdown(Shutdown::Both);
+    });
     let mut head = format!("{how} {path} HTTP/1.1\r\nHost: 127.0.0.1\r\nAuthorization: Bearer {}\r\nConnection: close\r\n", line.key);
     let (kind, body) = what.unwrap_or_default();
     if what.is_some() {

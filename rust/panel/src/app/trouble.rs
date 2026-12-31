@@ -11,6 +11,19 @@ pub enum Kind {
     SignedOut,
 }
 
+impl Kind {
+    pub fn name(self) -> &'static str {
+        match self {
+            Kind::Stopped => "stopped",
+            Kind::Aborted => "aborted",
+            Kind::BadOutput => "bad-output",
+            Kind::Offline => "offline",
+            Kind::Limit => "limit",
+            Kind::SignedOut => "signed-out",
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Trouble {
     pub kind: Kind,

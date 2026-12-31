@@ -134,7 +134,11 @@ impl Eyes {
             }
             if on {
                 let me = self.me.clone();
-                s.glancing = Some(after(GLANCE_MS, move || drop(me.upgrade().map(|e| e.glance(false)))));
+                s.glancing = Some(after(GLANCE_MS, move || {
+                    if let Some(e) = me.upgrade() {
+                        e.glance(false);
+                    }
+                }));
             }
             s.closed
         };

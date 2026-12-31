@@ -76,7 +76,9 @@ mod tests {
         let (tx, rx) = std::sync::mpsc::channel();
         let say = |n: i32| {
             let tx = tx.clone();
-            move || drop(tx.send(n))
+            move || {
+                let _ = tx.send(n);
+            }
         };
         let (_b, c, _a) = (after(120, say(2)), after(60, say(3)), after(10, say(1)));
         drop(c);

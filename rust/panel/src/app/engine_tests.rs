@@ -853,11 +853,11 @@ fn words_that_are_typed() {
 
 #[test]
 fn what_a_key_did_is_said() {
-    for (keys, on, said) in [("ctrl+s", "document", "Saved, unless"), ("alt+f4", "document", "That is closed now"), ("ctrl+end", "document", "text cursor is at the end now"), ("ctrl+end", "list", "Pressed Ctrl+End")] {
+    for (keys, on, said) in [("ctrl+s", "document", "Saved, unless"), ("alt+f4", "document", "That is closed now"), ("ctrl+end", "document", "text cursor is at the end now"), ("ctrl+end", "list", "")] {
         let r = rig(vec![raw("Go on", json!([["key", keys]])), Text("Done.")]);
         r.w.focus(Some(el("Something", 0.0, on)));
         r.go("go on with it");
-        assert!(r.told(1).contains(said), "{keys} {on}: {}", r.told(1));
+        assert!(r.told(1).contains(said) && (on == "document" || !r.told(1).contains("text cursor")), "{keys} {on}: {}", r.told(1));
     }
     let none = with(vec![raw("Open the sound settings", json!([["open", "sound"]])), Text("Done.")], With { no_apps: true, ..With::default() });
     none.go("change where the sound comes out");

@@ -96,8 +96,16 @@ impl Hands {
     pub fn with(mut kind: Kind, a: Arc<dyn Around>) -> Arc<Hands> {
         Arc::new_cyclic(|me: &Weak<Hands>| {
             let (on, gone) = (me.clone(), me.clone());
-            kind.on = Box::new(move |m| drop(on.upgrade().map(|h| h.hear(&m))));
-            kind.gone = Box::new(move |_| drop(gone.upgrade().map(|h| h.a.crashed())));
+            kind.on = Box::new(move |m| {
+                if let Some(h) = on.upgrade() {
+                    h.hear(&m);
+                }
+            });
+            kind.gone = Box::new(move |_| {
+                if let Some(h) = gone.upgrade() {
+                    h.a.crashed();
+                }
+            });
             Hands { part: Part::new(kind), a, k: Mutex::default() }
         })
     }
