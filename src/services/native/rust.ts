@@ -39,11 +39,25 @@ export class RustPart {
   get runs(): boolean {
     return this.child !== null;
   }
+  get pid(): number | undefined {
+    return this.child?.pid;
+  }
 
   open(): Promise<void> {
     return this.ready ??= new Promise((ok, no) => {
       let over = false, isReady = false, rest = '';
-      const p = this.child = spawn(this.path[0]!, [...this.path.slice(1), ...this.o.args], { stdio: ['pipe', 'pipe', 'inherit'] });
+      let p: ChildProcess;
+      try {
+        p = this.child = spawn(this.path[0]!, [...this.path.slice(1), ...this.o.args], { stdio: ['pipe', 'pipe', 'inherit'] });
+      } catch (err) {
+        // A damaged file, or one that a scanner holds, is refused on the spot.
+        no(err);
+        setImmediate(() => {
+          this.giveUp(err instanceof Error ? err.message : String(err));
+          this.o.onGone();
+        });
+        return;
+      }
       const end = (why: string): void => {
         if (over) return;
         over = true;

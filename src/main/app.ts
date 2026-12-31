@@ -21,6 +21,7 @@ import { AppLauncher, type LauncherDeps } from '../services/apps/launcher.ts';
 import { PerceptionService } from '../services/capture/perception.ts';
 import type { CaptureCalls } from '../services/capture/protocol.ts';
 import { RustOverlays } from './rust-over.ts';
+import { RustSettings } from './rust-settings.ts';
 import { RustEyes } from '../services/capture/rust-eyes.ts';
 import { RustVoice } from '../services/voice/rust-voice.ts';
 import { Claude, type ClaudeOptions } from '../services/claude/claude.ts';
@@ -191,6 +192,8 @@ export async function startApp(options: AppOptions) {
   let setup: Setup | null = null;
 
   let settingsWindow: BrowserWindow | null = null;
+  /** On Windows they are a program in Rust, and the page is there for when that does not work. */
+  let drawnSettings: RustSettings | null = null;
   const push = <K extends keyof Pushes>(win: BrowserWindow | null, channel: K, value: Pushes[K]): void => {
     if (win && !win.isDestroyed()) win.webContents.send(channel, value);
   };
@@ -200,6 +203,7 @@ export async function startApp(options: AppOptions) {
     if (tray && tip !== now) tray.setToolTip(tip = now);
     panel.push('state', s);
     push(settingsWindow, 'state', s);
+    drawnSettings?.state();
     setup?.tell();
   });
 
@@ -220,7 +224,7 @@ export async function startApp(options: AppOptions) {
     // A conversation is lost when it closes, so that one gets some time. A panel that is always there is no obstacle, as long as nothing is on it and nobody is at the computer.
     calm: () => {
       const s = store.get(), empty = !s.messages.length && !s.files.length;
-      if (!free() || !arrived || settingsWindow || desk.soon) return false;
+      if (!free() || !arrived || settingsWindow || drawnSettings?.isOpen || desk.soon) return false;
       return panel.visible ? empty && !drafted && powerMonitor.getSystemIdleTime() > 180 : Date.now() - used > (empty ? 30_000 : 600_000);
     },
     visible: () => panel.visible,
@@ -517,6 +521,10 @@ export async function startApp(options: AppOptions) {
 
   // ---- Settings window -------------------------------------------------------------------
   function openSettings(section?: string): void {
+    if (drawnSettings && !settingsWindow && section !== 'welcome') drawnSettings.show(section);
+    else openPage(section);
+  }
+  function openPage(section?: string): void {
     if (!settingsWindow || settingsWindow.isDestroyed()) {
       settingsWindow = createSettingsWindow(paths, roles, panel.hasGlass, section);
       const win = settingsWindow;
@@ -534,7 +542,7 @@ export async function startApp(options: AppOptions) {
   const api: { [K in keyof Api]: (...args: Parameters<Api[K]>) => ReturnType<Api[K]> | Promise<ReturnType<Api[K]>> } = {
     'app:state': () => store.get(),
     'app:quit': () => app.quit(),
-    'app:uninstall': (all) => void Promise.resolve(options.uninstall?.(all === true, { settings: dataDir, downloads: heavy })).catch(() => push(settingsWindow, 'section', 'app')),
+    'app:uninstall': (all) => void Promise.resolve(options.uninstall?.(all === true, { settings: dataDir, downloads: heavy })).catch(() => openSettings('app')),
     'app:welcomed': () => {
       settings.set({ welcomed: true });
       settingsWindow?.close();
@@ -637,6 +645,14 @@ export async function startApp(options: AppOptions) {
     if (!role || !ALLOWED[role].test(channel) || !Object.hasOwn(api, channel)) throw new Error(`Not allowed: ${channel}`);
     return (api[channel as keyof Api] as (...a: unknown[]) => unknown)(...(Array.isArray(args) ? args as unknown[] : []));
   }
+  if (inRust) {
+    drawnSettings = new RustSettings(program, {
+      state: store.get, settings: settings.get,
+      call: async (channel, args) => call('settings', channel, args),
+      onLesson: (lesson) => settings.set({ lessons: learn(settings.get().lessons, lesson) }),
+      onEnd: openPage,
+    });
+  }
   ipcMain.handle('call', async (e, channel: string, args: unknown[]) => {
     const fromUs = e.senderFrame?.url.startsWith(`${ORIGIN}/`) && e.senderFrame === e.sender.mainFrame;
     return call(fromUs ? roles.of(e.sender.id) : undefined, channel, args);
@@ -663,11 +679,14 @@ export async function startApp(options: AppOptions) {
   applyTheme();
   nativeTheme.on('updated', () => {
     panel.look();
+    drawnSettings?.look();
     if (process.platform !== 'darwin' && settingsWindow && !settingsWindow.isDestroyed()) settingsWindow.setTitleBarOverlay(titleBar(nativeTheme.shouldUseDarkColors));
   });
   settings.onChange((now, before) => {
     panel.push('settings', now);
     push(settingsWindow, 'settings', now);
+    drawnSettings?.settings();
+    if (now.motion !== before.motion) drawnSettings?.look();
     if (now.theme !== before.theme) applyTheme();
     if (now.claude.model !== before.claude.model || now.claude.effort !== before.claude.effort) claude.changed();
     if (now.shortcut !== before.shortcut) bindShortcut();
@@ -727,6 +746,7 @@ export async function startApp(options: AppOptions) {
     eyes?.dispose();
     sight?.dispose();
     if (overlays instanceof RustOverlays) overlays.dispose();
+    drawnSettings?.close();
     hears?.dispose();
     speaker.stop();
     local.stop();
@@ -762,5 +782,5 @@ export async function startApp(options: AppOptions) {
     panel.show(false);
     voice.toggle();
   };
-  return { engine, voice, talk, talkOnce, wayland, input, perception, overlays, panel, settings, store, local, claude, updater, desk, known, desktop, openSettings, toggle, look, hears, worker, followInstaller, getSettingsWindow: () => settingsWindow };
+  return { engine, voice, talk, talkOnce, wayland, input, perception, overlays, panel, settings, store, local, claude, updater, desk, known, desktop, openSettings, toggle, look, hears, worker, followInstaller, getSettingsWindow: () => settingsWindow, drawnSettings };
 }

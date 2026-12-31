@@ -208,14 +208,23 @@ async function main(): Promise<void> {
 
   await check('what is taught in Settings or in the chat is used', async () => {
     f.openSettings('teach');
-    const win = await until('settings', f.getSettingsWindow);
-    await until('settings page', () => js<boolean>(win, `!!document.querySelector('#then')`).catch(() => false));
-    await js(win, `(() => {
+    const drawn = f.drawnSettings;
+    if (drawn) {
+      await until('the settings', () => drawn.ask<string>('section').then((s) => s === 'teach'));
+      for (const [name, text] of [['When I say', 'homework'], ['Do this', 'open Google Classroom']] as const) {
+        assert.ok(await drawn.ask('use', name));
+        await drawn.ask('type', text);
+      }
+      await drawn.ask('enter');
+    }
+    const win = drawn ? null : await until('settings', f.getSettingsWindow);
+    if (win) await until('settings page', () => js<boolean>(win, `!!document.querySelector('#then')`).catch(() => false));
+    if (win) await js(win, `(() => {
       const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
       for (const [id, v] of [['when', 'homework'], ['then', 'open Google Classroom']]) { const i = document.getElementById(id); set.call(i, v); i.dispatchEvent(new Event('input', { bubbles: true })); }
     })()`);
     await sleep(80);
-    await js(win, `document.querySelector('form.teach').requestSubmit()`);
+    if (win) await js(win, `document.querySelector('form.teach').requestSubmit()`);
     await until('the lesson', () => f.settings.get().lessons.length === 1);
     assert.deepEqual(f.settings.get().lessons, [{ when: 'homework', then: 'open Google Classroom' }]);
     f.engine.send('Homework!');
@@ -230,21 +239,29 @@ async function main(): Promise<void> {
 
   await check('windows can only make the calls meant for them', async () => {
     const attempt = (win: BrowserWindow, channel: string, args = '[]'): Promise<string> => js(win, `window.bridge.call(${JSON.stringify(channel)}, ...${args}).then(() => 'allowed', e => e.message)`);
+    /** What the app says no to while something is tried. */
+    const refused = async (tried: () => Promise<unknown>, count: number): Promise<string[]> => {
+      const said: string[] = [], was = console.error;
+      console.error = (...a: unknown[]) => { said.push(a.join(' ')); };
+      await tried().then(() => until('it to be refused', () => said.length === count, 1500)).finally(() => { console.error = was; });
+      return said;
+    };
     const { page, program } = f.panel;
     if (page) {
       assert.match(await attempt(page, 'local:remove'), /Not allowed/);
       assert.match(await attempt(page, 'constructor'), /Not allowed/);
       assert.equal(await js(page, `typeof require + typeof process`), 'undefinedundefined');
     } else {
-      const said: string[] = [], was = console.error;
-      console.error = (...a: unknown[]) => { said.push(a.join(' ')); };
-      await program!.ask('say', 'local:remove');
-      await program!.ask('say', 'constructor');
-      await until('both to be refused', () => said.length === 2, 1500).finally(() => { console.error = was; });
-      assert.deepEqual(said, ['panel: Not allowed: local:remove', 'panel: Not allowed: constructor']);
+      assert.deepEqual(await refused(async () => {
+        await program!.ask('say', 'local:remove');
+        await program!.ask('say', 'constructor');
+      }, 2), ['panel: Not allowed: local:remove', 'panel: Not allowed: constructor']);
     }
-    assert.match(await attempt(f.getSettingsWindow()!, 'agent:approve', '["1",true]'), /Not allowed/);
-    assert.equal(await js(f.getSettingsWindow()!, `typeof require + typeof process`), 'undefinedundefined');
+    const win = f.getSettingsWindow();
+    if (win) {
+      assert.match(await attempt(win, 'agent:approve', '["1",true]'), /Not allowed/);
+      assert.equal(await js(win, `typeof require + typeof process`), 'undefinedundefined');
+    } else assert.deepEqual(await refused(() => f.drawnSettings!.ask('say', 'agent:approve'), 1), ['settings: Not allowed: agent:approve']);
   });
 
   await check('closing the panel (Alt+F4) only puts it away', async () => {
@@ -256,7 +273,17 @@ async function main(): Promise<void> {
     await sleep(300);
   });
 
-  const win = f.getSettingsWindow();
+  const win = f.getSettingsWindow(), drawn = f.drawnSettings;
+  if (drawn?.isOpen) await check('the settings in Rust close, and nothing of them stays', async () => {
+    for (const id of ['model', 'teach', 'voice', 'control', 'privacy']) {
+      f.openSettings(id);
+      await until(id, () => drawn.ask<string>('section').then((s) => s === id));
+      await sleep(500);
+      await drawn.ask('picture', join(shots, `settings-${id}.png`));
+    }
+    await drawn.ask('close');
+    await until('them to be closed', () => !drawn.isOpen);
+  });
   if (win) {
     for (const id of ['model', 'teach', 'voice', 'control', 'privacy']) {
       await js(win, `document.getElementById('${id}').scrollIntoView({ block: 'start', behavior: 'instant' })`);
@@ -605,13 +632,22 @@ async function main(): Promise<void> {
     f.settings.set({ theme: 'light' });
     f.engine.newConversation();
     f.openSettings('app');
-    const win = await until('settings', f.getSettingsWindow);
-    await until('settings page', () => js<boolean>(win, `!!document.querySelector('#app')`).catch(() => false));
+    const drawn = f.drawnSettings;
+    if (drawn) {
+      await until('the settings', () => drawn.ask<string>('section').then((s) => s === 'app'));
+      await sleep(900);
+      await drawn.ask('picture', join(shots, 'light-settings.png'));
+      drawn.close();
+    }
+    const win = drawn ? null : await until('settings', f.getSettingsWindow);
+    if (win) await until('settings page', () => js<boolean>(win, `!!document.querySelector('#app')`).catch(() => false));
     await sleep(900);
-    assert.equal(await js(win, `document.querySelector('nav [aria-current]').textContent`), 'App');
-    await save(win, 'light-settings');
+    if (win) {
+      assert.equal(await js(win, `document.querySelector('nav [aria-current]').textContent`), 'App');
+      await save(win, 'light-settings');
+    }
     await savePanel('light-panel-empty');
-    win.close();
+    win?.close();
     await task('Send it', () => ({ text: 'Send the message.', calls: [['click', { element: find('button', 'Send message') }]] }));
     await until('approval', () => phase() === 'approval');
     await sleep(400);

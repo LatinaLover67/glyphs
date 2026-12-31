@@ -209,6 +209,10 @@ impl App {
                 self.page.write(&what);
                 Value::Null
             }
+            "enter" => {
+                self.page.key(Key::Enter, self.now());
+                Value::Null
+            }
             "say" => {
                 self.page.out.push((what, vec![]));
                 Value::Null

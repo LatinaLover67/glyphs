@@ -67,3 +67,11 @@ test('rust: one that breaks off is started anew, and given up when that keeps ha
   await assert.rejects(dead.v.prepare());
   assert.equal(dead.v.works, false, 'one that does not even start is not tried again');
 });
+
+test('rust: a file that cannot even be started is given up', async () => {
+  const eyes = new RustEyes(['\0'], () => {});
+  open.push(eyes);
+  await assert.rejects(eyes.start({ sourceId: '', rate: 8, width: 1, height: 1 }));
+  await new Promise(setImmediate);
+  assert.equal(eyes.works, false);
+});

@@ -47,7 +47,7 @@ export function forPanel(s: AppState, now = Date.now()): object {
 
 /** Windows only lets a program take the keyboard when the one that has it agrees. */
 let allow: ((pid: number) => boolean) | null = null;
-function letForward(pid: number | undefined): void {
+export function letForward(pid: number | undefined): void {
   allow ??= koffi.load('user32.dll').func('bool __stdcall AllowSetForegroundWindow(uint32_t pid)') as unknown as (pid: number) => boolean;
   if (pid) allow(pid);
 }
