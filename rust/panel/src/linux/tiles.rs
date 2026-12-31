@@ -80,14 +80,20 @@ const EFFECTS: [(&str, &str, &str); 6] =
 /// Hyprland blurs what lies behind every window that is see-through, and draws a border and a shadow around it. This
 /// switches it off for the windows of this program and for nothing else, and leaves the settings of the user alone.
 /// It also pins them: otherwise an app that fills the screen could cover them, and they would stay on one workspace.
-pub fn plain_in_hypr() {
+/// A pinned window gets every click in its place, so those that are only `drawn` first have to refuse them.
+pub fn plain_in_hypr(drawn: bool) {
     if !wayland() || hypr_path().is_none() {
         return;
     }
     let all = hypr_json("clients").unwrap_or_default();
     let own = all.as_array().into_iter().flatten().filter(|c| c["pid"].as_u64() == Some(std::process::id() as u64)).filter_map(|c| Some((c["address"].as_str()?, c["pinned"] == true)));
     for (a, pinned) in own.filter(|(a, _)| a.strip_prefix("0x").is_some_and(|h| h.bytes().all(|b| b.is_ascii_hexdigit()))) {
-        if !pinned {
+        let refuses = || {
+            ["hl.dsp.window.set_prop({ window = \"address:ADDR\", prop = \"no_focus\", value = \"1\" })", "setprop address:ADDR no_focus 1", "setprop address:ADDR nofocus 1"]
+                .iter()
+                .any(|w| hypr(&format!("dispatch {}", w.replace("ADDR", a))).is_some_and(|s| s.starts_with("ok")))
+        };
+        if !pinned && (!drawn || refuses()) {
             let _ = [format!("dispatch hl.dsp.window.pin({{ window = \"address:{a}\", action = \"enable\" }})"), format!("dispatch pin address:{a}")].iter().any(|w| {
                 let said = hypr(w).unwrap_or_default();
                 if super::bus::tracing() && !said.starts_with("ok") {

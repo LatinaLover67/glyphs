@@ -212,7 +212,7 @@ impl Here {
             x.takes(*id, &self.boxes);
         }
         x.frame_through(*id, self.through || self.by_shape);
-        tiles::plain_in_hypr();
+        tiles::plain_in_hypr(false);
         if tiles::is_sway() || self.swallows || x.place(*id).is_some_and(|p| (p.x, p.y) != self.at) {
             self.go_to();
         }

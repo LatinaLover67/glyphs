@@ -366,12 +366,10 @@ await check('clicks through its own panel when it is in the way', async () => {
   const [n] = (await state()).rects;
   assert.ok(ready.dotX > n.x && ready.dotX < n.x + n.width && ready.dotY > n.y && ready.dotY < n.y + n.height, `the panel is not covering the square: ${JSON.stringify([r, n, ready])}`);
   const before = count('dot');
-  if (wayland === 'gnome') await person('pointer start');
   // Wayland cannot take a picture without the panel, so there it looks behind it first.
   await task('Click the square under you', ...(wayland ? [() => ({ calls: [['look', {}]] })] : []), clickDot, (m) => ({ text: `Done. ${count('dot') === before ? m.told.slice(-400) : ''}` }));
   await idle();
   await move(r.x - n.x, r.y - n.y);
-  if (count('dot') === before && wayland === 'gnome') console.log(await person('pointer end'));
   assert.equal(count('dot'), before + 1);
 });
 await check('blacks out private apps before the picture is sent', async () => {

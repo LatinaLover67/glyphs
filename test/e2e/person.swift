@@ -14,8 +14,8 @@ func look(_ path: String) -> String {
   var p = [UInt8](repeating: 0, count: w * h * 4)
   let to = CGContext(data: &p, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4, space: image.colorSpace?.model == .rgb ? image.colorSpace! : CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
   to.draw(image, in: CGRect(x: 0, y: 0, width: w, height: h))
-  // The Dock has orange icons of its own. A small screen does not fill the picture that Claude gets.
-  let above = Int(CGDisplayBounds(CGMainDisplayID()).height * 0.85)
+  // The Dock has orange icons of its own. A small screen does not fill the picture that Claude gets, a big one is made smaller.
+  let above = min(h, Int(CGDisplayBounds(CGMainDisplayID()).height)) * 85 / 100
   var sx = 0, sy = 0, n = 0, orange = 0, lit = 0
   for i in stride(from: 0, to: p.count, by: 4) {
     let r = Int(p[i]), g = Int(p[i + 1]), b = Int(p[i + 2])
