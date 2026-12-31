@@ -1243,11 +1243,11 @@ mod tests {
         *r.0.natural.lock().unwrap() = Some(9);
         r.1.say("Two parts.".into(), Kind::Answer);
         // A busy computer takes longer for it.
-        let until = |what: &str, n: usize| (0..40).take_while(|_| r.0.log.lock().unwrap().iter().filter(|l| l.starts_with(what)).count() < n).for_each(|_| ms(50));
+        let until = |what: &str, n: usize| (0..400).take_while(|_| r.0.log.lock().unwrap().iter().filter(|l| l.starts_with(what)).count() < n).for_each(|_| ms(5));
         until("play", 3);
         assert_eq!(r.log(&["play", "speak"]), ["play 2", "play 2", "play 2 true"]);
         r.1.say("Two parts.".into(), Kind::Answer);
-        ms(30);
+        until("play", 1);
         r.1.press();
         ms(100);
         r.1.cancel();

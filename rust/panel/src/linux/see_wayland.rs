@@ -288,6 +288,10 @@ impl Source for Desktop {
         let covers = self.ours();
         // Where Glyphs was a moment ago, an older picture would still show it.
         let bared = !self.covers.is_empty() && covers.is_empty();
+        if self.covers.len() != covers.len() && super::bus::tracing() {
+            let all: Vec<_> = self.x.iter().flat_map(|x| hidden(x).into_iter().map(|(w, b)| (x.viewable(w), x.place(w), b))).collect();
+            eprintln!("wayland: covered {covers:?}, below an app {}, of {all:?}", self.under);
+        }
         let before = std::mem::replace(&mut self.covers, covers);
         // The middle of it, away from its border, which moves.
         let heart = before.iter().max_by_key(|b| b.w * b.h).filter(|_| bared).map(|b| Box2 { x: b.x + b.w / 4, y: b.y + b.h / 4, w: b.w / 2, h: b.h / 2 });

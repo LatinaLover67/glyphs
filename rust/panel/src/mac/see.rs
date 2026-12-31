@@ -15,7 +15,7 @@ use objc2_core_media::{CMSampleBuffer, CMTime};
 use objc2_foundation::{NSArray, NSError};
 use objc2_screen_capture_kit::{SCContentFilter, SCDisplay, SCRunningApplication, SCShareableContent, SCStream, SCStreamConfiguration, SCStreamDelegate, SCStreamOutput, SCStreamOutputType};
 use std::{
-    collections::BTreeSet,
+    collections::{BTreeMap, BTreeSet},
     ffi::c_void,
     sync::{Arc, Mutex, mpsc},
     time::{Duration, Instant},
@@ -160,6 +160,8 @@ pub struct Shown {
     /// Those that are left out, and when that was looked after.
     out: BTreeSet<i32>,
     looked: Instant,
+    /// Those macOS does not name yet, and how often it was asked about them.
+    unnamed: BTreeMap<i32, u32>,
 }
 
 impl Shown {
@@ -191,7 +193,7 @@ impl Shown {
             if let Some(e) = from.recv_timeout(PATIENCE).map_err(|_| "macOS did not begin to show the screen.")? {
                 return Err(e.into());
             }
-            let me = Shown { stream, _taker: taker, come, now: None, kept: None, id: of.id, size, out, looked: Instant::now() };
+            let me = Shown { stream, _taker: taker, come, now: None, kept: None, id: of.id, size, out, looked: Instant::now(), unnamed: BTreeMap::new() };
             let end = Instant::now() + PATIENCE;
             while me.come.lock().unwrap().last.is_none() {
                 if Instant::now() > end {
@@ -209,7 +211,9 @@ impl Shown {
             return;
         }
         self.looked = Instant::now();
-        if ours().is_subset(&self.out) {
+        // Some have nothing that could be left out, so it stops asking about them.
+        let open: BTreeSet<i32> = ours().into_iter().filter(|p| !self.out.contains(p) && self.unnamed.get(p).is_none_or(|n| *n < 20)).collect();
+        if open.is_empty() {
             return;
         }
         let Ok(content) = content() else { return };
@@ -217,12 +221,23 @@ impl Shown {
         unsafe {
             let Some(screen) = content.displays().iter().find(|d| d.displayID() == self.id) else { return };
             let (filter, out) = filter(&content, &screen);
+            for p in open.difference(&out) {
+                *self.unnamed.entry(*p).or_default() += 1;
+            }
+            if open.is_disjoint(&out) {
+                return;
+            }
             let (to, from) = mpsc::channel();
             let then = RcBlock::new(move |_: *mut NSError| _ = to.send(()));
             self.stream.updateContentFilter_completionHandler(&filter, Some(&then));
             let _ = from.recv_timeout(Duration::from_secs(1));
-            // Some of them have nothing that could be left out.
-            self.out = &out | &ours();
+            self.out = out;
+        }
+        // The one that is there still shows them.
+        self.come.lock().unwrap().new = false;
+        let end = Instant::now() + Duration::from_millis(300);
+        while !self.come.lock().unwrap().new && Instant::now() < end {
+            std::thread::sleep(Duration::from_millis(5));
         }
     }
 }
@@ -263,6 +278,10 @@ impl Source for Shown {
     }
     fn sure(&self) -> bool {
         true
+    }
+    /// Comes before every picture for Claude, which must not show a part that has only just opened.
+    fn under(&mut self, _: bool) {
+        self.looked -= Duration::from_secs(1);
     }
 }
 

@@ -54,8 +54,14 @@ const ENOUGH: Duration = Duration::from_millis(700);
 fn attribute(of: Ref, name: &str) -> Option<Own> {
     let mut to: Ref = null();
     // SAFETY: what it gives is ours. After an error nothing is there.
-    let ok = unsafe { AXUIElementCopyAttributeValue(of, words(name).of(), &mut to) } == 0;
-    Own::new(to).filter(|_| ok)
+    let e = unsafe { AXUIElementCopyAttributeValue(of, words(name).of(), &mut to) };
+    if e != 0 && tracing() && name != "AXParent" {
+        eprintln!("controls: {name} gives {e}");
+    }
+    Own::new(to).filter(|_| e == 0)
+}
+fn tracing() -> bool {
+    std::env::var_os("GLYPHS_TRACE").is_some()
 }
 
 fn line(r: Ref) -> String {
@@ -226,8 +232,15 @@ impl Reader {
         unsafe { AXUIElementSetMessagingTimeout(app.of(), PATIENCE) };
         self.wake(app.of(), w.pid as i32);
         let mut to = Found { limit, until: Some(Instant::now() + ENOUGH), ..Found::default() };
-        if let Some(root) = attribute(app.of(), "AXFocusedWindow").or_else(|| attribute(app.of(), "AXMainWindow")) {
+        let root = attribute(app.of(), "AXFocusedWindow").or_else(|| attribute(app.of(), "AXMainWindow"));
+        // One that has no window in use still says which it has, the front one first.
+        let root = root.or_else(|| cf::all(attribute(app.of(), "AXWindows")?.of()).first().and_then(|w| Own::shared(*w)));
+        if let Some(root) = &root {
             self.walk(root.of(), 0, &mut to);
+        }
+        if tracing() {
+            // SAFETY: a plain question.
+            eprintln!("controls: process {}, allowed: {}, a window: {}, {} controls", w.pid, unsafe { AXIsProcessTrusted() } != 0, root.is_some(), to.all.len());
         }
         let told = |e: &Element| !e.name.is_empty() || e.value.is_some() || matches!(e.role.as_str(), "textbox" | "document");
         to.all.into_iter().filter(told).collect()

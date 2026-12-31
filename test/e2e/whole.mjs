@@ -35,7 +35,7 @@ const count = (event, data) => events.filter((e) => e.event === event && (data =
 const began = Date.now(), errors = [], traces = [], opened = [], chats = [], clips = [];
 let steps = [], writes = '', cuts = 0, asked = 0;
 const person = await somebody(program);
-const app = spawn(program, ['proof', mkdtempSync(join(tmpdir(), 'glyphs-e2e-'))], { stdio: ['pipe', 'pipe', 'pipe'], env: { ...process.env, ...(wayland && { GLYPHS_TRACE: '1' }), ...(wav && { GLYPHS_SOUND: resolve(wav) }) } });
+const app = spawn(program, ['proof', mkdtempSync(join(tmpdir(), 'glyphs-e2e-'))], { stdio: ['pipe', 'pipe', 'pipe'], env: { ...process.env, ...((wayland || process.platform === 'darwin') && { GLYPHS_TRACE: '1' }), ...(wav && { GLYPHS_SOUND: resolve(wav) }) } });
 let half = '';
 app.stderr.setEncoding('utf8').on('data', (d) => { const all = (half + d).split(/\r?\n/); half = all.pop(); for (const l of all.filter(Boolean)) (l.startsWith('wayland:') ? traces : errors).push(l); });
 let over = null;
