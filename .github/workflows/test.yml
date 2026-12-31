@@ -416,6 +416,10 @@ jobs:
   # Only whether it compiles, for both systems on one machine, and what its own tests say. For work in between.
   check:
     if: contains(github.event.head_commit.message, '[only check]')
+    strategy:
+      fail-fast: false
+      matrix:
+        for: [Windows, Linux]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -429,15 +433,20 @@ jobs:
           CARGO_TERM_COLOR: never
         run: |
           node rust/build.mjs --only-font
-          npm ci --ignore-scripts --no-audit --no-fund > /dev/null 2>&1 &
-          cd rust/panel; rustup target add x86_64-pc-windows-msvc > /dev/null 2>&1; cargo generate-lockfile > /dev/null 2>&1
+          cd rust/panel; cargo generate-lockfile > /dev/null 2>&1
           tidy() { grep -vE '^ *(Compiling|Downloaded|Downloading|Updating|Locking|Adding|Checking) |^test .* ok$' "$1" > "$1.short" || true; (cd ../.. && node test/ci/report.mjs "$2" "rust/panel/$1.short"); }
-          { cargo clippy --target x86_64-pc-windows-msvc --all-targets --message-format short --target-dir target/w -- -D warnings > w.txt 2>&1 || touch bad; } &
-          cargo test > l.txt 2>&1 || touch bad
-          cargo clippy --all-targets --message-format short -- -D warnings > c.txt 2>&1 || touch bad
-          wait
-          tidy w.txt "For Windows"; tidy c.txt "For Linux"; tidy l.txt "Its tests"
-          if cargo build > /dev/null 2>&1; then (cd ../..; node test/ci/same.mjs rust/panel/target/debug/glyphs-panel > same.txt 2>&1 || touch rust/panel/bad; node test/ci/report.mjs "Same rules" same.txt); fi
+          if [ ${{ matrix.for }} = Windows ]; then
+            rustup target add x86_64-pc-windows-msvc > /dev/null 2>&1
+            cargo clippy --target x86_64-pc-windows-msvc --all-targets --message-format short -- -D warnings > w.txt 2>&1 || touch bad
+            tidy w.txt "For Windows"
+          else
+            cargo clippy --all-targets --message-format short -- -D warnings > c.txt 2>&1 || touch bad
+            tidy c.txt "For Linux"
+            cargo test > l.txt 2>&1 || touch bad
+            tidy l.txt "Its tests"
+            (cd ../..; npm ci --ignore-scripts --no-audit --no-fund > /dev/null 2>&1)
+            if cargo build > /dev/null 2>&1; then (cd ../..; node test/ci/same.mjs rust/panel/target/debug/glyphs-panel > same.txt 2>&1 || touch rust/panel/bad; node test/ci/report.mjs "Same rules" same.txt); fi
+          fi
           test ! -e bad
 
   panel:
