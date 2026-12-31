@@ -367,7 +367,11 @@ impl Settings {
         let l = look(self.dark);
         let gaps = 8.0 * with.len().saturating_sub(1) as f32;
         let room = at.w * 0.54 - 24.0 - gaps;
-        let wide: Vec<f32> = with.iter().map(|c| self.width(c, room)).collect();
+        let wide: Vec<f32> = with.iter().enumerate().map(|(i, c)| match c {
+            // While it waits for a key, something longer stands on it.
+            Control::Key(_, ask) if self.recording.as_ref().is_some_and(|r| *r == format!("{}/{name}/{i}", at.path)) => self.width(&Control::Button((*ask).into(), false, Act::Record), room),
+            c => self.width(c, room),
+        }).collect();
         let right = wide.iter().sum::<f32>() + gaps;
         let left = if with.is_empty() { at.w } else { at.w - right - 24.0 };
         let b = self.letters.block(name, LIVE, left, Fit::Wrap);
@@ -1255,8 +1259,9 @@ mod tests {
         let mut s = some();
         s.go("voice", 2.0);
         run(&mut s, 2.0);
+        let before = s.spot_of("Hold to talk").unwrap().w;
         click(&mut s, "Hold to talk", 3.0);
-        assert!(s.records());
+        assert!(s.records() && s.spot_of("Hold to talk").unwrap().w > before + 30.0);
         s.record("KeyA", false, false, false);
         assert!(s.records() && s.out.is_empty());
         s.record("F8", false, false, false);
