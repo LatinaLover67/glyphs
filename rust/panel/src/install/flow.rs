@@ -929,7 +929,8 @@ mod tests {
         run(&mut f, 3.0);
         assert_eq!((page(&f), f.view.page().middle, f.view.wanted), (("done", "Everything is set up".into()), Middle::Load, 0.5));
         f.heard("voice\tready\t0\t0\t");
-        assert!(f.view.page().words.starts_with("Hold Insert and talk, or press\nCtrl+Shift+Space"));
+        let keys = if cfg!(target_os = "macos") { "⌘" } else { "Ctrl" };
+        assert!(f.view.page().words.starts_with(&format!("Hold Insert and talk, or press\n{keys}+Shift+Space")), "{}", f.view.page().words);
         f.hit(Hit::Yes);
         assert_eq!(did(&mut f), [say("open"), Todo::End]);
         std::fs::remove_dir_all(d).unwrap();

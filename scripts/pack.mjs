@@ -20,7 +20,7 @@ import { makeIcons } from './icons.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const { version, productName: name, description, updates } = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'));
-const { platform, arch } = process;
+const { platform } = process, arch = process.env.GLYPHS_ARCH || process.arch;
 if (!['darwin', 'linux'].includes(platform)) throw new Error('This is for macOS and Linux. For Windows there is scripts/windows.mjs.');
 /** From https://github.com/AppImage/type2-runtime. */
 const STARTER = { x64: { url: 'https://github.com/AppImage/type2-runtime/releases/download/20251108/runtime-x86_64', sha256: '2fca8b443c92510f1483a883f60061ad09b46b978b2631c807cd873a47ec260d' }, arm64: { url: 'https://github.com/AppImage/type2-runtime/releases/download/20251108/runtime-aarch64', sha256: '00cbdfcf917cc6c0ff6d3347d59e0ca1f7f45a6df1a428a0d6d8a78664d87444' } };

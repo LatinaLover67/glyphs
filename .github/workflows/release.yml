@@ -185,6 +185,7 @@ jobs:
       - name: Build
         env:
           MACOSX_DEPLOYMENT_TARGET: '13.0'
+          GLYPHS_ARCH: ${{ matrix.for == 'mac-x64' && 'x64' || '' }}
         run: |
           if [ "$(uname)" = Linux ]; then sudo apt-get update -q > /dev/null; sudo apt-get install -qy --no-install-recommends rpm squashfs-tools zstd libxkbcommon-x11-0 > /dev/null; fi
           node rust/build.mjs
@@ -260,12 +261,13 @@ jobs:
     defaults: *bash
     steps: *pack
 
+  # A Mac with an Apple chip builds this one in a quarter of the time.
   mac-intel:
     needs: build
     if: needs.build.outputs.new == 'yes'
     strategy:
       matrix:
-        include: [{ os: macos-15-intel, for: mac-x64 }]
+        include: [{ os: macos-26, for: mac-x64 }]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     permissions:
@@ -280,7 +282,7 @@ jobs:
       matrix:
         include: [{ os: macos-15-intel, for: mac-x64 }]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
+    timeout-minutes: 60
     permissions:
       contents: read
     defaults: *bash

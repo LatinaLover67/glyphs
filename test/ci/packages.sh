@@ -14,7 +14,7 @@ else
   sudo apt-get install -qy ./"$out"/Glyphs-linux-x64.deb > /tmp/apt.txt 2>&1 || { tail -20 /tmp/apt.txt; bad=1; }
   ls -la /opt/Glyphs /usr/bin/glyphs
   echo '--- deb'; timeout 90 bash test/ci/linux.sh "$1" /usr/bin/glyphs --self-check || bad=1
-  echo '--- AppImage'
+  echo '--- AppImage'; chmod 755 "$out"/Glyphs-linux-x64.AppImage
   timeout 90 bash test/ci/linux.sh "$1" "$out"/Glyphs-linux-x64.AppImage --self-check || bad=1
   sudo dpkg -r glyphs > /dev/null && test ! -e /opt/Glyphs/Glyphs || bad=1
 fi

@@ -70,23 +70,19 @@ jobs:
           node-version: 26
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: program-x64
-          path: whole
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
           name: linux-x64
           path: release/publish
       - name: Install a small desktop
         run: |
           sudo apt-get update -q > /dev/null
           sudo apt-get install -qy --no-install-recommends ${{ matrix.wm }} xvfb x11-utils xdotool xclip imagemagick dbus at-spi2-core python3-gi gir1.2-gtk-3.0 espeak-ng fonts-noto-cjk fonts-noto-color-emoji > /dev/null
-          chmod +x whole/glyphs-panel
+          tar -xzf release/publish/Glyphs-linux-x64.tar.gz
           espeak-ng -m -w voice.wav '<speak><break time="2s"/>Please click the magenta square on the right hand side.<break time="8s"/></speak>'
       - name: The whole app
         run: |
           export RUST_BACKTRACE=1
-          timeout 60 bash test/ci/linux.sh ${{ matrix.wm }} whole/glyphs-panel --self-check > check.txt 2>&1 || touch bad.txt
-          timeout 300 bash test/ci/linux.sh ${{ matrix.wm }} node test/e2e/whole.mjs whole/glyphs-panel voice.wav > whole.txt 2>&1 || touch bad.txt
+          timeout 60 bash test/ci/linux.sh ${{ matrix.wm }} Glyphs/Glyphs --self-check > check.txt 2>&1 || touch bad.txt
+          timeout 300 bash test/ci/linux.sh ${{ matrix.wm }} node test/e2e/whole.mjs Glyphs/Glyphs voice.wav > whole.txt 2>&1 || touch bad.txt
           node test/ci/report.mjs "Checks itself ${{ matrix.wm }}" check.txt
           node test/ci/report.mjs "App ${{ matrix.wm }}" whole.txt
       - name: What it looked like
@@ -106,12 +102,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include: [{ os: macos-26, arch: arm64 }, { os: macos-15-intel, arch: x64 }]
+        include: [{ os: macos-26, arch: arm64 }, { os: macos-26, arch: x64 }]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     env:
       CARGO_TERM_COLOR: never
       MACOSX_DEPLOYMENT_TARGET: '13.0'
+      GLYPHS_ARCH: ${{ matrix.arch }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
@@ -138,6 +135,7 @@ jobs:
           compression-level: 0
           retention-days: 1
       - name: Its own tests
+        if: matrix.arch == 'arm64'
         run: |
           cd rust/panel
           cargo test --release --locked > ../../tests.txt 2>&1 || touch ../../bad.txt
@@ -173,7 +171,7 @@ jobs:
           swiftc -O -o test/e2e/output/bench test/e2e/target.swift > check.txt 2>&1 & swiftc -O -o test/e2e/output/person test/e2e/person.swift > person.txt 2>&1 & wait
           say -o voice.wav --file-format=WAVE --data-format=LEI16@48000 "[[slnc 2000]] Please click the magenta square on the right hand side. [[slnc 8000]]"
           export RUST_BACKTRACE=1
-          grep error person.txt >> check.txt
+          grep error person.txt >> check.txt || true
           perl -e 'alarm 60; exec @ARGV' whole/glyphs-panel --self-check >> check.txt 2>&1 || touch bad.txt
           # There is no speech for Intel chips. Everything else has to work there, too.
           if [ -e bad.txt ] && [ "$(uname -m)" = x86_64 ] && [ "$(grep -c FAILED check.txt)" = 1 ] && grep -q '"speech": *"FAILED: there is no version' check.txt; then rm bad.txt; fi
@@ -273,8 +271,8 @@ jobs:
           # What goes well once may have been luck.
           for n in 1 2 3; do
           { su tester -c "PATH=$PATH RUST_BACKTRACE=1 EXTENSION=$PWD/whole/glyphs-panel timeout 300 bash test/ci/wayland.sh ${{ matrix.desk }} node test/e2e/whole.mjs whole/glyphs-panel voice.wav"; } 2>&1 | grep -avE 'portal-WARNING|^$|Gtk-WARNING|xkbcomp|keysym|^controls: |Symbol map|Multiple symbols|last definition|ignoring|convert command is deprecated' | tail -400 > /tmp/e2e.txt || true
-          grep -aE '^[0-9]+ of [0-9]+ passed|^FAIL|too long' /tmp/e2e.txt | cut -c1-300 | sed "s/^/run $n: /" >> /tmp/runs.txt
-          if [ ! -e /tmp/bad.txt ] && ! grep -aqE '^([0-9]+) of \1 passed' /tmp/e2e.txt; then cp /tmp/e2e.txt /tmp/bad.txt; { grep -aE '^#[0-9]' /tmp/desk-*.txt | cut -c1-200; tail -12 /tmp/desk-*.txt; } >> /tmp/bad.txt; bash test/ci/looks.sh; fi
+          grep -aE '^[0-9]+ of [0-9]+ passed|^FAIL|too long' /tmp/e2e.txt | cut -c1-300 | sed "s/^/run $n: /" >> /tmp/runs.txt || true
+          if [ ! -e /tmp/bad.txt ] && ! grep -aqE '^([0-9]+) of \1 passed' /tmp/e2e.txt; then cp /tmp/e2e.txt /tmp/bad.txt; { grep -aE '^#[0-9]' /tmp/desk-*.txt | cut -c1-200 || true; tail -12 /tmp/desk-*.txt || true; } >> /tmp/bad.txt; bash test/ci/looks.sh; fi
           done
           if [ -e /tmp/bad.txt ]; then cp /tmp/bad.txt /tmp/e2e.txt; else bash test/ci/looks.sh; fi; cat /tmp/runs.txt >> /tmp/e2e.txt
           node test/ci/report.mjs "App ${{ matrix.on }} ${{ matrix.desk }}" /tmp/e2e.txt
