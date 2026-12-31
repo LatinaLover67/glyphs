@@ -23,6 +23,15 @@ pub fn is_quiet(wav: &[u8]) -> bool {
     samples(wav).as_chunks::<PIECE>().0.iter().filter(|p| volume(*p) > 0.004).take(5).count() < 5
 }
 
+/// From a loud fan and somebody typing it sometimes makes up a sentence as well, and says it twice. Nobody says so much
+/// in so short a time.
+pub fn is_made_up(text: &str, wav: &[u8]) -> bool {
+    let words: Vec<String> = text.split_whitespace().map(|w| w.to_lowercase().replace(|c: char| !c.is_alphanumeric(), "")).collect();
+    let (n, seconds) = (words.len(), samples(wav).len() as f64 / RATE as f64);
+    let again = (2..=n / 4).any(|times| n % times == 0 && words.chunks(n / times).all(|c| *c == words[..n / times]));
+    again && n as f64 > seconds * 5.0
+}
+
 /// Cuts a long recording into parts the model accepts, where the speaker pauses.
 pub fn split(wav: &[u8]) -> Vec<Vec<u8>> {
     let s = samples(wav);
@@ -77,5 +86,15 @@ pub mod tests {
         assert_eq!(first + (p[1].len() - HEADER) / 2, s.len());
         assert_eq!(u32::from_le_bytes(p[1][40..44].try_into().unwrap()) as usize, p[1].len() - HEADER);
         assert_eq!(split(&wav(&[1; 100])).len(), 1);
+    }
+
+    #[test]
+    fn nobody_speaks_that_fast() {
+        let of = |seconds: usize| wav(&vec![900; RATE * seconds / 2]);
+        let twice = "I don't know what that looks like. I don't know what that looks like.";
+        assert!(is_made_up(twice, &of(5)));
+        assert!(!is_made_up(twice, &of(10)), "somebody said it twice");
+        assert!(!is_made_up("No. No. No. No.", &of(1)));
+        assert!(!is_made_up("Open the last one from the bank and tell me what it says.", &of(4)));
     }
 }

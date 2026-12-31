@@ -314,7 +314,7 @@ impl Hearing {
             let (kind, body) = form(&part, language);
             let answer: Value = serde_json::from_slice(&self.server.ask("/v1/audio/transcriptions", &kind, &body, cut)?).unwrap_or_default();
             let text = squeeze(answer["text"].as_str().unwrap_or(""));
-            if !text.is_empty() {
+            if !text.is_empty() && !sound::is_made_up(&text, &part) {
                 said.push(text);
             }
         }

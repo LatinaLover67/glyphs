@@ -5,7 +5,7 @@ use std::{
     io::{Read, Write},
     os::unix::net::UnixStream,
     sync::Mutex,
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 fn there(path: &str, ms: u64) -> Option<UnixStream> {
@@ -85,11 +85,22 @@ const EFFECTS: [(&str, &str, &str); 6] =
 /// switches it off for the windows of this program and for nothing else, and leaves the settings of the user alone.
 /// It also pins them: otherwise an app that fills the screen could cover them, and they would stay on one workspace.
 /// A pinned window gets every click in its place, however empty it is there, unless it lets them `through`.
-pub fn plain_in_hypr(through: bool) {
+///
+/// There should be `n` windows. It takes a moment until Hyprland knows a new one.
+pub fn plain_in_hypr(through: bool, n: usize) {
     if !is_hypr() {
         return;
     }
-    for (a, pinned, _) in own() {
+    let end = Instant::now() + Duration::from_millis(200);
+    let mut all = own();
+    while all.len() < n && Instant::now() < end {
+        std::thread::sleep(Duration::from_millis(5));
+        all = own();
+    }
+    if all.len() < n && super::bus::tracing() {
+        eprintln!("wayland: Hyprland knows {} of {n} windows", all.len());
+    }
+    for (a, pinned, _) in all {
         if lets(&a, through) && !pinned {
             tell(&a, &["hl.dsp.window.pin({ window = \"address:ADDR\", action = \"enable\" })", "pin address:ADDR"]);
         }

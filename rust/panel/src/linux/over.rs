@@ -147,7 +147,7 @@ impl Panes {
             x.flush();
         }
         if fresh && self.stays {
-            tiles::plain_in_hypr(true);
+            tiles::plain_in_hypr(true, self.shown.len() + self.spare.len());
         }
         Ok(())
     }
