@@ -1196,13 +1196,15 @@ mod tests {
         assert!(r.status().1);
         r.1.renew(20);
         // A busy computer may take longer than that.
+        let mut n = 0;
         for _ in 0..100 {
             ms(30);
-            if (r.log(&["attend"]).len(), r.status().1) == (2, true) {
+            n += r.log(&["attend"]).len();
+            if (n, r.status().1) == (2, true) {
                 break;
             }
         }
-        assert_eq!((r.log(&["attend"]).len(), r.status().1), (2, true));
+        assert_eq!((n, r.status().1), (2, true));
     }
 
     #[test]
