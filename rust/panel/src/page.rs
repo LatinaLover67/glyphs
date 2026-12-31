@@ -453,7 +453,14 @@ impl Facts {
             now: words(""),
             items: vec![
                 Item::Row { name: "History folder".into(), hint: "Also notes why Claude could not answer, without anything you said.".into(), with: vec![button("Open", "history:open"), button("Delete all", "history:clear")] },
-                self.switch("privacy/visibleInRecordings", "Show Glyphs in recordings", "Screen recorders and calls see it then, and so does Claude."),
+                // No Linux desktop can keep a window from other programs, and not every recorder on a Mac holds to it.
+                if cfg!(target_os = "linux") {
+                    self.switch("privacy/visibleInRecordings", "Show Glyphs to Claude", "Screen recorders and calls on Linux always see it.")
+                } else if MAC {
+                    self.switch("privacy/visibleInRecordings", "Show Glyphs in recordings", "Claude sees it then, too. Some screen recorders always do.")
+                } else {
+                    self.switch("privacy/visibleInRecordings", "Show Glyphs in recordings", "Screen recorders and calls see it then, and so does Claude.")
+                },
             ],
         });
         all

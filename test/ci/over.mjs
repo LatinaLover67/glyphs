@@ -5,7 +5,7 @@
 import { execFileSync, spawn } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { createInterface } from 'node:readline';
-import { cpu as spent, look as lookAt, use as used } from './pc.mjs';
+import { cpu as spent, look as lookAt, use as used, windows } from './pc.mjs';
 
 const [program, what] = process.argv.slice(2), wait = (ms) => new Promise((r) => setTimeout(r, ms));
 mkdirSync('shots', { recursive: true });
@@ -38,6 +38,19 @@ if (what === 'pictures') {
   const ask = (t, o) => new Promise((r) => { waiting.set(++id, (m) => { if (m.error) console.log('BAD  it said', m.error); r(m.value); }); p.stdin.write(`${JSON.stringify({ ...o, id, t })}\n`); });
   const tell = (event) => ask('over', { event });
   const check = (name, ok, more = '') => { results.push(ok); console.log(ok ? 'ok  ' : 'BAD ', name, JSON.stringify(more)); };
+  /** Other programs see everything on Linux. Glyphs takes its own windows out of its pictures itself. */
+  const seenByGlyphs = async (places) => {
+    const eyes = spawn(program, ['see'], { stdio: ['pipe', 'pipe', 'inherit'] }), lines = createInterface({ input: eyes.stdout })[Symbol.asyncIterator]();
+    const ask = async (m) => {
+      eyes.stdin.write(`${JSON.stringify(m)}\n`);
+      for (;;) { const { value, done } = await lines.next(); if (done) throw new Error('It sees nothing.'); const a = JSON.parse(value); if (a.id === m.id) { if (a.error) throw new Error(a.error); return a.value; } }
+    };
+    await ask({ id: 1, t: 'start', area: { x: 0, y: 0, width: 1280, height: 720 } });
+    const { jpeg } = await ask({ id: 2, t: 'grab', region: { x: 0, y: 0, width: 1, height: 1 }, frame: { width: 1280, height: 720 }, hide: [], quality: 0.95 });
+    eyes.stdin.end();
+    writeFileSync('shots/over-hidden.jpg', Buffer.from(jpeg, 'base64'));
+    return places.map(([x, y]) => execFileSync('convert', ['shots/over-hidden.jpg', '-format', `%[fx:round(255*p{${x},${y}}.r)] %[fx:round(255*p{${x},${y}}.g)] %[fx:round(255*p{${x},${y}}.b)]`, 'info:'], { encoding: 'utf8' }).split(' ').map(Number));
+  };
   const look = (places, name) => lookAt(places, p.pid, name && `${name}.jpg`);
   /** The cursor gets lighter towards one side. */
   const purple = ([r, g, b]) => r > 0x73 && r < 0xb8 && g > 0x25 && g < 0x80 && b > 220;
@@ -49,7 +62,7 @@ if (what === 'pictures') {
   await wait(2000);
   // The upper edge of the box, a corner mark, and the middle of the cursor.
   const places = [[380, 115], [10, 40], [309, 309]];
-  const hidden = look(places, 'over-hidden');
+  const hidden = windows ? look(places, 'over-hidden') : await seenByGlyphs(places);
   check('and then it is in none', !hidden.some(purple), hidden);
   check('it can be let into pictures again', await ask('protect', { on: false }) === true);
   await wait(300);
