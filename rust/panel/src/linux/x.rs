@@ -142,6 +142,11 @@ impl X {
         Some((p.root_x as i32, p.root_y as i32, u16::from(p.mask), p.child))
     }
 
+    /// Which keys are down, one bit for each.
+    pub fn keys(&self) -> [u8; 32] {
+        self.c.query_keymap().ok().and_then(|r| r.reply().ok()).map(|r| r.keys).unwrap_or_default()
+    }
+
     /// Without one, there are no see-through windows.
     pub fn composited(&self) -> bool {
         let a = self.atom(&format!("_NET_WM_CM_S{}", self.screen));

@@ -93,7 +93,7 @@ const VOICES: [(&str, &str); 10] = [
     ("am_puck", "Puck"),
     ("bf_emma", "Emma, British"),
     ("bm_george", "George, British"),
-    ("system", "The one of Windows"),
+    ("system", if cfg!(windows) { "The one of Windows" } else if cfg!(target_os = "macos") { "The one of macOS" } else { "The one of the system" }),
 ];
 const LANGUAGES: [(&str, &str); 15] = [
     ("", "Find out by itself"),
@@ -418,7 +418,9 @@ impl Facts {
             }
             Item::Row { name: text(p, "/title").into(), hint: text(p, "/why").into(), with }
         }).collect();
-        items.push(Item::Lead("Glyphs cannot control windows that run as administrator. Windows does not allow it.".into()));
+        if cfg!(windows) {
+            items.push(Item::Lead("Glyphs cannot control windows that run as administrator. Windows does not allow it.".into()));
+        }
         let now = if rights.is_empty() {
             words("")
         } else if rights.iter().any(|p| text(p, "/status") == "denied") {
@@ -426,7 +428,10 @@ impl Facts {
         } else {
             words("All fine")
         };
-        all.push(Item::Fold { id: "permissions", title: "Permissions".into(), now, items });
+        // Where every app may do everything, there is nothing to say.
+        if !items.is_empty() {
+            all.push(Item::Fold { id: "permissions", title: "Permissions".into(), now, items });
+        }
         all.push(Item::Fold {
             id: "more-privacy",
             title: "More".into(),
@@ -501,7 +506,7 @@ impl Facts {
         let mut all = self.updates();
         all.extend([
             row("Shortcut", "Opens the panel, or stops a running task.", Control::Key(shortcut.join(" + "), "Press the new keys")),
-            self.switch("startup", "Start with Windows", ""),
+            self.switch("startup", if cfg!(windows) { "Start with Windows" } else { "Start with the computer" }, ""),
             self.pick("theme", "Appearance", "", [("system", "Match the system"), ("light", "Light"), ("dark", "Dark")]),
             self.pick("motion", "Animations", "", on_off),
             Item::Fold { id: "ink", title: "Accent colour".into(), now: Now::Dot(ink("ink")), items: vec![Item::Inks(false)] },
@@ -509,7 +514,13 @@ impl Facts {
             row("Quit Glyphs", "The cross on the panel only puts it in the system tray.", button("Quit", "app:quit")),
         ]);
         if yes(&self.state, "/installed") {
-            all.push(row("Uninstall Glyphs", "Asks you once more first, and whether your settings should go, too.", button("Uninstall", "app:uninstall")));
+            all.push(if cfg!(windows) {
+                row("Uninstall Glyphs", "Asks you once more first, and whether your settings should go, too.", button("Uninstall", "app:uninstall"))
+            } else {
+                let with = [("Keep settings", false), ("Remove all", true)].map(|(name, all)| Control::Button(name.into(), false, Act::Call("app:uninstall", vec![json!(all)]))).into();
+                let ask = Item::Row { name: "Take Glyphs off this computer?".into(), hint: "It closes right away. Your settings can stay for the next time.".into(), with };
+                Item::Fold { id: "uninstall", title: "Uninstall Glyphs".into(), now: words(""), items: vec![ask] }
+            });
         }
         all
     }

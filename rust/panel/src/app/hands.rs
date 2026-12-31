@@ -20,6 +20,8 @@ use std::{
     time::{Duration, Instant},
 };
 
+/// So long the user may think about a question of the system.
+const THINKING_MS: u64 = 130_000;
 /// So long the hand of the user has to be at rest.
 const QUIET: Duration = Duration::from_millis(450);
 
@@ -38,6 +40,10 @@ pub trait Around: Send + Sync {
     /// Esc twice.
     fn panic(&self);
     fn crashed(&self);
+    /// Which of our windows a question of the desktop belongs to, as Linux names it.
+    fn over(&self) -> String {
+        String::new()
+    }
     fn desktop(&self) -> Desktop {
         desktop::now()
     }
@@ -85,10 +91,14 @@ fn not(why: Why, message: &str) -> NotDone {
 }
 
 impl Hands {
-    pub fn new(helper: PathBuf, a: Arc<dyn Around>) -> Arc<Hands> {
+    pub fn new(helper: PathBuf, dir: PathBuf, a: Arc<dyn Around>) -> Arc<Hands> {
         Hands::with(Kind::new("Input control", move || {
             let mut c = Command::new(&helper);
             c.arg("act");
+            // Where the desktop has to agree, what it said is kept there.
+            if cfg!(unix) {
+                c.arg(&dir);
+            }
             c
         }), a)
     }
@@ -135,7 +145,7 @@ impl Hands {
         let _ = self.part.open();
     }
 
-    fn put(&self, what: Value, most_ms: u64) -> Result<Value, NotDone> {
+    pub fn put(&self, what: Value, most_ms: u64) -> Result<Value, NotDone> {
         let mut m = self.part.put(what, most_ms).map_err(|e| not(Why::Failed, &e))?;
         if m["ok"] == true {
             return Ok(m["value"].take());
@@ -153,6 +163,13 @@ impl Hands {
 
     pub fn arm(&self) -> Result<(), String> {
         self.part.open()?;
+        // The system may have to ask the user first.
+        if cfg!(unix) {
+            let v = self.put(json!({"t": "connect", "ask": true, "over": self.a.over()}), THINKING_MS).map_err(|e| e.message)?;
+            if v["ok"] != true {
+                return Err(v["why"].as_str().unwrap_or("The system did not allow it.").into());
+            }
+        }
         self.k.lock().unwrap().fault = None;
         self.part.tell(&json!({"t": "arm"}));
         self.places();

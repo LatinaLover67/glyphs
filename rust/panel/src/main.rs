@@ -6,6 +6,8 @@
 #![cfg_attr(not(windows), allow(dead_code))]
 #[cfg(any(windows, target_os = "linux"))]
 mod above;
+#[cfg(unix)]
+mod act;
 mod app;
 mod draw;
 mod ear;
@@ -57,7 +59,7 @@ mod window;
 mod wire;
 
 #[cfg(target_os = "linux")]
-use linux::{line, over, see, settings_window, window};
+use linux::{line, over, see, settings_window, tools, window};
 use std::process::ExitCode;
 
 fn picture(args: &[String]) -> Result<(), String> {
@@ -180,14 +182,18 @@ fn main() -> ExitCode {
         Some("draw") => over::run().map_err(|e| e.to_string()),
         #[cfg(windows)]
         Some("read") => app::wic::lock_away().map_err(|e| e.message()).and_then(|()| app::given::run(&app::wic::paint)),
-        #[cfg(windows)]
+        #[cfg(unix)]
+        Some("read") => app::pictures::lock_away().and_then(|()| app::given::run(&app::pictures::paint)),
+        #[cfg(target_os = "linux")]
+        Some("act") => linux::act(std::path::Path::new(args.get(1).map_or("", String::as_str))),
+        #[cfg(any(windows, target_os = "linux"))]
         Some("proof") => app::run(&[], false, args.get(1).map(String::as_str)),
-        #[cfg(windows)]
+        #[cfg(any(windows, target_os = "linux"))]
         Some("--self-check") => app::run(&args, true, None),
         // As Glyphs.exe it is the app itself. Until then the app starts it for its panel.
-        #[cfg(windows)]
+        #[cfg(any(windows, target_os = "linux"))]
         Some("app") => app::run(&args[1..], false, None),
-        #[cfg(windows)]
+        #[cfg(any(windows, target_os = "linux"))]
         _ if std::env::current_exe().is_ok_and(|e| e.file_stem().is_some_and(|n| n.eq_ignore_ascii_case("glyphs"))) => app::run(&args, false, None),
         #[cfg(any(windows, target_os = "linux"))]
         _ => window::run().map_err(|e| e.to_string()),

@@ -1,9 +1,11 @@
 //! What the system itself is asked: volume, folders, the lock, what is installed, and to open something.
 use super::{
+    access,
     apps::{self, home, place},
     bus::{Bus, SOON, V},
 };
 use crate::{app::opener::App, mind::quick::System};
+use serde_json::Value;
 use std::{
     ffi::OsStr,
     path::{Path, PathBuf},
@@ -38,7 +40,7 @@ fn in_list(text: &str, key: &str, home: &Path) -> Option<PathBuf> {
 }
 
 /// What a small program of the system says, if it is there.
-fn said(name: &str, args: &[&str]) -> Option<String> {
+pub fn said(name: &str, args: &[&str]) -> Option<String> {
     let o = Command::new(name).args(args).env("LC_ALL", "C").stdin(Stdio::null()).stderr(Stdio::null()).output().ok()?;
     o.status.success().then(|| String::from_utf8_lossy(&o.stdout).trim().to_owned())
 }
@@ -179,6 +181,19 @@ pub fn solid() -> bool {
 /// There is no such switch here.
 pub fn may_listen() -> bool {
     true
+}
+
+/// Opens a file of plain words to be changed.
+pub fn write_in(file: &Path) -> Result<(), String> {
+    open(&file.to_string_lossy())
+}
+/// What the desktop has to allow, for the settings. An X server asks for nothing.
+pub fn permissions() -> Vec<Value> {
+    access::list()
+}
+/// The button for one of them. What comes back takes the place of the list for now.
+pub fn allow(id: &str) -> Result<Option<Value>, String> {
+    Ok(Some(access::allow(id).into()))
 }
 
 /// In bytes.

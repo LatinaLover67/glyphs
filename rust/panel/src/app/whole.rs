@@ -9,6 +9,7 @@ use super::{
     engine::Engine,
     eyes::{self, Eyes},
     given,
+    home::{Data, Home},
     hands::{self, Hands},
     keep::{self, Journal, Memory, Settings},
     key::{self, Said},
@@ -27,7 +28,7 @@ use super::{
     trouble::Trouble,
     updater::{self, Updater},
     voice::{self, Lane, Voice, lane},
-    web::{Web, Windows},
+    web::{Net, Web},
 };
 use crate::mind::{
     aloud::is_english,
@@ -64,6 +65,8 @@ const REPO: &str = match option_env!("GLYPHS_REPO") {
     Some(r) => r,
     None => "",
 };
+/// The name that the words for Claude know the system by.
+const SYSTEM: &str = if cfg!(windows) { "win32" } else if cfg!(target_os = "macos") { "darwin" } else { "linux" };
 /// How long files may take to read.
 const READ_MS: u64 = 60_000;
 const MOST_LETTERS: usize = 8000;
@@ -79,19 +82,11 @@ pub struct Options {
     pub hidden: bool,
     /// Where the installer listens, when it is still setting things up.
     pub installer: Option<String>,
-    /// What moves the mouse and reads controls.
+    /// What moves the mouse and reads controls. On Windows that is a program of its own.
     pub helper: PathBuf,
     /// A sound file that stands in for the microphone. Only tests have one.
     pub sound: Option<String>,
     pub proof: Option<Arc<Proof>>,
-}
-
-impl Options {
-    /// What removes it, when Glyphs was installed. That is this program, with another word.
-    fn remover(&self) -> Option<PathBuf> {
-        let me = std::env::current_exe().ok()?;
-        (self.real && me.with_file_name("installed.txt").exists()).then_some(me)
-    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -150,6 +145,8 @@ pub struct App {
     arrived: AtomicBool,
     /// There is room to keep everything ready all the time.
     roomy: bool,
+    /// None for one that is only being tried out.
+    home: Option<Home>,
     changed: Arc<(Mutex<bool>, Condvar)>,
     /// The one that is held to talk. It is looked at all the time.
     key: AtomicI32,
@@ -190,16 +187,6 @@ fn for_settings(s: &State) -> Value {
     json!({ "claude": claude, "local": s.local, "speaker": s.speaker, "update": update, "installed": s.installed })
 }
 
-fn permissions() -> Value {
-    let one = |id: &str, title: &str, why: &str, status: &str| json!({ "id": id, "title": title, "why": why, "status": status });
-    json!([
-        one("screen", "Screen recording", "To see your screen while a task is running.", "not-needed"),
-        one("control", "Accessibility", "To move the pointer, type, and read button names.", "not-needed"),
-        one("keyboard", "Input monitoring", "To notice when you press a key, so you can always interrupt.", "not-needed"),
-        one("microphone", "Microphone", "To hear you while you hold the key, and “Hey Glyphs” in the tray.", if pc::may_listen() { "granted" } else { "denied" }),
-    ])
-}
-
 /// One of the things that are always there once the app has started.
 fn of<T>(what: &OnceLock<T>) -> &T {
     what.get().expect("everything is made before anything is used")
@@ -224,7 +211,7 @@ impl App {
             intake: Mutex::default(),
             reading: Mutex::new(lane()),
             pane: Arc::default(),
-            web: Arc::new(Windows),
+            web: Arc::new(Net),
             brain: OnceLock::new(),
             hearing: OnceLock::new(),
             speaking: OnceLock::new(),
@@ -243,6 +230,7 @@ impl App {
             drafted: AtomicBool::new(false),
             arrived: AtomicBool::new(o.hidden),
             roomy,
+            home: if o.real { Home::find() } else { None },
             changed,
             key: AtomicI32::new(0),
             me: me.clone(),
@@ -284,7 +272,7 @@ impl App {
         });
         let _ = a.brain.set(brain);
 
-        let (files, models) = (Arc::new(local::files("windows", std::env::consts::ARCH)), a.o.heavy.join("models"));
+        let (files, models) = (Arc::new(local::files(std::env::consts::OS, std::env::consts::ARCH)), a.o.heavy.join("models"));
         let (l, b) = (live.clone(), a.clone());
         let _ = a.hearing.set(Hearing::new(&models, files.clone(), a.web.clone(), move |s| {
             let (was, is) = (l.see(|l| l.local.hears), s.hears);
@@ -310,18 +298,18 @@ impl App {
         let _ = a.sound.set(Part::new(ears));
         let _ = a.drawings.set(Drawings::new(part("The part that draws", vec!["draw".into()]), a.clone()));
         let _ = a.dialog.set(Dialog::new(part("The settings", vec!["settings".into(), me.to_string_lossy().into_owned()]), a.clone()));
-        let _ = a.hands.set(Hands::new(a.o.helper.clone(), a.clone()));
+        let _ = a.hands.set(Hands::new(a.o.helper.clone(), a.o.dir.clone(), a.clone()));
         let _ = a.eyes.set(Eyes::new(me, a.o.helper.clone(), a.clone()));
         let _ = a.opener.set(Opener::new(a.clone()));
-        let _ = a.engine.set(Arc::new(Engine::new(a.clone(), live.clone(), "win32")));
+        let _ = a.engine.set(Arc::new(Engine::new(a.clone(), live.clone(), SYSTEM)));
         let _ = a.voice.set(Voice::new(a.clone()));
         let _ = a.desk.set(Desk::open(&a.o.dir, a.clone()));
-        let installed = a.o.remover().is_some();
+        let installed = a.home.is_some();
         let _ = a.updater.set(Updater::new(updater::Options {
             repo: if installed { REPO.into() } else { String::new() },
             version: VERSION.into(),
-            file: String::new(),
-            by_hand: false,
+            file: a.home.as_ref().map(Home::file).unwrap_or_default(),
+            by_hand: a.home.as_ref().is_some_and(Home::by_hand),
             dir: a.o.heavy.join("updates"),
             web: a.web.clone(),
             times: updater::TIMES,
@@ -399,12 +387,16 @@ impl App {
         if let Some(line) = &self.o.installer {
             self.follow_installer(line.clone());
         }
-        // Windows needs a moment to list what is installed. Asked now, nobody has to wait for it later.
+        #[cfg(target_os = "linux")]
+        if self.o.real {
+            self.ask_desktop();
+        }
+        // The system needs a moment to list what is installed. Asked now, nobody has to wait for it later.
         let a = self.clone();
         aside(move || drop(of(&a.opener).apps()));
         self.voice().refresh();
         if self.o.real {
-            pc::start_with_windows(pc::ENTRY, p.startup, false);
+            pc::start_with_system(pc::ENTRY, p.startup, false);
             let a = self.clone();
             aside(move || {
                 std::thread::sleep(Duration::from_secs(20));
@@ -558,11 +550,29 @@ impl App {
                     shell::quit();
                 } else if let Some(line) = setup::line_in(&args) {
                     self.follow_installer(line);
+                } else if args.iter().any(|a| a == super::TALK) {
+                    self.pane.show(false);
+                    self.voice().toggle();
                 } else if !args.iter().any(|a| a == super::HIDDEN) {
                     self.pane.show(true);
                 }
             }
         }
+    }
+
+    /// A Wayland desktop decides what an app may do, and is asked for it.
+    #[cfg(target_os = "linux")]
+    fn ask_desktop(self: &Arc<Self>) {
+        use crate::linux::access;
+        let (a, b) = (self.clone(), self.clone());
+        access::open(access::Asks {
+            dir: self.o.dir.clone(),
+            input: Box::new(move |what, most| a.hands().put(what, most).map_err(|e| e.message)),
+            keys: Box::new(move || {
+                let p = b.settings.get();
+                (p.voice.key, p.shortcut)
+            }),
+        });
     }
 
     fn talk_key(&self, name: &str) {
@@ -629,12 +639,16 @@ impl App {
         if now.shortcut != before.shortcut {
             self.bind();
         }
+        #[cfg(target_os = "linux")]
+        if (&now.shortcut, &now.voice.key) != (&before.shortcut, &before.voice.key) {
+            crate::linux::access::changed();
+        }
         if now.auto_update != before.auto_update {
             let a = self.clone();
             aside(move || of(&a.updater).changed());
         }
         if now.startup != before.startup && self.o.real {
-            pc::start_with_windows(pc::ENTRY, now.startup, true);
+            pc::start_with_system(pc::ENTRY, now.startup, true);
         }
         let (v, w) = (&now.voice, &before.voice);
         if (v.wake, &v.microphone, v.noise) != (w.wake, &w.microphone, w.noise) {
@@ -666,7 +680,7 @@ impl App {
         let mut said = Value::Null;
         match what {
             "app:quit" => shell::quit(),
-            "app:uninstall" => self.uninstall(),
+            "app:uninstall" => self.uninstall(with.first() != Some(&json!(false))),
             "agent:send" => {
                 self.drafted.store(false, Ordering::SeqCst);
                 voice.typed();
@@ -735,12 +749,9 @@ impl App {
             }
             "update:check" => aside(move || of(&a.updater).check(true)),
             "update:install" => aside(move || of(&a.updater).install()),
-            "permissions:list" => said = permissions(),
+            "permissions:list" => said = json!(pc::permissions()),
             "permissions:request" => {
-                if text(0) == "microphone" {
-                    pc::open("ms-settings:privacy-microphone")?;
-                }
-                said = permissions();
+                said = pc::allow(text(0))?.unwrap_or_else(|| json!(pc::permissions()));
             }
             "displays:list" => said = desktop::now().0.iter().enumerate().map(|(i, d)| json!({ "id": d.id, "label": d.label(i + 1), "primary": d.primary })).collect(),
             "memory:list" => said = self.memory.said(),
@@ -771,10 +782,7 @@ impl App {
     /// They are a file of plain words, and every computer has something to change it with.
     pub fn settings_by_file(&self) {
         let file = self.o.dir.join("settings.json");
-        let opened = keep::save(&file, &self.settings.get()).map_err(|e| e.to_string()).and_then(|()| match Command::new("notepad.exe").arg(&file).spawn() {
-            Ok(_) => Ok(()),
-            Err(e) => Err(e.to_string()),
-        });
+        let opened = keep::save(&file, &self.settings.get()).map_err(|e| e.to_string()).and_then(|()| pc::write_in(&file));
         if opened.is_err() {
             return self.note(&format!("The settings are in this file: {}", file.display()), None);
         }
@@ -806,13 +814,11 @@ impl App {
         read_apart(name, &crate::wire::base64(data)).map(drop)
     }
 
-    fn uninstall(&self) {
-        let Some(exe) = self.o.remover() else { return };
-        // Otherwise its window would come up behind the settings.
-        shell::let_forward(u32::MAX);
-        // Not from inside the folder that it is about to take away. It asks once more, and closes Glyphs only after a yes.
-        if Command::new(exe).arg("--uninstall").current_dir(std::env::temp_dir()).spawn().is_err() {
-            let _ = pc::open("ms-settings:appsfeatures");
+    /// On Windows it asks once more itself, and also about the settings. Elsewhere that was done before.
+    fn uninstall(&self, all: bool) {
+        let Some(home) = &self.home else { return };
+        if let Err(e) = home.remove(all, &Data { settings: self.o.dir.clone(), heavy: self.o.heavy.clone() }) {
+            self.note(&format!("Glyphs could not be uninstalled. {e}"), None);
         }
     }
 
@@ -1025,6 +1031,10 @@ impl hands::Around for App {
             self.engine().stop("Input control stopped.");
         }
     }
+    #[cfg(target_os = "linux")]
+    fn over(&self) -> String {
+        crate::linux::access::over()
+    }
 }
 
 impl opener::Around for App {
@@ -1055,7 +1065,7 @@ impl opener::Around for App {
 }
 
 impl App {
-    /// GitHub's machines run everything as administrator, and there a window of an administrator is no reason to keep out.
+    /// GitHub's Windows machines run everything as administrator, and there a window of an administrator is no reason to keep out.
     fn windows(&self) -> Vec<Window> {
         let mut all = self.hands().windows();
         if self.o.proof.is_some() {
@@ -1100,14 +1110,8 @@ impl updater::Around for App {
     fn visible(&self) -> bool {
         self.pane.visible()
     }
-    /// Without a window. It closes this Glyphs and starts the new one.
-    fn run(&self, installer: &Path, shown: bool, log: &Path) -> Result<(), String> {
-        let mut c = Command::new(installer);
-        c.args(["--quiet", if shown { "--again=shown" } else { "--again=hidden" }, &format!("--log={}", log.display())]);
-        // Not from inside the folder that it is about to replace.
-        c.current_dir(std::env::temp_dir()).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
-        let s = c.spawn().and_then(|mut c| c.wait()).map_err(|e| e.to_string())?;
-        if s.success() { Ok(()) } else { Err(format!("The installer ended with {s}.")) }
+    fn run(&self, file: &Path, shown: bool, log: &Path) -> Result<(), String> {
+        self.home.as_ref().ok_or("It is not installed.")?.replace(file, shown, log)
     }
 }
 

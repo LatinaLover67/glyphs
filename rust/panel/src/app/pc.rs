@@ -2,6 +2,7 @@
 //! takes a few milliseconds, and leaves the mouse and the window in front alone.
 use super::opener::App;
 use crate::{line, mind::quick::System};
+use serde_json::{Value, json};
 use std::{
     ffi::OsString,
     os::windows::ffi::OsStringExt,
@@ -312,7 +313,7 @@ pub const ENTRY: &str = "app.glyphs.desktop";
 
 /// Adds Glyphs to what starts with the computer, or takes it off again. An entry that is there stays as it is, unless the
 /// user has just used the switch: they may have turned it off in the Task Manager, and that counts too.
-pub fn start_with_windows(name: &str, on: bool, asked: bool) {
+pub fn start_with_system(name: &str, on: bool, asked: bool) {
     let Ok(exe) = std::env::current_exe() else { return };
     let (line, name) = (format!("\"{}\" --hidden", exe.display()), HSTRING::from(name));
     let is = value(HKEY_CURRENT_USER, &HSTRING::from_wide(unsafe { RUN.as_wide() }), PCWSTR(name.as_ptr())).is_some_and(|v| v.eq_ignore_ascii_case(&line));
@@ -329,6 +330,26 @@ pub fn start_with_windows(name: &str, on: bool, asked: bool) {
             let _ = RegDeleteKeyValueW(HKEY_CURRENT_USER, RUN, &name);
         }
     }
+}
+
+/// Opens a file of plain words to be changed.
+pub fn write_in(file: &Path) -> std::result::Result<(), String> {
+    Command::new("notepad.exe").arg(file).spawn().map(drop).map_err(|e| e.to_string())
+}
+
+/// What the system has to allow, for the settings.
+pub fn permissions() -> Vec<Value> {
+    let one = |id: &str, title: &str, why: &str, status: &str| json!({ "id": id, "title": title, "why": why, "status": status });
+    vec![
+        one("screen", "Screen recording", "To see your screen while a task is running.", "not-needed"),
+        one("control", "Accessibility", "To move the pointer, type, and read button names.", "not-needed"),
+        one("keyboard", "Input monitoring", "To notice when you press a key, so you can always interrupt.", "not-needed"),
+        one("microphone", "Microphone", "To hear you while you hold the key, and “Hey Glyphs” in the tray.", if may_listen() { "granted" } else { "denied" }),
+    ]
+}
+/// The button for one of them. What comes back takes the place of the list for now.
+pub fn allow(id: &str) -> std::result::Result<Option<Value>, String> {
+    if id == "microphone" { open("ms-settings:privacy-microphone").map(|()| None) } else { Ok(None) }
 }
 
 #[cfg(test)]
@@ -360,9 +381,9 @@ mod tests {
     fn it_starts_with_windows_unless_the_user_said_otherwise() {
         let name = format!("glyphs test {}", std::process::id());
         let entry = || value(HKEY_CURRENT_USER, &HSTRING::from_wide(unsafe { RUN.as_wide() }), PCWSTR(HSTRING::from(&name).as_ptr()));
-        start_with_windows(&name, true, false);
+        start_with_system(&name, true, false);
         assert!(entry().is_some_and(|v| v.ends_with("\" --hidden")));
-        start_with_windows(&name, false, true);
+        start_with_system(&name, false, true);
         assert_eq!(entry(), None);
         assert!(memory() > 1 << 30);
         let _ = (still(), solid(), may_listen());

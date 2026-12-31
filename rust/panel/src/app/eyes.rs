@@ -22,6 +22,8 @@ use std::{
 };
 
 const MAX_ELEMENTS: usize = 110;
+/// What the helper is told to do for that. Where it is the app itself, `read` is what looks into files.
+const CONTROLS: &str = if cfg!(windows) { "read" } else { "controls" };
 /// Squeezed harder, small print would blur, and that is what Claude reads.
 const QUALITY: f64 = 0.92;
 /// So long Claude waits for the names of the controls, where it may not be able to read them in the picture.
@@ -88,7 +90,7 @@ impl Eyes {
                 c
             }
         };
-        Eyes::with(Kind::new("The screen", job(program, "see")), Kind::new("The reader of controls", job(helper, "read")), a)
+        Eyes::with(Kind::new("The screen", job(program, "see")), Kind::new("The reader of controls", job(helper, CONTROLS)), a)
     }
 
     pub fn with(mut sight: Kind, tree: Kind, a: Arc<dyn Around>) -> Arc<Eyes> {

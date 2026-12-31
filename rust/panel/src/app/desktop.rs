@@ -1,5 +1,5 @@
 //! The screens. Everything is thought of in points, which are as large as they look, whatever the scaling is. Only what
-//! Windows is told and tells is in pixels.
+//! the system is told and tells is in pixels.
 use crate::mind::{calls::Point, ui::Rect};
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -139,15 +139,55 @@ mod windows_ {
     }
 }
 
-#[cfg(not(windows))]
+#[cfg(target_os = "linux")]
+pub use linux_::{at, cursor, now};
+
+#[cfg(target_os = "linux")]
+mod linux_ {
+    use super::{Desktop, Display, Point, Rect};
+    use crate::linux::x::X;
+    use std::sync::{LazyLock, Mutex};
+    use x11rb::protocol::xproto::Window;
+
+    static LINE: LazyLock<Mutex<Option<X>>> = LazyLock::new(|| Mutex::new(X::open()));
+
+    /// The screens as they are at this moment.
+    pub fn now() -> Desktop {
+        let line = LINE.lock().unwrap();
+        // Without an X server, whoever moves the mouse knows them.
+        let Some(x) = &*line else { return Desktop(crate::linux::access::screens()) };
+        let scale = x.scale();
+        Desktop(x.screens().into_iter().map(|s| Display {
+            id: s.name,
+            primary: s.primary,
+            pixels: Rect { x: s.at[0].into(), y: s.at[1].into(), width: s.at[2].into(), height: s.at[3].into() },
+            scale,
+        }).collect())
+    }
+
+    pub fn cursor() -> Point {
+        let p = LINE.lock().unwrap().as_ref().and_then(X::pointer).unwrap_or_default();
+        now().points(Point { x: p.0.into(), y: p.1.into() })
+    }
+
+    /// Which program has the window at that pixel.
+    pub fn at(p: Point) -> u32 {
+        let line = LINE.lock().unwrap();
+        let Some(x) = &*line else { return 0 };
+        let over = |w: &Window| x.viewable(*w) && x.place(*w).is_some_and(|r| p.x >= r.x.into() && p.y >= r.y.into() && p.x < (r.x + r.w).into() && p.y < (r.y + r.h).into());
+        x.clients().iter().rev().find(|w| over(w)).and_then(|w| x.numbers(*w, "_NET_WM_PID").first().copied()).unwrap_or(0)
+    }
+}
+
+#[cfg(not(any(windows, target_os = "linux")))]
 pub fn now() -> Desktop {
     Desktop::default()
 }
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "linux")))]
 pub fn at(_: Point) -> u32 {
     0
 }
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "linux")))]
 pub fn cursor() -> Point {
     Point::default()
 }

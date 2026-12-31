@@ -5,8 +5,10 @@ use super::{
     tray, x,
     x::X,
 };
-pub use crate::app::{news::News, only::alone};
+#[allow(unused_imports)] // the app asks for it here on every system
+pub use crate::app::only::alone;
 use crate::app::only;
+pub use crate::app::news::News;
 use std::{
     path::Path,
     sync::{

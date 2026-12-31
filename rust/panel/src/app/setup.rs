@@ -127,7 +127,69 @@ mod follow {
         }
     }
 }
-#[cfg(windows)]
+/// Without an installer Glyphs brings that window itself, at its first start (`glyphs-panel welcome`).
+#[cfg(unix)]
+mod follow {
+    use super::*;
+    use std::{
+        io::{BufRead, BufReader, Write},
+        process::{ChildStdin, Command, Stdio},
+        sync::{Arc, Mutex},
+    };
+
+    #[derive(Default)]
+    struct Now {
+        to: Option<ChildStdin>,
+        told: String,
+    }
+
+    /// The window closes when nobody talks to it anymore.
+    #[derive(Clone)]
+    pub struct Setup(Arc<Mutex<Now>>);
+
+    impl Setup {
+        /// `end` is also called when the window could not be shown.
+        pub fn follow(what: String, first: String, on: impl Fn(Wish) + Send + 'static, end: impl FnOnce(&Setup) + Send + 'static) -> Setup {
+            let me = Setup(Arc::default());
+            let it = me.clone();
+            let child = std::env::current_exe().and_then(|exe| Command::new(exe).arg(what).stdin(Stdio::piped()).stdout(Stdio::piped()).spawn());
+            let child = child.map(|mut c| {
+                me.0.lock().unwrap().to = c.stdin.take();
+                me.say(&first);
+                c
+            });
+            std::thread::spawn(move || {
+                if let Ok(mut c) = child {
+                    for l in c.stdout.take().into_iter().flat_map(|o| BufReader::new(o).lines()).map_while(Result::ok) {
+                        wish(&l).into_iter().for_each(&on);
+                    }
+                    let _ = c.wait();
+                }
+                end(&it);
+            });
+            me
+        }
+
+        fn say(&self, what: &str) {
+            if let Some(to) = &mut self.0.lock().unwrap().to {
+                let _ = to.write_all(what.as_bytes()).and_then(|()| to.flush());
+            }
+        }
+        /// To be called whenever something may have changed.
+        pub fn tell(&self, s: &State) {
+            let now = news(s);
+            if std::mem::replace(&mut self.0.lock().unwrap().told, now.clone()) != now {
+                self.say(&now);
+            }
+        }
+        pub fn end(&self) {
+            self.0.lock().unwrap().to = None;
+        }
+        pub fn is(&self, other: &Setup) -> bool {
+            Arc::ptr_eq(&self.0, &other.0)
+        }
+    }
+}
 pub use follow::Setup;
 
 #[cfg(test)]

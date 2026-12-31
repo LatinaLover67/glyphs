@@ -7,3 +7,7 @@ use crate::{
 pub fn open(_: Box2) -> Seen<Box<dyn Source>> {
     Err("This desktop does not hand out pictures of the screen.".into())
 }
+
+pub fn screens() -> Vec<crate::app::desktop::Display> {
+    Vec::new()
+}

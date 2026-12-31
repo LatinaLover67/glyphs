@@ -1,5 +1,8 @@
 //! The clipboard. Whoever puts something there has to hand it out until somebody else does, so a thread stays for that.
-use super::x::X;
+use super::{
+    bus::{Bus, V},
+    x::{X, kde},
+};
 use std::time::{Duration, Instant};
 use x11rb::{
     CURRENT_TIME, NONE,
@@ -141,6 +144,27 @@ pub fn set(what: Vec<Item>) {
         }
     });
     let _ = there.recv_timeout(PATIENCE);
+}
+
+/// Puts a text on it for a moment. What comes back returns what was there, in full, because it is gone otherwise.
+pub fn lend(what: &str) -> Box<dyn FnOnce()> {
+    // KDE only listens to X11 apps about it while one of their windows is in front. Its own list of what was copied takes it
+    // from everybody.
+    let of_kde = |method: &str, with: &[V]| if kde() { Bus::shared()?.ask("org.kde.klipper", "/klipper", "org.kde.klipper.klipper", method, with, 1000) } else { None };
+    if let Some(before) = of_kde("getClipboardContents", &[]).and_then(|v| Some(v.first()?.text().to_owned()))
+        && of_kde("setClipboardContents", &[what.into()]).is_some()
+    {
+        return Box::new(move || _ = Bus::shared().and_then(|b| b.ask("org.kde.klipper", "/klipper", "org.kde.klipper.klipper", "setClipboardContents", &[before.into()], 1000)));
+    }
+    let (before, what) = (all(), what.to_owned());
+    set_text(&what);
+    Box::new(move || {
+        // Whatever the user has copied meanwhile stays.
+        if text() != what {
+            return;
+        }
+        if before.is_empty() { clear() } else { set(before) }
+    })
 }
 
 /// Takes away whatever is on it.

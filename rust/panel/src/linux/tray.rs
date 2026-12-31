@@ -51,7 +51,8 @@ fn pictures() -> &'static V {
     static ALL: OnceLock<V> = OnceLock::new();
     ALL.get_or_init(|| {
         let one = |size: u32| {
-            let bytes = picture(size).pixels().iter().flat_map(|c| {
+            let p = picture(size);
+            let bytes = p.pixels().iter().flat_map(|c| {
                 let c = c.demultiply();
                 [c.alpha(), c.red(), c.green(), c.blue()].map(V::Y)
             });

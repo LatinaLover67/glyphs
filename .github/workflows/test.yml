@@ -456,13 +456,16 @@ jobs:
         run: |
           node rust/build.mjs --only-font
           cd rust/panel
-          cp Cargo.lock before.lock; cargo metadata --format-version 1 > /dev/null; if ! cmp -s Cargo.lock before.lock; then gzip -9c Cargo.lock | base64 -w 600 > ../../lock.txt; fi; rm before.lock
+          cp Cargo.lock before.lock; cargo metadata --format-version 1 > /dev/null; if ! cmp -s Cargo.lock before.lock; then xz -9ec Cargo.lock | base64 -w 510 > ../../lock.txt; split -n l/2 -d ../../lock.txt ../../lock.; fi; rm before.lock
           cargo clippy --all-targets -- -D warnings > ../../types.txt 2>&1 || BAD=1
           cd ../..
-          [ "$RUNNER_OS" = Linux ] && [ -e lock.txt ] && node test/ci/report.mjs Lock lock.txt
           [ -z "$BAD" ] && echo good >> types.txt
           node test/ci/report.mjs "Types $RUNNER_OS" types.txt
           test -z "$BAD"
+      - if: always() && runner.os == 'Linux'
+        run: if [ -e lock.txt ]; then node test/ci/report.mjs Lock1 lock.00; fi
+      - if: always() && runner.os == 'Linux'
+        run: if [ -e lock.txt ]; then node test/ci/report.mjs Lock2 lock.01; fi
 
   panel:
     if: ${{ !contains(github.event.head_commit.message, '[only ') || contains(github.event.head_commit.message, '[only panel]') }}
@@ -490,7 +493,7 @@ jobs:
           node rust/build.mjs --only-font
           cd rust/panel
           # What was added since is found out here, and told, because not everybody who writes it has Rust.
-          cp Cargo.lock before.lock; cargo metadata --format-version 1 > /dev/null 2> ../../lock-err.txt || cat ../../lock-err.txt; if ! cmp -s Cargo.lock before.lock; then gzip -9c Cargo.lock | base64 -w 600 > ../../lock.txt; fi; rm before.lock
+          cp Cargo.lock before.lock; cargo metadata --format-version 1 > /dev/null 2> ../../lock-err.txt || cat ../../lock-err.txt; if ! cmp -s Cargo.lock before.lock; then xz -9ec Cargo.lock | base64 -w 510 > ../../lock.txt; split -n l/2 -d ../../lock.txt ../../lock.; fi; rm before.lock
           cargo test --release --locked > ../../build.txt 2>&1 || BAD=1
           node ../build.mjs >> ../../build.txt 2>&1 || BAD=1
           cargo clippy --release -- -D warnings >> ../../build.txt 2>&1 || BAD=1
@@ -509,7 +512,9 @@ jobs:
           test -z "$BAD"
       - name: What it was built from
         if: always() && runner.os == 'Linux'
-        run: if [ -e lock.txt ]; then node test/ci/report.mjs Lock lock.txt; fi
+        run: if [ -e lock.txt ]; then node test/ci/report.mjs Lock1 lock.00; fi
+      - if: always() && runner.os == 'Linux'
+        run: if [ -e lock.txt ]; then node test/ci/report.mjs Lock2 lock.01; fi
       - name: Pictures
         if: always() && runner.os == 'Linux'
         run: |
