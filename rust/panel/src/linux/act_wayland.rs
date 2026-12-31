@@ -501,6 +501,10 @@ impl OnWayland {
         let wide = self.x.as_ref().and_then(|x| x.place(x.root)).map(|p| p.w.into());
         Scale::of(&self.wl.screens(), wide)
     }
+    /// A desktop that lags needs longer until the user can be told from Glyphs, and most of the time has to be left after that.
+    fn lag(&self) -> u64 {
+        if let Watch::Idle(i) = &self.watch { 2 * i.behind(clock()) as u64 } else { 0 }
+    }
     fn sure(&self) -> bool {
         matches!(self.way, Way::Free(_))
     }
@@ -816,19 +820,14 @@ impl Driver for OnWayland {
         if self.began.max(self.heard_until()) > t - burst {
             return Some(0);
         }
-        // Between typing it is a different time each time. Somebody who presses a key again and again could be in step with a
-        // steady one, and never be heard. A desktop that lags needs longer until the user can be told from Glyphs, and
-        // most of the time has to be left after that.
-        let behind = if let Watch::Idle(i) = &self.watch { 2 * i.behind(t) as u64 } else { 0 };
-        let ms = behind
-            + match (typing, sure) {
-                (true, true) => 60 + random(81),
-                (true, false) => 150 + random(201),
-                (false, true) => LISTEN_SURE,
-                (false, false) => LISTEN,
-            };
+        let ms = if typing { self.gap() } else { self.lag() + if sure { LISTEN_SURE } else { LISTEN } };
         self.began = t + ms as f64;
         Some(ms)
+    }
+    /// Between typing it is a different time each time. Somebody who presses a key again and again could be in step with a
+    /// steady one, and never be heard.
+    fn gap(&mut self) -> u64 {
+        self.lag() + if self.sure() { 60 + random(81) } else { 150 + random(201) }
     }
     fn unsure(&self) -> bool {
         let t = clock();

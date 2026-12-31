@@ -334,7 +334,7 @@ impl Host {
     }
 
     fn write(&mut self, text: &str, delay_ms: u64) -> Result<(), Oops> {
-        let mut owed = 0;
+        let (mut owed, mut gap) = (0, self.d.driver.gap());
         for (i, c) in text.chars().enumerate() {
             let typed = |e: Oops| Oops { typed: i + 1, ..e };
             match c {
@@ -348,10 +348,10 @@ impl Host {
                 // The same speed, but with all the pauses in one piece, in which the user can be heard.
                 Some(rest) => {
                     owed += delay_ms;
-                    let rest = rest.max(if owed >= 100 { owed } else { 0 });
+                    let rest = rest.max(if owed >= gap { owed } else { 0 });
                     self.pause_for(rest.max(1), rest).map_err(typed)?;
                     if rest > 0 {
-                        owed = 0;
+                        (owed, gap) = (0, self.d.driver.gap());
                     }
                 }
             }

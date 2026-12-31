@@ -2,7 +2,7 @@
 //!
 //! It talks in lines of JSON. In: {"state":…}, {"look":{"dark":true,"ink":"#8b3dff"}}, {"shown":true,"focus":true}, {"level":0.4},
 //! {"aside":true}, {"protect":true}, {"ping":1}. Out: {"do":"agent:send","with":["Open YouTube"]}, the same names the app's own
-//! windows use, and "ready", "at" (where it is), "aside", "pong", "protect", "files:raw" and "files:end" about itself.
+//! windows use, and "ready", "at" (where it is, and where else it takes clicks), "aside", "pong", "protect", "files:raw" and "files:end" about itself.
 use crate::{
     field::Step,
     paint::Rgba,
@@ -244,16 +244,18 @@ impl<S: Stage> App<S> {
     /// Tells the app where it is and whether the keyboard writes into it, when that changed.
     fn tell(&mut self) {
         let mut all = Vec::new();
-        if self.wanted && self.visible && self.sys.whole() {
-            let [left, top, right, bottom] = self.sys.frame();
-            all.push([left, top, right - left, bottom - top]);
-        } else if self.wanted && self.visible {
+        let mut clicks = Vec::new();
+        if self.wanted && self.visible {
+            if self.sys.whole() {
+                let [left, top, right, bottom] = self.sys.frame();
+                clicks.push([left, top, right - left, bottom - top]);
+            }
             all.push(self.on_screen(self.shown.rect));
             if self.shown.menu.h > 0.0 {
                 all.push(self.on_screen(self.shown.menu));
             }
         }
-        let now = json!([all, self.front]);
+        let now = json!([all, self.front, clicks]);
         if now != self.told {
             say("at", now.clone());
             self.told = now;

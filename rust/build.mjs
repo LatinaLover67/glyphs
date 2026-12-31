@@ -2,7 +2,7 @@
  * Builds a program in Rust: node rust/build.mjs [install] [--only-font]
  *
  * That is Glyphs, or with "install" the installer for Linux. It needs Rust, and on Windows the
- * C++ build tools. With GLYPHS_ARCH=x64 a Mac with an Apple chip builds it for those with Intel.
+ * C++ build tools. With GLYPHS_ARCH=x64 or arm64 a Mac builds it for the other kind of Mac, too.
  */
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -45,7 +45,8 @@ const about = JSON.parse(readFileSync(join(rust, '..', 'package.json'), 'utf8'))
 const cargo = (args, more = {}) => execFileSync('cargo', args, { cwd: panel, encoding: 'utf8', maxBuffer: 1e8, ...more });
 /** Then it needs nothing on the computer that Windows does not come with. */
 const flags = process.platform === 'win32' ? '-C target-feature=+crt-static' : '';
-const other = process.platform === 'darwin' && process.env.GLYPHS_ARCH === 'x64' && process.arch !== 'x64' ? 'x86_64-apple-darwin' : '';
+const arch = process.env.GLYPHS_ARCH || process.arch;
+const other = process.platform === 'darwin' && arch !== process.arch ? { x64: 'x86_64-apple-darwin', arm64: 'aarch64-apple-darwin' }[arch] : '';
 if (other) execFileSync('rustup', ['target', 'add', other], { stdio: 'inherit' });
 cargo(['build', '--release', '--locked', ...(other ? ['--target', other] : [])], { stdio: 'inherit', env: { ...process.env, GLYPHS_REPO: about.updates, GLYPHS_VERSION: about.version, RUSTFLAGS: process.env.RUSTFLAGS ?? flags } });
 

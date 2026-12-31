@@ -60,6 +60,10 @@ fn hypr_path() -> Option<String> {
     Some(format!("{}/hypr/{}/.socket.sock", std::env::var("XDG_RUNTIME_DIR").ok()?, std::env::var("HYPRLAND_INSTANCE_SIGNATURE").ok()?))
 }
 
+pub fn is_hypr() -> bool {
+    wayland() && hypr_path().is_some()
+}
+
 /// One question, one answer. None when it is not there.
 pub fn hypr(what: &str) -> Option<String> {
     let mut s = there(&hypr_path()?, 600)?;
@@ -82,7 +86,7 @@ const EFFECTS: [(&str, &str, &str); 6] =
 /// It also pins them: otherwise an app that fills the screen could cover them, and they would stay on one workspace.
 /// A pinned window gets every click in its place, so those that are only `drawn` first have to refuse them.
 pub fn plain_in_hypr(drawn: bool) {
-    if !wayland() || hypr_path().is_none() {
+    if !is_hypr() {
         return;
     }
     let all = hypr_json("clients").unwrap_or_default();

@@ -31,6 +31,8 @@ struct Now {
     on: bool,
     front: bool,
     boxes: Vec<Rect>,
+    /// Where it takes clicks although nothing of it is to be seen.
+    clicks: Vec<Rect>,
     aside: u32,
     /// So often it has stepped aside.
     stepped: u64,
@@ -97,12 +99,14 @@ impl Pane {
     }
 
     fn at(&self, args: &[Value]) {
-        let boxes: Vec<[f64; 4]> = args.first().and_then(|b| serde_json::from_value(b.clone()).ok()).unwrap_or_default();
-        let front = args.get(1) == Some(&json!(true));
-        let boxes: Vec<Rect> = boxes.into_iter().map(|[x, y, width, height]| Rect { x, y, width, height }).collect();
+        let all = |i: usize| -> Vec<Rect> {
+            let boxes: Vec<[f64; 4]> = args.get(i).and_then(|b| serde_json::from_value(b.clone()).ok()).unwrap_or_default();
+            boxes.into_iter().map(|[x, y, width, height]| Rect { x, y, width, height }).collect()
+        };
+        let (boxes, front, clicks) = (all(0), args.get(1) == Some(&json!(true)), all(2));
         {
             let mut s = self.s.lock().unwrap();
-            (s.front, s.boxes) = (front, boxes);
+            (s.front, s.boxes, s.clicks) = (front, boxes, clicks);
         }
         self.report();
     }
@@ -214,7 +218,10 @@ impl Pane {
 
     /// Fades for one action of the agent, and lets it through. What comes back undoes it.
     pub fn step_aside(self: &Arc<Self>, points: &[Point], d: &Desktop) -> Box<dyn FnOnce() + Send> {
-        let boxes = self.boxes();
+        let mut boxes = self.boxes();
+        if !boxes.is_empty() {
+            boxes.extend(self.s.lock().unwrap().clicks.iter().copied());
+        }
         if !points.iter().any(|p| touches(&boxes, d.pixels(*p))) {
             return Box::new(|| {});
         }

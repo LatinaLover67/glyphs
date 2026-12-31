@@ -102,8 +102,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include: [{ os: macos-15, arch: arm64 }, { os: macos-15-intel, arch: x64 }]
-    runs-on: ${{ matrix.os }}
+        arch: [arm64, x64]
+    # GitHub rarely has a Mac with an Apple chip free, and this one can make both.
+    runs-on: macos-15-intel
     timeout-minutes: 50
     env:
       CARGO_TERM_COLOR: never
@@ -134,15 +135,29 @@ jobs:
           path: rust/panel/target/release/glyphs-panel
           compression-level: 0
           retention-days: 1
+
+  mac-tests:
+    if: ${{ !contains(github.event.head_commit.message, '[only ') || contains(github.event.head_commit.message, '[only app]') || contains(github.event.head_commit.message, '[only macs]') }}
+    runs-on: macos-26
+    timeout-minutes: 50
+    env:
+      CARGO_TERM_COLOR: never
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: 26
+      - run: node rust/build.mjs --only-font
       - name: Its own tests
-        if: matrix.arch == 'arm64'
         run: |
           cd rust/panel
           cargo test --release --locked > ../../tests.txt 2>&1 || touch ../../bad.txt
           perl -e 'alarm 600; exec @ARGV' cargo test --release --locked -- --ignored --nocapture for_real >> ../../tests.txt 2>&1 || touch ../../bad.txt
           cd ../..
           grep -vE '^ *(Compiling|Downloaded|Downloading|Updating|Locking|Adding|Checking) |^test .* ok$' tests.txt > short.txt || true
-          node test/ci/report.mjs "Tests mac ${{ matrix.arch }}" short.txt
+          node test/ci/report.mjs "Tests mac arm64" short.txt
           test ! -e bad.txt
 
   mac:

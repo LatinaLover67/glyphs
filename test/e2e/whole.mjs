@@ -207,9 +207,9 @@ await check('sees and clicks something that has no name, by looking only', async
   return `picture ${width} px wide, landed ${off.toFixed(1)} px from centre`;
 });
 await check('its own windows are invisible to the model', async () => {
-  const { orange } = await seen(chats.at(-1));
+  const { orange, spot, w, h } = await seen(chats.at(-1));
   // A Wayland desktop shows them to everybody, so there only the panel is covered.
-  assert.ok(orange < (wayland ? 400 : 12), `${orange} orange pixels found`);
+  assert.ok(orange < (wayland ? 400 : 12), `${orange} orange pixels found${spot ? `, from ${spot.slice(0, 2)} to ${spot.slice(2)} of ${w} x ${h}` : ''}`);
 });
 
 const message = 'Hello from Glyphs! ñ é 漢字 🎉 "quotes" & <tags>';

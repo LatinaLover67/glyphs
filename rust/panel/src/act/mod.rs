@@ -75,6 +75,10 @@ pub trait Driver {
     fn rest(&mut self, _typing: bool) -> Option<u64> {
         None
     }
+    /// So long such a rest has to be at least, for the user to be heard in it.
+    fn gap(&mut self) -> u64 {
+        100
+    }
     /// During such a rest: whether the user is there turns out any moment, so it is worth waiting for.
     fn unsure(&self) -> bool {
         false

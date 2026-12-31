@@ -455,7 +455,8 @@ fn window(events: &ActiveEventLoop) -> Result<(Here, f32), String> {
     };
     if here.by_shape {
         here.boxes(&[]);
-        here.swallows = here.x.as_ref().is_some_and(|x| swallows(&x.0));
+        // Hyprland does not ask Xwayland.
+        here.swallows = here.x.as_ref().is_some_and(|x| swallows(&x.0) || tiles::is_hypr());
     } else {
         here.through(true);
     }
