@@ -298,7 +298,10 @@ async function insist(key) {
     if (!vague) await until('user control', async () => (await phase()) === 'user');
     else for (const end = Date.now() + 170; Date.now() < end && (await phase()) !== 'user';) await sleep(5);
     if ((await phase()) === 'user') return n;
-    if (n === 6) throw new Error('six presses were not noticed');
+    if (n < 6) continue;
+    // A desktop that is late with everything tells of the last one later, too.
+    await until('user control', async () => (await phase()) === 'user', 1000).catch(() => { throw new Error('six presses were not noticed'); });
+    return n;
   }
 }
 await check('a key press takes control at once, mid-word; Hand back resumes', async () => {

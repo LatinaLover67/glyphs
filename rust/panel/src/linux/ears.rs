@@ -229,9 +229,9 @@ impl Notice {
 }
 
 const IDLE: (&str, &str, &str) = ("org.gnome.Mutter.IdleMonitor", "/org/gnome/Mutter/IdleMonitor/Core", "GetIdletime");
-/// An answer that took longer says that GNOME is busy, and it counts as that for a while after. More than so much is not
+/// So late it can always be without anybody knowing. An answer that took longer says that GNOME is busy, and it counts as that for a while after. More than so much is not
 /// allowed for: then rather once too often the user.
-const SLOW: f64 = 40.0;
+pub const SLOW: f64 = 40.0;
 const LAG: f64 = 600.0;
 const MOST: f64 = 1500.0;
 const LOST: f64 = 800.0;
@@ -292,7 +292,7 @@ impl Idle {
     }
     /// GNOME looked at some time between the question and the answer.
     fn says(&mut self, ears: &mut Ears, idle: f64, t: f64) {
-        let (last, latest, behind) = (self.asked - idle, t - idle, self.behind(t));
+        let (last, latest, behind) = (self.asked - idle, t - idle, self.behind(t).max(SLOW));
         if !ears.ours(self.asked, self.asked, behind) {
             self.heard = self.heard.max(self.asked);
         }

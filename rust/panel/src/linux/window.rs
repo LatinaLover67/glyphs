@@ -215,7 +215,7 @@ impl Here {
         }
         x.frame_through(*id, self.through || self.by_shape);
         if tiles::is_hypr() {
-            tiles::plain_in_hypr(self.through, 1);
+            tiles::plain_in_hypr(self.through);
             let [l, t, r, b] = self.frame();
             self.hypr = tiles::hypr_scale([l, t, r - l, b - t]).or(self.hypr);
         }

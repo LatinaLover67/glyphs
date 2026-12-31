@@ -81,6 +81,41 @@ impl Panes {
         Ok(Pane { win, canvas: Canvas::default() })
     }
 
+    /// Hyprland now and then never hears of a window when several come at once. So there they come one by one, before they
+    /// are needed, and one that it does not know comes again.
+    fn stock(&mut self, p: &Patch, n: usize) -> Result<(), String> {
+        if !tiles::is_hypr() {
+            return Ok(());
+        }
+        let mut fresh = Vec::new();
+        for _ in self.spare.len()..n {
+            let some = std::mem::take(&mut self.spare);
+            let pane = self.window(p);
+            self.spare = some;
+            let mut pane = pane?;
+            let Some((x, ..)) = &self.x else { break };
+            let before = tiles::hypr_count();
+            let known = (0..4).any(|_| {
+                let _ = x.c.unmap_window(pane.win);
+                let _ = x.c.configure_window(pane.win, &ConfigureWindowAux::new().x(0).y(0).width(8).height(8));
+                let _ = x.c.map_window(pane.win);
+                pane.canvas.forget();
+                let _ = pane.canvas.put(x, pane.win, vec![0; 8 * 8 * 4], 8, 8);
+                x.sync();
+                tiles::hypr_knows(before + 1)
+            });
+            if !known {
+                eprintln!("draw: Hyprland does not know one of the windows");
+            }
+            fresh.push(pane);
+        }
+        if !fresh.is_empty() {
+            self.spare.append(&mut fresh);
+            tiles::plain_in_hypr(true);
+        }
+        Ok(())
+    }
+
     fn away(&mut self, mut pane: Pane) {
         let Some((x, ..)) = &self.x else { return };
         if self.spare.len() >= SPARE {
@@ -109,6 +144,9 @@ impl Panes {
             }
         }
         let mut fresh = false;
+        if self.stays && let Some(p) = patches.first() {
+            self.stock(p, patches.len().saturating_sub(old.iter().flatten().count()))?;
+        }
         // From the bottom to the top. Behind the first new one, all of them are put on top once more.
         for p in patches {
             let known = old.iter_mut().find(|o| o.as_ref().is_some_and(|o| o.1.key == p.key)).and_then(Option::take);
@@ -145,9 +183,6 @@ impl Panes {
         }
         if let Some((x, ..)) = &self.x {
             x.flush();
-        }
-        if fresh && self.stays {
-            tiles::plain_in_hypr(true, self.shown.len() + self.spare.len());
         }
         Ok(())
     }

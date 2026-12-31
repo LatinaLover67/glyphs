@@ -6,7 +6,7 @@
 use super::{
     access,
     bus::{Bus, V, options, tracing},
-    ears::{Ears, Idle, Notice},
+    ears::{Ears, Idle, Notice, SLOW},
     keymap::{Keymap, Layout, SHIFT, code, mask},
     portal::{Portal, of},
     shells::{Shell, find},
@@ -501,9 +501,10 @@ impl OnWayland {
         let wide = self.x.as_ref().and_then(|x| x.place(x.root)).map(|p| p.w.into());
         Scale::of(&self.wl.screens(), wide)
     }
-    /// A desktop that lags needs longer until the user can be told from Glyphs, and most of the time has to be left after that.
-    fn lag(&self) -> u64 {
-        if let Watch::Idle(i) = &self.watch { 2 * i.behind(clock()) as u64 } else { 0 }
+    /// A desktop that lags needs longer until the user can be told from Glyphs, and most of the time has to be left after
+    /// that. So a pause becomes longer by so many `times` that.
+    fn lag(&self, times: f64) -> u64 {
+        if let Watch::Idle(i) = &self.watch { (SLOW + (times * i.behind(clock())).min(2500.0)) as u64 } else { 0 }
     }
     fn sure(&self) -> bool {
         matches!(self.way, Way::Free(_))
@@ -820,14 +821,14 @@ impl Driver for OnWayland {
         if self.began.max(self.heard_until()) > t - burst {
             return Some(0);
         }
-        let ms = if typing { self.gap() } else { self.lag() + if sure { LISTEN_SURE } else { LISTEN } };
+        let ms = if typing { self.gap() } else { self.lag(2.0) + if sure { LISTEN_SURE } else { LISTEN } };
         self.began = t + ms as f64;
         Some(ms)
     }
     /// Between typing it is a different time each time. Somebody who presses a key again and again could be in step with a
     /// steady one, and never be heard.
     fn gap(&mut self) -> u64 {
-        self.lag() + if self.sure() { 60 + random(81) } else { 150 + random(201) }
+        self.lag(4.0) + if self.sure() { 60 + random(81) } else { 150 + random(201) }
     }
     fn unsure(&self) -> bool {
         let t = clock();

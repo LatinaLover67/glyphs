@@ -85,22 +85,11 @@ const EFFECTS: [(&str, &str, &str); 6] =
 /// switches it off for the windows of this program and for nothing else, and leaves the settings of the user alone.
 /// It also pins them: otherwise an app that fills the screen could cover them, and they would stay on one workspace.
 /// A pinned window gets every click in its place, however empty it is there, unless it lets them `through`.
-///
-/// There should be `n` windows. It takes a moment until Hyprland knows a new one.
-pub fn plain_in_hypr(through: bool, n: usize) {
+pub fn plain_in_hypr(through: bool) {
     if !is_hypr() {
         return;
     }
-    let end = Instant::now() + Duration::from_millis(200);
-    let mut all = own();
-    while all.len() < n && Instant::now() < end {
-        std::thread::sleep(Duration::from_millis(5));
-        all = own();
-    }
-    if all.len() < n && super::bus::tracing() {
-        eprintln!("wayland: Hyprland knows {} of {n} windows", all.len());
-    }
-    for (a, pinned, _) in all {
+    for (a, pinned, _) in own() {
         if lets(&a, through) && !pinned {
             tell(&a, &["hl.dsp.window.pin({ window = \"address:ADDR\", action = \"enable\" })", "pin address:ADDR"]);
         }
@@ -122,6 +111,23 @@ fn own() -> Vec<(String, bool, [f64; 4])> {
         Some((a.to_owned(), c["pinned"] == true, [n("at", 0)?, n("at", 1)?, n("size", 0)?, n("size", 1)?]))
     })
     .collect()
+}
+
+/// So many of our windows Hyprland knows.
+pub fn hypr_count() -> usize {
+    own().len()
+}
+
+/// Whether it knows so many of them. That takes a moment.
+pub fn hypr_knows(n: usize) -> bool {
+    let end = Instant::now() + Duration::from_millis(150);
+    while hypr_count() < n {
+        if Instant::now() > end {
+            return false;
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    true
 }
 
 /// The same in the words of different versions. True when it understood one of them.
