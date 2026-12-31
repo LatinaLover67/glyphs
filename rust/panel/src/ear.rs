@@ -191,8 +191,8 @@ pub struct Clean {
 /// Three of what comes in are one of what goes out.
 const STEP: usize = 3;
 const TAPS: usize = 48;
-/// So much of the noise stays. Without any of it, words begin to sound like something else.
-const LEFT: f32 = 0.25;
+/// So much of the noise stays. With less of it, "Hey Glyphs" next to a fan begins to sound like something else.
+const LEFT: f32 = 0.6;
 
 impl Clean {
     pub fn new(noise: bool) -> Self {
@@ -387,7 +387,7 @@ mod tests {
             // As if it had not been made louder.
             volume(&out[64_000..]) / c.gain.now
         };
-        assert!(left(true) < left(false) * 0.7, "{} {}", left(false), left(true));
+        assert!(left(true) < left(false) * 0.85, "{} {}", left(false), left(true));
         assert_eq!(volume(&cleaned(false, 1.0, |_| 0.0)), 0.0);
     }
 

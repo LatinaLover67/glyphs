@@ -49,10 +49,11 @@ function through(file: string, noise: boolean, ms: number, how: 'start' | 'atten
     createInterface({ input: p.stdout }).on('line', (l) => {
       const m = JSON.parse(l) as News;
       news.push(m);
+      // Many of them start at once, so the time counts from when it listens.
+      if (m.id === 1) setTimeout(() => ask(2, how === 'start' ? 'finish' : 'ignore'), ms);
       if (m.id === 2) { p.stdin.end(); done({ wav: how === 'start' ? Buffer.from(m.value!.wav, 'base64') : null, news }); }
     });
     ask(1, how);
-    setTimeout(() => ask(2, how === 'start' ? 'finish' : 'ignore'), ms);
   });
 }
 
