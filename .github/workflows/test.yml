@@ -568,7 +568,7 @@ jobs:
           sudo apt-get install -y -qq xvfb xfwm4 xdotool xclip x11-utils dbus-x11 imagemagick > /dev/null 2>&1
           P=rust/panel/target/release/glyphs-panel; export RUST_BACKTRACE=1
           for T in panel:Real over:"Over the screen" set:Settings; do
-            timeout 150 test/ci/linux.sh xfwm4 node test/ci/${T%%:*}.mjs $P real > real.txt 2>&1 || BAD=1
+            timeout 150 bash test/ci/linux.sh xfwm4 node test/ci/${T%%:*}.mjs $P real > real.txt 2>&1 || BAD=1
             node test/ci/report.mjs "${T#*:}" real.txt
           done
           test -z "$BAD"

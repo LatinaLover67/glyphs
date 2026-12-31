@@ -64,7 +64,7 @@ pub use {
     flow::{Flow, Todo},
     view::{H, ROOM, W},
 };
-#[cfg(target_os = "macos")]
+#[cfg(target_os = "linux")]
 pub use view::ROUND;
 /// The pages for the first start, where another program has installed it. `dir` has the settings.
 #[cfg(unix)]

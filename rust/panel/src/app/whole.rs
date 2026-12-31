@@ -606,7 +606,7 @@ impl App {
         }
         let name = self.settings.get().shortcut;
         if !shell::shortcut(&name) {
-            self.note(&format!("The shortcut {} is used by another app. Choose a different one in Settings.", name.replace("CommandOrControl", "Ctrl")), None);
+            self.note(&format!("The shortcut {} is used by another app. Choose a different one in Settings.", crate::page::keys_shown(&name)), None);
         }
     }
 
@@ -1091,7 +1091,17 @@ impl hands::Around for App {
     }
     #[cfg(target_os = "linux")]
     fn over(&self) -> String {
-        crate::linux::access::over()
+        use crate::linux::access;
+        let now = access::over();
+        // Where nothing is asked, nobody should lose the window they are in.
+        if !now.is_empty() || !access::will_ask() {
+            return now;
+        }
+        self.pane.show(true);
+        (0..16).find_map(|_| {
+            std::thread::sleep(Duration::from_millis(50));
+            Some(access::over()).filter(|o| !o.is_empty())
+        }).unwrap_or_default()
     }
 }
 

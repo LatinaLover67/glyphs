@@ -161,7 +161,7 @@ pub struct Notice {
 
 impl Notice {
     pub fn new(sure: bool) -> Notice {
-        Notice { on: false, quiet: false, calm: 0.0, late: 0.0, alive: NEVER, since: 0.0, heard: 0.0, sure }
+        Notice { on: false, quiet: false, calm: 0.0, late: NEVER, alive: NEVER, since: 0.0, heard: 0.0, sure }
     }
     /// What the desktop is asked for, in milliseconds.
     pub fn patience(&self) -> u32 {

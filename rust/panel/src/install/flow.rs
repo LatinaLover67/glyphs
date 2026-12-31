@@ -8,11 +8,11 @@ use super::{
     parcel::Trouble,
     view::{DESK, EXTRA, FRESH, Hit, KEYS, Middle, On, Page, START, Stage, View, named},
 };
-use crate::{page::INKS, paint::Rgba};
+use crate::{page::{INKS, can_talk, keys_shown}, paint::Rgba};
 use std::sync::atomic::Ordering::SeqCst;
 
-const FITTING: &str = "That one is needed for other things. Right Ctrl, F1 to F24, Insert, Pause and Scroll Lock can be used.";
-const WAITS: &str = if cfg!(target_os = "macos") { "It waits in the menu bar." } else { "It waits beside the clock." };
+const FITTING: &str = if cfg!(target_os = "macos") { "That one is needed for other things. Right Option, right Ctrl, F1 to F24, Insert, Pause and Scroll Lock can be used." } else { "That one is needed for other things. Right Ctrl, F1 to F24, Insert, Pause and Scroll Lock can be used." };
+pub const WAITS: &str = if cfg!(target_os = "macos") { "It waits in the menu bar." } else { "It waits beside the clock." };
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Work {
@@ -467,8 +467,7 @@ impl Flow {
     }
     /// A key was pressed on that page, by its name in the settings.
     pub fn pressed(&mut self, code: &str) {
-        let fits = matches!(code, "ControlRight" | "Insert" | "Pause" | "ScrollLock") || code.strip_prefix('F').and_then(|n| n.parse::<u8>().ok()).is_some_and(|n| (1..=24).contains(&n));
-        if fits {
+        if can_talk(code) {
             self.hold(code);
         } else {
             self.view.shake(Hit::Key(0));
@@ -574,7 +573,7 @@ impl Flow {
             (self.view.wanted, self.view.total) = (self.voice.much(), 0.0);
             self.view.load_words = "Voice is on its way, ".into();
         }
-        let keys = self.job.setting("shortcut").unwrap_or("CommandOrControl+Shift+Space".into()).replace("CommandOrControl", "Ctrl").replace("Control", "Ctrl");
+        let keys = keys_shown(&self.job.setting("shortcut").unwrap_or("CommandOrControl+Shift+Space".into())).replace(" + ", "+");
         let talk = if self.voice.status == "ready" || coming { format!("Hold {} and talk, or press\n{keys} to type.", named(self.view.key())) } else { format!("Press {keys} whenever you need it.") };
         let mut p = Page {
             name: "done",

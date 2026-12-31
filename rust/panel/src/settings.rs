@@ -1043,8 +1043,7 @@ impl Settings {
             return;
         }
         if id.starts_with("voice/") {
-            let fine = matches!(code, "ControlRight" | "Insert" | "Pause" | "ScrollLock") || code.strip_prefix('F').is_some_and(|n| n.parse::<u8>().is_ok_and(|n| (1..=24).contains(&n)));
-            if !fine {
+            if !page::can_talk(code) {
                 self.shake = (id, self.now);
                 return;
             }
@@ -1197,6 +1196,7 @@ mod tests {
             "capture": { "display": "auto", "rate": 30 }, "control": { "cursorSpeed": "natural", "typingDelayMs": 6, "afterTakeover": "wait" }, "maxSteps": 80,
             "ink": "#8b3dff", "cursorInk": "", "shortcut": "CommandOrControl+Shift+Space", "theme": "system", "motion": "on", "lessons": [], "remember": true
         }));
+        s.facts.lists = json!({ "permissions": [{ "id": "screen", "title": "Screen", "why": "", "status": "granted" }] });
         run(&mut s, 0.0);
         s
     }
@@ -1216,7 +1216,7 @@ mod tests {
     fn it_comes_to_rest() {
         let mut s = some();
         assert!(!s.frame(1.1), "something still moves");
-        assert!(s.names().contains(&"Uninstall".into()));
+        assert!(s.names().iter().any(|n| n.starts_with("Uninstall")), "{:?}", s.names());
     }
 
     #[test]

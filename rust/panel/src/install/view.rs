@@ -837,7 +837,7 @@ impl View {
             let m = self.mix(3, 0.0, 0.04, out);
             self.part(card, Rect::new(SIDE, 239.0, WIDE, 118.0), m, |v, to| {
                 rule(to, 239.0);
-                v.row(to, 253.0, START, "Start with the computer", "It waits beside the clock.");
+                v.row(to, 253.0, START, "Start with the computer", super::flow::WAITS);
                 rule(to, 304.0);
                 v.row(to, 318.0, FRESH, "Update automatically", "It looks on GitHub for new versions.");
             });
@@ -1134,6 +1134,7 @@ fn track(dark: bool) -> Rgba {
 pub fn named(code: &str) -> &str {
     match code {
         "ControlRight" => "Right Ctrl",
+        "AltRight" => "Right Option",
         "ScrollLock" => "Scroll Lock",
         c => c,
     }

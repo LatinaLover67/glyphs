@@ -33,7 +33,7 @@ pub fn number(code: u16, sign: &str) -> (u16, String) {
         // Keyboards that write other letters have their shortcuts where the Latin ones would be.
         return (vk, String::new());
     }
-    (vk, crate::leaf::name_of(vk, matches!(code, 60 | 61 | 62)).unwrap_or_default())
+    (vk, crate::leaf::name_of(vk, matches!(code, 60..=62)).unwrap_or_default())
 }
 
 /// The modifiers of an event, in the numbers of the system.
