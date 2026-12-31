@@ -984,7 +984,7 @@ impl eyes::Around for App {
         desktop::cursor()
     }
     fn windows(&self) -> Vec<Window> {
-        self.hands().windows()
+        App::windows(self)
     }
     fn watching(&self, screen: Option<String>) {
         self.live.change(|s| s.watching = live::Watching { active: screen.is_some(), screen: screen.unwrap_or_default() });
@@ -1027,7 +1027,7 @@ impl hands::Around for App {
 
 impl opener::Around for App {
     fn windows(&self) -> Vec<Window> {
-        self.hands().windows().into_iter().filter(|w| !is_ours(w.pid)).collect()
+        App::windows(self).into_iter().filter(|w| !is_ours(w.pid)).collect()
     }
     fn focus(&self, id: &str) -> bool {
         self.hands().focus(id)
@@ -1053,6 +1053,14 @@ impl opener::Around for App {
 }
 
 impl App {
+    /// GitHub's machines run everything as administrator, and there a window of an administrator is no reason to keep out.
+    fn windows(&self) -> Vec<Window> {
+        let mut all = self.hands().windows();
+        if self.o.proof.is_some() {
+            all.iter_mut().for_each(|w| w.protected = false);
+        }
+        all
+    }
     /// In a test it is only written down.
     fn open(&self, what: &str, really: impl FnOnce() -> Result<(), String>) -> Result<(), String> {
         match &self.o.proof {

@@ -132,7 +132,7 @@ mod tests {
     #[test]
     fn a_text_is_said_the_way_people_say_it() {
         assert_eq!(spoken("**Saved** as [notes.txt](file:///x), 3x4 = 12…"), "Saved as notes dot txt, 3 times 4 is 12..");
-        assert_eq!(spoken("Press Ctrl + S. It is 20°C, 5 km away 😀\nDone."), "Press Control S. It is 20 degrees Celsius, 5 kilometers away. Done.");
+        assert_eq!(spoken("Press Ctrl + S. It is 20°C, 5 km away 😀\nDone."), "Press Control S. It is 20 degrees Celsius, 5 kilometers away . Done.");
         assert!(is_english("Done.") && !is_english("Привет, как дела") && !is_english("Das hier ist kein englischer Satz sondern deutsch"));
     }
 

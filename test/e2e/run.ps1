@@ -14,15 +14,7 @@ $env:E2E_VOICE_FILE = ''
 if (-not $NoVoice) {
   # Speech for the pretend microphone, made with the Windows voice.
   $env:E2E_VOICE_FILE = Join-Path $out 'voice.wav'
-  Add-Type -AssemblyName System.Speech
-  $speech = New-Object System.Speech.Synthesis.SpeechSynthesizer
-  $speech.SetOutputToWaveFile($env:E2E_VOICE_FILE, (New-Object System.Speech.AudioFormat.SpeechAudioFormatInfo(48000, 'Sixteen', 'Mono')))
-  $text = New-Object System.Speech.Synthesis.PromptBuilder
-  $text.AppendBreak([TimeSpan]::FromSeconds(2))
-  $text.AppendText('Please click the magenta square on the right hand side.')
-  $text.AppendBreak([TimeSpan]::FromSeconds(8))
-  $speech.Speak($text)
-  $speech.Dispose()
+  powershell -NoProfile -ExecutionPolicy Bypass -File "$PSScriptRoot\voice.ps1" test\e2e\output\voice.wav
 }
 $p = Start-Process "$root\node_modules\electron\dist\electron.exe" -ArgumentList 'dist\e2e.cjs' -NoNewWindow -PassThru -RedirectStandardOutput "$out\run.log" -RedirectStandardError "$out\run.err.log"
 $handle = $p.Handle # keeps the exit code readable

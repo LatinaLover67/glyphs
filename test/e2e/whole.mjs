@@ -1,0 +1,454 @@
+// End to end with all of Glyphs in Rust: real screen, controls, mouse, keyboard and microphone path, and a real window to
+// work in. Only Claude and the speech model are stand-ins. It takes over the primary screen for about a minute.
+// node test/e2e/whole.mjs <program> [voice.wav] [part of a name|another]
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+
+const [program, wav = '', only = ''] = process.argv.slice(2);
+const shots = resolve('test/e2e/output');
+mkdirSync(shots, { recursive: true });
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+async function until(what, probe, ms = 8000) {
+  for (const end = Date.now() + ms; ;) {
+    const v = await probe();
+    if (v) return v;
+    if (Date.now() > end) throw new Error(`Timed out waiting for: ${what}`);
+    await sleep(15);
+  }
+}
+function lines(child, on) {
+  let rest = '';
+  child.stdout.setEncoding('utf8').on('data', (d) => {
+    const all = (rest + d).split(/\r?\n/);
+    rest = all.pop();
+    all.filter(Boolean).forEach(on);
+  });
+}
+
+// ---- The person at the desk ------------------------------------------------------------------------------------------
+const desk = spawn('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', 'test/e2e/person.ps1'], { stdio: ['pipe', 'pipe', 'inherit'] });
+const answers = [];
+lines(desk, (l) => answers.shift()?.(JSON.parse(l)));
+const there = new Promise((r) => answers.push(r));
+const person = (what) => new Promise((ok, no) => {
+  answers.push((v) => (v?.error ? no(new Error(v.error)) : ok(v)));
+  desk.stdin.write(`${what}\n`);
+});
+
+// ---- The window it works in --------------------------------------------------------------------------------------------
+const events = [];
+let bench;
+async function openBench() {
+  bench = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-STA', '-Command', readFileSync('test/e2e/target.ps1', 'utf8')], { windowsHide: true, stdio: ['ignore', 'pipe', 'inherit'] });
+  lines(bench, (l) => l.startsWith('{') && events.push(JSON.parse(l)));
+  return (await until('test bench', () => last('ready'), 20_000)).data;
+}
+const last = (event) => events.findLast((e) => e.event === event);
+const count = (event, data) => events.filter((e) => e.event === event && (data === undefined || e.data === data)).length;
+
+// ---- Glyphs ----------------------------------------------------------------------------------------------------------------
+const began = Date.now(), errors = [], opened = [], chats = [], clips = [];
+let steps = [], writes = '', cuts = 0, asked = 0;
+const app = spawn(program, ['proof', mkdtempSync(join(tmpdir(), 'glyphs-e2e-'))], { stdio: ['pipe', 'pipe', 'pipe'], env: { ...process.env, ...(wav && { GLYPHS_SOUND: resolve(wav) }) } });
+app.stderr.setEncoding('utf8').on('data', (d) => errors.push(...d.split(/\r?\n/).filter(Boolean)));
+let over = null;
+app.on('exit', (code, signal) => { over = `${code ?? signal}`; for (const w of waiting.values()) w.no(new Error(`Glyphs ended with ${over}`)); });
+const waiting = new Map();
+const put = (v) => app.stdin.write(`${JSON.stringify(v)}\n`);
+const ask = (t, more = {}) => new Promise((ok, no) => {
+  if (over) return no(new Error(`Glyphs ended with ${over}`));
+  waiting.set(++asked, { ok, no });
+  put({ id: asked, t, ...more });
+});
+lines(app, async (l) => {
+  let m;
+  try { m = JSON.parse(l); } catch { return errors.push(l); }
+  if (m.t === 'opened') return opened.push(m.what);
+  if (m.t === 'cut') return cuts++;
+  if (m.t === 'write') {
+    const b = Buffer.from(m.wav, 'base64');
+    let peak = 0;
+    for (let i = 44; i + 1 < b.length; i += 2) peak = Math.max(peak, Math.abs(b.readInt16LE(i)));
+    clips.push({ seconds: (b.length - 44) / 32_000, peak });
+    return put({ t: 'answer', n: m.n, text: writes });
+  }
+  if (m.t === 'think') {
+    chats.push(m);
+    let r;
+    try {
+      if (m.image) writeFileSync(join(shots, 'what-the-model-sees.jpg'), Buffer.from(m.image, 'base64'));
+      r = await (steps.shift() ?? (() => ({ text: 'Nothing left to do.' })))(m);
+    } catch (e) { r = { text: `STAND-IN FAILED: ${e.message}` }; }
+    return put({ t: 'answer', n: m.n, ...r, calls: (r.calls ?? []).map(([name, args]) => ({ name, args })) });
+  }
+  const w = waiting.get(m.id);
+  waiting.delete(m.id);
+  if (m.error !== undefined) w?.no(new Error(m.error)); else w?.ok(m.value);
+});
+const state = () => ask('state'), set = (patch) => ask('set', { patch }), panel = (...with_) => ask('panel', { with: with_.map(String) });
+const dialog = (what, to = '') => ask('dialog', { do: what, what: to });
+const idle = () => until('the task to finish', async () => !(await state()).running, 20_000);
+const phase = async () => (await state()).phase;
+const lastText = async () => (await state()).messages.at(-1)?.text ?? '';
+const task = (text, ...s) => { steps = s; return ask('send', { text }); };
+const press = (label) => until(`the ${label} button`, () => panel('press', label), 1500);
+const save = (name) => panel('picture', join(shots, `${name}.png`));
+const seen = (m) => { const f = join(shots, 'seen.jpg'); writeFileSync(f, Buffer.from(m.image, 'base64')); return person(`look ${f}`); };
+/** Finds the magenta square in a picture, which is all Claude has to go on. */
+async function findDot(m) {
+  const s = await seen(m);
+  if (s.n < 20) throw new Error(`The square is not visible in the screenshot (${s.n} px)`);
+  return s;
+}
+const clickDot = async (m) => { const d = await findDot(m); return { text: 'Click the magenta square', calls: [['click', { x: (d.x / d.w) * 1000, y: (d.y / d.h) * 1000 }]] }; };
+
+const results = [];
+async function check(name, run) {
+  if (over || (only && !only.split('|').some((o) => name.includes(o)))) return;
+  const t = Date.now();
+  try {
+    const note = await run();
+    results.push(true);
+    console.log(`ok    ${name}  (${note ? `${note}; ` : ''}${Date.now() - t} ms)`);
+  } catch (e) {
+    results.push(false);
+    const s = await state().catch((x) => ({ error: x.message }));
+    console.log(`FAIL  ${name}\n      ${e.message.split('\n').slice(0, 12).join('\n      ')}\n      state: ${JSON.stringify({ phase: s.phase, status: s.status, question: s.question, voice: s.voice, rects: s.rects, messages: s.messages?.slice(-3).map((m) => m.text.slice(0, 600)), error: s.error })}\n      said: ${errors.slice(-6).join(' | ')}`);
+  }
+}
+const finish = (code) => { for (const p of [app, bench, desk]) p?.kill(); process.exit(code); };
+setTimeout(() => { console.log(`FAIL  the run took too long; ${errors.slice(-8).join(' | ')}`); finish(2); }, 170_000).unref();
+
+await there;
+await until('the panel', async () => { const s = await state(); return s.visible && s.rects.length; }, 15_000);
+console.log(`the panel was there after ${Date.now() - began} ms`);
+await sleep(400);
+
+await check('first run: it asks for Claude, and opens things even before that', async () => {
+  assert.match((await panel('seen')).hint, /Connect Claude to start/);
+  const s = await state();
+  assert.deepEqual([s.claude.status, s.local.status, s.glass], ['absent', 'absent', true]);
+  await save('panel-first-run');
+  await ask('send', { text: 'open google docs in my browser' });
+  await idle();
+  assert.deepEqual(opened, ['https://docs.google.com/document/']);
+  assert.equal(await lastText(), 'Opened Google Docs.');
+  assert.equal((await state()).watching.active, false, 'the screen was watched for that');
+  await ask('call', { side: 'panel', what: 'agent:new' });
+});
+await check('at rest it takes little', async () => {
+  const s = await person(`size ${app.pid}`);
+  return `${s.all} MB: ${s.each.join(', ')}`;
+});
+await ask('there');
+
+await check('what is taught in Settings or in the chat is used', async () => {
+  await ask('settings', { section: 'teach' });
+  await until('the settings', async () => (await dialog('section')) === 'teach');
+  for (const [name, text] of [['When I say', 'homework'], ['Do this', 'open Google Classroom']]) {
+    assert.ok(await dialog('use', name));
+    await dialog('type', text);
+  }
+  await dialog('enter');
+  await until('the lesson', async () => (await ask('chosen')).lessons.length === 1);
+  assert.deepEqual((await ask('chosen')).lessons, [{ when: 'homework', then: 'open Google Classroom' }]);
+  await ask('send', { text: 'Homework!' });
+  await idle();
+  assert.equal(opened.at(-1), 'https://classroom.google.com/');
+  await ask('send', { text: 'When I say music, open Spotify in my browser' });
+  await idle();
+  assert.equal((await ask('chosen')).lessons.length, 2);
+  await ask('call', { side: 'panel', what: 'agent:new' });
+});
+
+await check('windows can only make the calls meant for them', async () => {
+  await panel('say', 'local:remove');
+  await panel('say', 'constructor');
+  await dialog('say', 'agent:approve');
+  const no = ['panel: Not allowed: local:remove', 'panel: Not allowed: constructor', 'settings: Not allowed: agent:approve'];
+  await until('it to be refused', () => no.every((n) => errors.includes(n)), 1500);
+});
+
+await check('closing the panel (Alt+F4) only puts it away', async () => {
+  await panel('close');
+  await until('it to be gone', async () => !(await state()).visible);
+  await ask('show', { on: true });
+  await until('it to be back', async () => { const s = await state(); return s.visible && s.rects.length; });
+  await sleep(300);
+});
+
+await check('the settings close, and nothing of them stays', async () => {
+  for (const id of ['model', 'voice', 'privacy']) {
+    await ask('settings', { section: id });
+    await until(id, async () => (await dialog('section')) === id);
+    await sleep(400);
+    await dialog('picture', join(shots, `settings-${id}.png`));
+  }
+  await dialog('close');
+  await until('them to be closed', async () => !(await state()).settings);
+});
+
+const ready = await openBench();
+await sleep(300);
+await set({ ink: '#ff4f00', control: { cursorSpeed: 'natural' } }); // a colour that is nowhere else on the screen
+
+await check('sees and clicks something that has no name, by looking only', async () => {
+  let width = 0;
+  await task('Click the magenta square', async (m) => { assert.match(m.told, /Glyphs test bench/); width = (await seen(m)).w; return clickDot(m); }, () => ({ text: 'Clicked the square.' }));
+  await idle();
+  assert.equal(await lastText(), 'Clicked the square.');
+  const hit = await until('the click', () => last('dot'), 1000);
+  const off = Math.hypot(hit.data.x - 20, hit.data.y - 20);
+  assert.ok(off <= 3, `clicked ${off.toFixed(1)} px from the centre`);
+  return `picture ${width} px wide, landed ${off.toFixed(1)} px from centre`;
+});
+await check('its own windows are invisible to the model', async () => {
+  const { orange } = await seen(chats.at(-1));
+  assert.ok(orange < 12, `${orange} orange pixels found`);
+});
+
+const message = 'Hello from Glyphs! ñ é 漢字 🎉 "quotes" & <tags>';
+await check('fills a form using control names, in one batch', async () => {
+  const before = chats.length;
+  await task('Write to Dana', () => ({ text: 'Fill in the form.', calls: [
+    ['click', { called: 'To', why: 'Address it' }], ['type_text', { text: 'dana@example.com', why: 'Type the address' }],
+    ['click', { called: 'Message body', why: 'Go to the message' }], ['type_text', { text: message, why: 'Write the message' }],
+  ] }), () => ({ text: 'The message is ready.' }));
+  await idle();
+  assert.equal(await lastText(), 'The message is ready.');
+  await until('the whole message', () => last('body')?.data === message, 3000).catch(() => {});
+  assert.deepEqual([last('to')?.data, last('body')?.data, chats.length - before], ['dana@example.com', message, 2]);
+});
+await check('presses what has a name, and takes a picture on the way', async () => {
+  let m;
+  await task('Go through the fields', () => ({ text: 'Go through them.', calls: [['click', { called: 'to' }], ['look', {}], ['click', { called: 'Message body' }]] }), (s) => { m = s; return { text: 'Both are there.' }; });
+  await idle();
+  assert.equal(await lastText(), 'Both are there.');
+  assert.equal(m.pictures, 2);
+  assert.match(m.told, /The first picture was taken on the way/);
+  assert.doesNotMatch(m.told, /Not clicked|Not run/);
+});
+await check('sending stops for approval; nothing can be clicked meanwhile; Allow sends once', async () => {
+  await task('Send it', () => ({ calls: [['click', { called: 'Send message', why: 'Send the message' }]] }), () => ({ text: 'Sent.' }));
+  await until('approval', async () => (await phase()) === 'approval');
+  await sleep(350);
+  await save('panel-approval');
+  assert.equal(await ask('click', { x: ready.dotX, y: ready.dotY }), false, 'input was not locked');
+  assert.equal(count('button', 'Send message'), 0);
+  await press('Allow');
+  await idle();
+  await until('it to be sent', () => count('button', 'Send message') === 1, 1000);
+});
+await check('Don’t allow means it never happens', async () => {
+  for (let i = 1; i <= 10; i++) {
+    await task('Delete it', () => ({ calls: [['click', { called: 'Delete' }]] }), (m) => { assert.match(m.told, /declined/); return { text: 'I left it alone.' }; });
+    await until(`approval, time ${i}`, async () => (await phase()) === 'approval');
+    await press('Don’t allow');
+    await idle();
+    assert.equal(await lastText(), 'I left it alone.');
+  }
+  assert.equal(count('button', 'Delete'), 0);
+});
+await check('refuses to type into a password field', async () => {
+  await task('Enter my PIN', () => ({ calls: [['click', { called: 'PIN' }], ['type_text', { text: '1234' }]] }), (m) => ({ text: /password field/.test(m.told) ? 'Please type the PIN yourself.' : `WRONG: ${m.told.slice(-400)}` }));
+  await idle();
+  assert.equal(await lastText(), 'Please type the PIN yourself.');
+  assert.equal(last('pin'), undefined);
+});
+await check('scrolls and uses shortcuts', async () => {
+  await task('Look through the list',
+    async (m) => {
+      const d = await findDot(m), k = d.w / m.seen.view.width; // The list is 200 pixels below the square.
+      return { text: 'Scroll down.', calls: [['scroll', { x: ((d.x - 300 * k) / d.w) * 1000, y: ((d.y + 200 * k) / d.h) * 1000, direction: 'down', amount: 6 }]] };
+    },
+    () => ({ calls: [['click', { called: 'To' }], ['press_keys', { keys: ['ctrl+a', 'delete'] }]] }), () => ({ text: 'Done.' }));
+  await idle();
+  await until('the list to scroll', () => (last('scrolled')?.data ?? 0) > 5, 1000);
+  await until('the field to be empty', () => last('to')?.data === '', 3000);
+});
+await check('a nudge of the mouse makes it wait, then it carries on', async () => {
+  const before = count('dot');
+  await task('Click the square again', clickDot, (m) => { assert.match(m.told, /moved the mouse|moving the mouse/); return clickDot(m); }, () => ({ text: 'Got it.' }));
+  await until('it to act', async () => (await phase()) === 'acting');
+  await person('nudge');
+  await until('it to give way', async () => (await phase()) === 'yielding' || steps.length <= 1);
+  await idle();
+  assert.equal(await lastText(), 'Got it.');
+  assert.equal(count('dot'), before + 1);
+});
+await check('a key press takes control at once, mid-word; Hand back resumes', async () => {
+  const start = count('body');
+  await set({ control: { typingDelayMs: 20 } });
+  await task('Write a long text', () => ({ calls: [['click', { called: 'Message body' }], ['press_keys', { keys: ['ctrl+end'] }], ['type_text', { text: 'abcdefghij'.repeat(40) }]] }),
+    (m) => { assert.match(m.told, /handed control back/); return { text: 'You stopped me part way.' }; });
+  await until('typing', () => count('body') > start + 25);
+  const t = Date.now();
+  await person('key 135');
+  await until('user control', async () => (await phase()) === 'user');
+  const took = Date.now() - t, at = count('body');
+  await sleep(350);
+  assert.ok(count('body') - at <= 2, `${count('body') - at} more characters arrived`);
+  await save('panel-you-have-control');
+  await press('Hand back');
+  await idle();
+  assert.equal(await lastText(), 'You stopped me part way.');
+  await set({ control: { typingDelayMs: 6 } });
+  return `locked and shown within ${took} ms`;
+});
+await check('Esc twice stops everything', async () => {
+  const start = count('body');
+  await task('Type forever', () => ({ calls: [['click', { called: 'Message body' }], ['type_text', { text: 'xyz '.repeat(400) }]] }));
+  await until('typing', () => count('body') > start + 20);
+  await person('key 27');
+  await sleep(60);
+  const t = Date.now();
+  await person('key 27');
+  await idle();
+  const took = Date.now() - t, at = count('body');
+  await sleep(300);
+  assert.equal(count('body'), at);
+  assert.match(await lastText(), /^Stopped/);
+  return `idle after ${took} ms`;
+});
+await check('a new instruction cuts off a slow reply', async () => {
+  const [was, before] = [cuts, count('dot')];
+  await task('Press Save draft', () => ({ text: 'Think about that for a while.', stall: true }), (m) => { assert.match(m.told, /the square instead/); return clickDot(m); }, () => ({ text: 'Square it is.' }));
+  await until('the next move to show', async () => /for a while/.test((await state()).status));
+  await ask('send', { text: 'No, click the square instead' });
+  await idle();
+  assert.equal(await lastText(), 'Square it is.');
+  assert.deepEqual([count('dot'), count('button', 'Save draft'), cuts], [before + 1, 0, was + 1]);
+});
+await check('survives a crash of Claude', async () => {
+  await task('Say hi', () => ({ broken: true }), () => ({ text: 'Hi, still here.' }));
+  await idle();
+  assert.equal(await lastText(), 'Hi, still here.');
+});
+await check('clicks through its own panel when it is in the way', async () => {
+  const [r] = (await state()).rects, [{ scale }] = await ask('screens');
+  const move = (dx, dy) => panel('move', dx / scale, dy / scale);
+  await move(ready.dotX - (r.x + r.width / 2), ready.dotY - (r.y + r.height / 2));
+  await sleep(200);
+  const [n] = (await state()).rects;
+  assert.ok(ready.dotX > n.x && ready.dotX < n.x + n.width && ready.dotY > n.y && ready.dotY < n.y + n.height, `the panel is not covering the square: ${JSON.stringify([r, n, ready])}`);
+  const before = count('dot');
+  await task('Click the square under you', clickDot, () => ({ text: 'Done.' }));
+  await idle();
+  await move(r.x - n.x, r.y - n.y);
+  assert.equal(count('dot'), before + 1);
+});
+await check('blacks out private apps before the picture is sent', async () => {
+  await set({ privacy: { hiddenApps: ['Glyphs test bench'] } });
+  let m;
+  await task('What is on screen?', (s) => { m = s; return { text: 'It is hidden.' }; });
+  await idle();
+  await set({ privacy: { hiddenApps: [] } });
+  assert.equal((await seen(m)).lit, 0, 'pixels were not black');
+  assert.doesNotMatch(m.told, /Send message|Names of the controls/);
+});
+if (wav) await check('hears speech, shows captions, and acts on it', async () => {
+  clips.length = 0;
+  writes = 'Click the magenta square.';
+  steps = [clickDot, () => ({ text: 'Clicked it for you.' })];
+  const before = count('dot');
+  let caption = '';
+  await ask('voice', { do: 'toggle' });
+  await until('the microphone', async () => (await state()).voice.status === 'listening', 9000);
+  for (const end = Date.now() + 4000; Date.now() < end; await sleep(30)) caption ||= (await state()).voice.caption;
+  await save('panel-listening');
+  await ask('voice', { do: 'toggle' });
+  await until('the click', () => count('dot') > before, 14_000);
+  await idle();
+  await ask('voice', { do: 'stop' });
+  assert.ok((await state()).messages.some((m) => m.role === 'user' && m.text === writes));
+  const clip = clips.at(-1);
+  assert.ok(clip.seconds > 0.6 && clip.seconds < 12 && clip.peak > 1500, JSON.stringify(clip));
+  assert.ok(caption, 'no live caption appeared');
+  return `${clips.length} clips, final ${clip.seconds.toFixed(1)} s`;
+});
+await check('a part that is ended comes back', async () => {
+  const before = count('dot');
+  let gone = 0;
+  await task('Click the magenta square', clickDot, async () => { gone = await person('end see'); return { text: '', calls: [['look', {}]] }; }, clickDot, () => ({ text: 'Done.' }));
+  await idle();
+  assert.deepEqual([gone, count('dot')], [1, before + 2]);
+  await ask('call', { side: 'settings', what: 'voice:inputs' });
+  assert.equal(await person('end hear'), 1);
+  await sleep(300);
+  assert.ok(await ask('call', { side: 'settings', what: 'voice:inputs' }));
+});
+await check('draws on the screen to teach', async () => {
+  await set({ privacy: { visibleInRecordings: true } });
+  await task('Show me how to send this', async (m) => {
+    const d = await findDot(m), k = d.w / m.seen.view.width, at = (x, y, w, h) => ({ x: ((d.x + x * k) / d.w) * 1000, y: ((d.y + y * k) / d.h) * 1000, width: ((w * k) / d.w) * 1000, height: ((h * k) / d.h) * 1000 });
+    return { text: 'Show where to send it.', calls: [
+      ['set_plan', { steps: [{ title: 'Add who it goes to', status: 'done' }, { title: 'Press Send message', status: 'todo' }] }],
+      ['draw', { shapes: [{ kind: 'box', ...at(-680, -398, 740, 34), label: 'Who it goes to' }, { kind: 'circle', ...at(-680, -70, 190, 42), label: 'Press this when you are ready' }] }],
+      ['wait', { seconds: 2 }],
+    ] };
+  }, () => ({ text: 'Want me to send it for you?' }));
+  await until('the drawing', async () => /Wait/.test((await state()).status));
+  await sleep(1300);
+  await person(`shot ${join(shots, 'desktop-teaching.jpg')}`);
+  const { orange } = await person(`look ${join(shots, 'desktop-teaching.jpg')}`);
+  await idle();
+  assert.equal(await lastText(), 'Want me to send it for you?');
+  assert.ok(orange > 300, `only ${orange} orange pixels on the screen`);
+});
+await check('light appearance', async () => {
+  await set({ theme: 'light' });
+  await ask('settings', { section: 'app' });
+  await until('the settings', async () => (await dialog('section')) === 'app');
+  await sleep(700);
+  await dialog('picture', join(shots, 'light-settings.png'));
+  await dialog('close');
+  await task('Send it', () => ({ text: 'Send the message.', calls: [['click', { called: 'Send message' }]] }));
+  await until('approval', async () => (await phase()) === 'approval');
+  await sleep(400);
+  await save('light-panel-approval');
+  await ask('call', { side: 'panel', what: 'agent:stop' });
+  await idle();
+  assert.equal(count('button', 'Send message'), only ? 0 : 1);
+});
+await check('a text and a picture given to the panel are read', async () => {
+  const say = (what, ...with_) => ask('call', { side: 'panel', what, with: with_ });
+  const t = Date.now();
+  await say('files:raw', 'Shopping.txt', 'here', Buffer.from('Milk and bread').toString('base64'));
+  await say('files:raw', 'Panel.png', 'here', readFileSync(join(shots, 'light-panel-approval.png')).toString('base64'));
+  await say('files:raw', 'Film.mp4', 'big');
+  await say('files:end', 3);
+  const files = await until('both files', async () => { const { files } = await state(); return files.length === 2 && files; });
+  const ms = Date.now() - t;
+  assert.deepEqual(files.map((f) => f.name), ['Shopping.txt', 'Panel.png']);
+  assert.match(files[1].thumb ?? '', /^data:image\/jpeg/);
+  assert.match(await lastText(), /“Film.mp4” is too big/);
+  await sleep(500);
+  await save('panel-files');
+  steps = [() => ({ text: 'Milk and bread.' })];
+  await panel('type', 'What is in it?');
+  await panel('send');
+  await until('the answer', async () => (await lastText()) === 'Milk and bread.');
+  await idle();
+  const s = await state();
+  assert.deepEqual([s.messages.findLast((m) => m.role === 'user')?.files?.length, s.files.length], [2, 0]);
+  assert.match(chats.at(-1).told, /Milk and bread/);
+  return `${ms} ms for both`;
+});
+await check('put away it takes little again', async () => {
+  await ask('show', { on: false });
+  await sleep(1500);
+  const s = await person(`size ${app.pid}`);
+  return `${s.all} MB: ${s.each.join(', ')}`;
+});
+await check('it ends when it is asked to', async () => {
+  app.stdin.end();
+  await until('its end', () => over, 8000);
+  assert.equal(over, '0');
+});
+
+const failed = results.filter((r) => !r).length;
+console.log(`\n${results.length - failed} of ${results.length} passed${over && over !== '0' ? `; Glyphs ended with ${over}` : ''}\n${errors.slice(-12).join('\n')}`);
+finish(failed || (over && over !== '0') ? 1 : 0);
