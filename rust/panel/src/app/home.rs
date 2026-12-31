@@ -176,7 +176,10 @@ else [ -e "$old" ] || mv "$old.before" "$old"; echo "The new version could not b
 
     fn away(path: &Path) -> Result<(), String> {
         let text = path.to_string_lossy();
-        let binned = if cfg!(target_os = "macos") { super::super::pc::trash(path) } else { run("gio", &["trash", &text]).is_ok() };
+        #[cfg(target_os = "macos")]
+        let binned = super::super::pc::trash(path);
+        #[cfg(not(target_os = "macos"))]
+        let binned = run("gio", &["trash", &text]).is_ok();
         if binned || !path.exists() {
             return Ok(());
         }

@@ -1,9 +1,10 @@
 //! D-Bus, the line between programs on Linux.
+use super::socket;
 use std::{
     collections::HashMap,
     io::{Read, Write},
     os::{
-        fd::{AsRawFd, FromRawFd, OwnedFd},
+        fd::OwnedFd,
         linux::net::SocketAddrExt,
         unix::net::{SocketAddr, UnixStream},
     },
@@ -419,6 +420,15 @@ impl Later {
         let left = until.saturating_duration_since(Instant::now());
         self.0.ok_or("The line is closed.")?.recv_timeout(left).map_err(|_| "Nobody answered.".to_string())?
     }
+    /// What it says, once it is there. Nothing in it means that it could not be answered.
+    pub fn ready(&mut self) -> Option<Option<Vec<V>>> {
+        use std::sync::mpsc::TryRecvError::Empty;
+        match self.0.as_ref().map(Receiver::try_recv) {
+            Some(Err(Empty)) => None,
+            Some(Ok(Ok(m))) => Some(Some(m.with)),
+            _ => Some(None),
+        }
+    }
     pub fn wait(self, until: Instant) -> Option<Vec<V>> {
         self.message(until).ok().map(|m| m.with)
     }
@@ -460,38 +470,6 @@ fn greet(line: &mut UnixStream) -> std::io::Result<bool> {
     said("NEGOTIATE_UNIX_FD\r\n")?;
     line.write_all(b"BEGIN\r\n")?;
     Ok(true)
-}
-
-/// Bytes, and the open files that came with them.
-fn receive(line: &UnixStream, to: &mut [u8], files: &mut Vec<OwnedFd>) -> usize {
-    #[repr(align(8))]
-    struct Room([u8; 256]);
-    let mut room = Room([0; 256]);
-    // SAFETY: all of it points to what lives here, and says how large that is. Every file in it belongs to us from now on.
-    unsafe {
-        let mut part = libc::iovec { iov_base: to.as_mut_ptr().cast(), iov_len: to.len() };
-        let mut m: libc::msghdr = std::mem::zeroed();
-        (m.msg_iov, m.msg_iovlen, m.msg_control, m.msg_controllen) = (&mut part, 1, room.0.as_mut_ptr().cast(), room.0.len() as _);
-        let n = loop {
-            let n = libc::recvmsg(line.as_raw_fd(), &mut m, libc::MSG_CMSG_CLOEXEC);
-            if n >= 0 || std::io::Error::last_os_error().kind() != std::io::ErrorKind::Interrupted {
-                break n;
-            }
-        };
-        if n <= 0 {
-            return 0;
-        }
-        let mut c = libc::CMSG_FIRSTHDR(&m);
-        while !c.is_null() {
-            if (*c).cmsg_level == libc::SOL_SOCKET && (*c).cmsg_type == libc::SCM_RIGHTS {
-                let count = ((*c).cmsg_len as usize - libc::CMSG_LEN(0) as usize) / 4;
-                let from = libc::CMSG_DATA(c).cast::<i32>();
-                files.extend((0..count).map(|i| OwnedFd::from_raw_fd(from.add(i).read_unaligned())));
-            }
-            c = libc::CMSG_NXTHDR(&m, c);
-        }
-        n as usize
-    }
 }
 
 impl Bus {
@@ -548,7 +526,7 @@ impl Bus {
     fn read(&self, line: &UnixStream, news: &Sender<Message>) {
         let (mut all, mut part, mut files) = (Vec::new(), vec![0u8; 1 << 16], Vec::new());
         loop {
-            let n = receive(line, &mut part, &mut files);
+            let n = socket::receive(line, &mut part, &mut files).unwrap_or(0);
             if n == 0 {
                 break;
             }

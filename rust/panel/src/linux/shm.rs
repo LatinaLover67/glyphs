@@ -2,7 +2,7 @@
 use std::{
     fs::File,
     os::{
-        fd::{AsFd, FromRawFd},
+        fd::AsFd,
         unix::fs::FileExt,
     },
     sync::{
@@ -36,16 +36,8 @@ struct Page {
 
 impl Page {
     fn new(shm: &wl_shm::WlShm, size: (i32, i32), qh: &QueueHandle<Nobody>) -> Result<Page, String> {
-        // SAFETY: the name ends with a zero, and the file that comes back belongs to nobody else.
-        let file = unsafe {
-            let fd = libc::memfd_create(c"glyphs".as_ptr(), libc::MFD_CLOEXEC);
-            if fd < 0 {
-                return Err(std::io::Error::last_os_error().to_string());
-            }
-            File::from_raw_fd(fd)
-        };
         let bytes = size.0 * size.1 * 4;
-        file.set_len(bytes as u64).map_err(|e| e.to_string())?;
+        let file = super::socket::memory(bytes as usize).map_err(|e| e.to_string())?;
         let pool = shm.create_pool(file.as_fd(), bytes, qh, ());
         let free = Arc::new(AtomicBool::new(true));
         let buffer = pool.create_buffer(0, size.0, size.1, size.0 * 4, wl_shm::Format::Argb8888, qh, free.clone());
