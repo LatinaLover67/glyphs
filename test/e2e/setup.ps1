@@ -10,14 +10,17 @@ public static class Win {
   [DllImport("user32.dll")] static extern bool PostMessageW(IntPtr w, uint m, IntPtr a, IntPtr b);
   [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr w, out R r);
   [DllImport("user32.dll")] static extern bool SetProcessDPIAware();
-  [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr w, out uint p);
+  [DllImport("user32.dll")] static extern int GetSystemMetrics(int i);
   struct R { public int L, T, Rt, B; }
   static IntPtr W() { return FindWindowW("GlyphsSetup", null); }
   public static void Begin() { SetProcessDPIAware(); }
   public static string Page() { var s = new StringBuilder(99); GetWindowTextW(W(), s, 99); return s.ToString().Replace("Glyphs: ", ""); }
-  public static uint Process() { uint p; GetWindowThreadProcessId(W(), out p); return p; }
+  public static bool Open() { return W() != IntPtr.Zero; }
+  public static void Below(string to) {
+    using (var b = new Bitmap(680, 520)) { using (var g = Graphics.FromImage(b)) g.CopyFromScreen(GetSystemMetrics(0) / 2 - 340, GetSystemMetrics(1) - 520, 0, 0, b.Size); b.Save(to); }
+  }
   public static void Key(int vk) { PostMessageW(W(), 0x100, (IntPtr)vk, (IntPtr)1); PostMessageW(W(), 0x101, (IntPtr)vk, (IntPtr)1); }
-  public static void Shot(string to, int at) {
+  public static void Shot(string to) {
     R r; GetWindowRect(W(), out r);
     using (var b = new Bitmap(r.Rt - r.L + 60, r.B - r.T + 60)) { using (var g = Graphics.FromImage(b)) g.CopyFromScreen(r.L - 30, r.T - 30, 0, 0, b.Size); b.Save(to); }
   }
@@ -41,6 +44,7 @@ function Run($file, $with, $seconds = 60) {
   if ($p.ExitCode) { throw "$file ended with $($p.ExitCode): $(Get-Content "$work\log.txt" -Raw -ErrorAction Ignore)" }
 }
 function Is($a, $b, $what) { if ("$a" -ne "$b") { throw "$what is '$a' and not '$b'" } }
+function Sum($file) { $h = [Security.Cryptography.SHA256]::Create(); try { [BitConverter]::ToString($h.ComputeHash([IO.File]::ReadAllBytes($file))) } finally { $h.Dispose() } }
 function Running($folder) { @(Get-Process Glyphs -ErrorAction Ignore | Where-Object { $_.Path -like "$folder\*" }) }
 $version = (Get-Item $Installer).VersionInfo.ProductVersion
 "$Installer, version $version, $([math]::Round((Get-Item $Installer).Length / 1MB, 1)) MB"
@@ -79,8 +83,9 @@ Check 'a second one keeps out of the way' {
   Get-Content "$work\second.txt"
 }
 Check 'it takes itself off, and leaves the settings' {
-  Run "$home_\Glyphs.exe" '--uninstall', '--quiet' 40
-  if (Test-Path $home_) { throw "left: $((Get-ChildItem $home_ -Recurse).Name)" }
+  Remove-Item "$work\log.txt" -ErrorAction Ignore
+  Run "$home_\Glyphs.exe" '--uninstall', '--quiet', "--log=$work\log.txt" 40
+  try { Until 'its folder to go' { !(Test-Path $home_) } } catch { throw "$_; left: $((Get-ChildItem $home_ -Recurse).Name); $(Get-Content "$work\log.txt" -Raw -ErrorAction Ignore)" }
   if (Test-Path $list) { throw 'it is still in the list of apps' }
   if (Get-ChildItem "$env:APPDATA\Microsoft\Windows\Start Menu\Programs" -Recurse -Filter Glyphs.lnk) { throw 'its shortcut is still there' }
   Is (Get-Content "$env:APPDATA\Glyphs\kept.txt") 'mine' 'the settings'
@@ -88,41 +93,48 @@ Check 'it takes itself off, and leaves the settings' {
 }
 
 # ---- In its window -------------------------------------------------------------------------------------------------------
-$apart = "$work\apart"; $its = "$apart\app"; $with = "--apart=$apart", '--key=GlyphsTest', "--folder=$its", "--start=$its\Glyphs.exe"
+$apart = "$work\apart"; $its = "$apart\app\Glyphs"; # it always gets a folder of its own
+$with = "--apart=$apart", '--key=GlyphsTest', "--folder=$its", "--start=$its\Glyphs.exe"
 $n = 0
-function Page($name, $seconds = 20) { Until "the page $name" { [Win]::Page() -eq $name } $seconds; Start-Sleep -Milliseconds 700; $script:n++; [Win]::Shot("$PWD\shots\$($script:n)-$name.png", 0) }
+function Page($name, $seconds = 20) { Until "the page $name" { [Win]::Page() -eq $name } $seconds; Start-Sleep -Milliseconds 700; $script:n++; [Win]::Shot("$PWD\shots\$($script:n)-$name.png") }
 function Enter { [Win]::Key(0x0d) }
 Check 'its window installs and sets everything up' {
-  Start-Process $Installer $with
+  # So that the panel can be in the picture, too.
+  '{"privacy":{"visibleInRecordings":true}}' | Set-Content "$env:APPDATA\Glyphs\settings.json" -Encoding ascii
+  Start-Process $Installer $with -RedirectStandardError "$work\said.txt" -RedirectStandardOutput "$work\out.txt"
   Page welcome; Enter
-  Page colour 40; Enter
-  Page key; [Win]::Key(0x71); Start-Sleep -Milliseconds 400; [Win]::Key(0x41); Start-Sleep -Milliseconds 700; [Win]::Shot("$PWD\shots\key-other.png", 0)
+  try { Page colour 40; Enter
+  Page key; [Win]::Key(0x71); Start-Sleep -Milliseconds 400; [Win]::Key(0x41); Start-Sleep -Milliseconds 700; [Win]::Shot("$PWD\shots\2-other.png")
   Enter
   Page claude 30
   # The button on the left: Later
   [Win]::Key(0x25); Enter
-  Page done; 'all pages'
+  Page done } catch { throw "$_ $(Get-Content "$work\said.txt", "$env:APPDATA\Glyphs\fault.txt" -Raw -ErrorAction Ignore)" }
+  'all pages'
 }
 Check 'what was chosen reached Glyphs' {
   $s = Get-ChildItem $env:APPDATA\Glyphs, $apart -Recurse -Filter settings.json -ErrorAction Ignore | Select-Object -First 1
   $j = Get-Content $s.FullName -Raw | ConvertFrom-Json
   Is $j.voice.key 'F2' 'the key'; $j.ink
 }
-Check 'it closes' { [Win]::Key(0x1b); Until 'it to close' { ![Win]::Process() } 6 }
+Check 'it closes, and Glyphs is there' {
+  Enter; Until 'it to close' { ![Win]::Open() } 6
+  Start-Sleep 2; [Win]::Below("$PWD\shots\0-panel.png")
+}
 Check 'it finds what is broken and repairs it' {
   Get-Process Glyphs -ErrorAction Ignore | Where-Object { $_.Path -like "$its\*" } | Stop-Process -Force; Start-Sleep 1
-  $sum = (Get-FileHash "$its\helper.exe").Hash; 'broken' | Set-Content "$its\helper.exe"
+  $sum = (Sum "$its\helper.exe"); 'broken' | Set-Content "$its\helper.exe"
   Start-Process $Installer $with
   Page welcome; Enter
   Page done 40
-  Is (Get-FileHash "$its\helper.exe").Hash $sum 'the helper'
-  [Win]::Key(0x1b); Until 'it to close' { ![Win]::Process() } 6
+  Is (Sum "$its\helper.exe") $sum 'the helper'
+  [Win]::Key(0x1b); Until 'it to close' { ![Win]::Open() } 6
 }
 Check 'its window removes it' {
   Start-Process "$its\Glyphs.exe" (@('--uninstall') + $with[0..1])
   Page removal; Enter
   Page gone 30; Enter
-  Until 'it to close' { ![Win]::Process() } 6
+  Until 'it to close' { ![Win]::Open() } 6
   if (Test-Path $its) { throw "left: $((Get-ChildItem $its -Recurse).Name)" }
 }
 exit $script:bad

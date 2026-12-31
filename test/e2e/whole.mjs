@@ -53,7 +53,8 @@ const count = (event, data) => events.filter((e) => e.event === event && (data =
 const began = Date.now(), errors = [], opened = [], chats = [], clips = [];
 let steps = [], writes = '', cuts = 0, asked = 0;
 const app = spawn(program, ['proof', mkdtempSync(join(tmpdir(), 'glyphs-e2e-'))], { stdio: ['pipe', 'pipe', 'pipe'], env: { ...process.env, ...(wav && { GLYPHS_SOUND: resolve(wav) }) } });
-app.stderr.setEncoding('utf8').on('data', (d) => errors.push(...d.split(/\r?\n/).filter(Boolean)));
+let half = '';
+app.stderr.setEncoding('utf8').on('data', (d) => { const all = (half + d).split(/\r?\n/); half = all.pop(); errors.push(...all.filter(Boolean)); });
 let over = null;
 app.on('exit', (code, signal) => { over = `${code ?? signal}`; for (const w of waiting.values()) w.no(new Error(`Glyphs ended with ${over}`)); });
 const waiting = new Map();
@@ -253,7 +254,12 @@ await check('Don’t allow means it never happens', async () => {
   assert.equal(count('button', 'Delete'), 0);
 });
 await check('refuses to type into a password field', async () => {
-  await task('Enter my PIN', () => ({ calls: [['click', { called: 'PIN' }], ['type_text', { text: '1234' }]] }), (m) => ({ text: /password field/.test(m.told) ? 'Please type the PIN yourself.' : `WRONG: ${m.told.slice(-400)}` }));
+  await task('Enter my PIN',
+    async (m) => {
+      const d = await findDot(m), k = d.w / m.seen.view.width; // The field is 570 pixels left of the square and 133 above it.
+      return { calls: [['click', { x: ((d.x - 570 * k) / d.w) * 1000, y: ((d.y - 133 * k) / d.h) * 1000 }], ['type_text', { text: '1234' }]] };
+    },
+    (m) => ({ text: /password field/.test(m.told) ? 'Please type the PIN yourself.' : `WRONG: ${m.told.slice(-400)}` }));
   await idle();
   assert.equal(await lastText(), 'Please type the PIN yourself.');
   assert.equal(last('pin'), undefined);

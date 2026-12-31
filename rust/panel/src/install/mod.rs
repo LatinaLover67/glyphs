@@ -135,11 +135,8 @@ fn start<'a>(args: &'a [String], given: &impl Fn(&str) -> Option<&'a str>, quiet
         let copy = temp.join(job::EXE);
         std::fs::copy(&here, &copy)?;
         crate::app::shell::let_forward(u32::MAX);
-        let mut c = Command::new(copy).args(args).arg(format!("--folder={}", job.folder.display())).current_dir(temp).spawn()?;
-        // Whoever wants it quiet waits for it to be done.
-        if quiet && !c.wait()?.success() {
-            return Err("Glyphs could not be removed.".into());
-        }
+        // Nobody can wait for it here: this program lies in the folder that has to go.
+        Command::new(copy).args(args).arg(format!("--folder={}", job.folder.display())).current_dir(temp).spawn()?;
         return Ok(());
     }
 

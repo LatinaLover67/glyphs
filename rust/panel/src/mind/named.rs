@@ -46,7 +46,7 @@ fn once<'a>(all: impl Iterator<Item = &'a str>) -> Vec<&'a str> {
 
 /// For Claude, when the name was wrong.
 pub fn names_of(elements: &Elements) -> Vec<&str> {
-    let good = |e: &&(String, Element)| e.1.enabled && CLICKABLE.contains(&e.1.role.as_str()) && !e.1.name.trim().is_empty() && len(&e.1.name) <= 40;
+    let good = |e: &&(String, Element)| e.1.enabled && !e.1.secret && CLICKABLE.contains(&e.1.role.as_str()) && !e.1.name.trim().is_empty() && len(&e.1.name) <= 40;
     let mut all = once(elements.iter().filter(good).map(|e| e.1.name.trim()));
     all.truncate(14);
     all
