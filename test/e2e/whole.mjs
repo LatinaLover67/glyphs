@@ -347,7 +347,8 @@ await check('blacks out private apps before the picture is sent', async () => {
   await idle();
   await set({ privacy: { hiddenApps: [] } });
   assert.equal((await seen(m)).lit, 0, 'pixels were not black');
-  assert.doesNotMatch(m.told, /Send message|Names of the controls/);
+  // After what was said before, which may have named them.
+  assert.doesNotMatch(m.told.split('User: What is on screen?').at(-1), /Send message|Names of the controls/);
 });
 if (wav) await check('hears speech, shows captions, and acts on it', async () => {
   clips.length = 0;

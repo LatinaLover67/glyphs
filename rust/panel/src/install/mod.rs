@@ -183,7 +183,6 @@ fn start<'a>(args: &'a [String], given: &impl Fn(&str) -> Option<&'a str>, quiet
         _ => crate::app::pc::is_dark(),
     };
     let how = window::How {
-        dark,
         start,
         seconds: given("for").and_then(|s| s.parse().ok()),
         at: given("at").and_then(|a| a.split_once(',')).and_then(|(x, y)| Some((x.parse().ok()?, y.parse().ok()?))),

@@ -54,7 +54,6 @@ impl Post {
 }
 
 pub struct How {
-    pub dark: bool,
     /// What is started in place of the installed app, with what it is started with. Only tests have that.
     pub start: Option<(String, Vec<String>)>,
     /// Shown for so many seconds and without taking the keyboard. For tests, too.

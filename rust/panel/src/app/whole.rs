@@ -989,6 +989,9 @@ impl eyes::Around for App {
     fn watching(&self, screen: Option<String>) {
         self.live.change(|s| s.watching = live::Watching { active: screen.is_some(), screen: screen.unwrap_or_default() });
     }
+    fn covered(&self, p: Point) -> bool {
+        is_ours(desktop::at(p))
+    }
 }
 
 impl hands::Around for App {

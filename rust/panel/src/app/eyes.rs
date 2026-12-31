@@ -39,6 +39,10 @@ pub trait Around: Send + Sync {
     fn windows(&self) -> Vec<Window>;
     /// The name of the screen that is being watched.
     fn watching(&self, screen: Option<String>);
+    /// Whether a window of ours lies at that pixel. It gives way before a click, so what it says there means nothing.
+    fn covered(&self, _: Point) -> bool {
+        false
+    }
 }
 
 #[derive(Default)]
@@ -356,6 +360,9 @@ impl Eyes {
     }
     pub fn control_at(&self, at: Point) -> Option<Element> {
         let p = self.a.desktop().pixels(at);
+        if self.a.covered(p) {
+            return None;
+        }
         self.one(json!({"t": "at", "x": p.x, "y": p.y}))
     }
     pub fn focused(&self) -> Option<Element> {
@@ -399,6 +406,9 @@ mod tests {
         fn watching(&self, screen: Option<String>) {
             self.watched.lock().unwrap().push(screen);
         }
+        fn covered(&self, p: Point) -> bool {
+            p.x == 13.0
+        }
     }
 
     #[test]
@@ -416,6 +426,7 @@ mod tests {
         assert_eq!((e.len(), e[0].0.as_str(), e[0].1.name.as_str(), e[0].1.bounds.x), (1, "e1", "Send", 50.0));
         assert_eq!(eyes.controls(&cut).unwrap().elements[0].0, "e2");
         assert_eq!(eyes.focused().unwrap().bounds.width, 30.0);
+        assert!(eyes.control_at(Point { x: 6.5, y: 0.0 }).is_none(), "the panel lies there");
         assert_eq!(eyes.settle(Settling { since: 0, quiet: 1, most: 1, big: false }, &cut), Ok(true));
         eyes.stop();
         assert_eq!(*room.watched.lock().unwrap(), [Some("Screen 1, 3840 × 2160".into()), None]);

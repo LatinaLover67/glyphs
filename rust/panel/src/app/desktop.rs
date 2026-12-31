@@ -77,7 +77,7 @@ impl Desktop {
 }
 
 #[cfg(windows)]
-pub use windows_::{cursor, now};
+pub use windows_::{at, cursor, now};
 
 #[cfg(windows)]
 mod windows_ {
@@ -88,7 +88,7 @@ mod windows_ {
             Graphics::Gdi::{EnumDisplayMonitors, GetMonitorInfoW, HDC, HMONITOR, MONITORINFO, MONITORINFOEXW},
             UI::{
                 HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI},
-                WindowsAndMessaging::{GetCursorPos, MONITORINFOF_PRIMARY},
+                WindowsAndMessaging::{GetCursorPos, GetWindowThreadProcessId, MONITORINFOF_PRIMARY, WindowFromPoint},
             },
         },
         core::BOOL,
@@ -129,11 +129,23 @@ mod windows_ {
         let _ = unsafe { GetCursorPos(&mut p) };
         now().points(Point { x: p.x as f64, y: p.y as f64 })
     }
+
+    /// Which program has the window at that pixel.
+    pub fn at(p: Point) -> u32 {
+        let mut pid = 0;
+        // SAFETY: plain questions, and it only writes the number.
+        unsafe { GetWindowThreadProcessId(WindowFromPoint(POINT { x: p.x.round() as i32, y: p.y.round() as i32 }), Some(&mut pid)) };
+        pid
+    }
 }
 
 #[cfg(not(windows))]
 pub fn now() -> Desktop {
     Desktop::default()
+}
+#[cfg(not(windows))]
+pub fn at(_: Point) -> u32 {
+    0
 }
 #[cfg(not(windows))]
 pub fn cursor() -> Point {
