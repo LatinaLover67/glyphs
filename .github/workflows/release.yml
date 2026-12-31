@@ -225,7 +225,7 @@ jobs:
 
   mac-2:
     needs: [build, mac]
-    if: ${{ !cancelled() && needs.build.outputs.new == 'yes' && needs.mac.result != 'success' }}
+    if: ${{ !cancelled() && needs.build.result == 'success' && needs.build.outputs.new == 'yes' && needs.mac.result != 'success' }}
     strategy:
       fail-fast: false
       matrix:
