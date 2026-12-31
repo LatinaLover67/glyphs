@@ -37,7 +37,7 @@ await makeIcons(icons);
 copyFileSync(join(icons, 'icon.png'), join(panel, 'icon.png'));
 rmSync(icons, { recursive: true });
 if (!installer) {
-  const { policy } = await import('../scripts/setup/policy.mjs');
+  const { policy } = await import('../scripts/policy.mjs');
   writeFileSync(join(panel, 'privacy.txt'), policy(join(rust, '..')));
 }
 if (process.argv.includes('--only-font')) process.exit();

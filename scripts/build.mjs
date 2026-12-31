@@ -1,6 +1,6 @@
-/** Bundles every process into dist/. Usage: node scripts/build.mjs [--e2e] [--dev] [--out=folder] */
+/** Bundles every process of the app for macOS and Linux into dist/. Usage: node scripts/build.mjs [--e2e] [--dev] [--out=folder] */
 import { build } from 'esbuild';
-import { copyFile, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { makeIcons } from './icons.mjs';
@@ -64,7 +64,6 @@ await Promise.all([
       settings: 'src/renderer/settings/settings.tsx', 'settings-style': 'src/renderer/settings/settings.css',
       overlay: 'src/renderer/overlay/overlay.ts', 'overlay-style': 'src/renderer/overlay/overlay.css',
       capture: 'src/renderer/capture/capture.ts', voice: 'src/renderer/voice/voice.ts', tap: 'src/renderer/voice/tap.ts',
-      reader: 'src/renderer/reader/reader.ts',
     },
   }),
   writeFile(out('renderer', 'panel.html'), page('Panel', '<div id="root"></div>', 'panel.js', 'panel-style.css')),
@@ -72,11 +71,7 @@ await Promise.all([
   writeFile(out('renderer', 'overlay.html'), page('Overlay', overlayBody, 'overlay.js', 'overlay-style.css')),
   writeFile(out('renderer', 'capture.html'), page('Capture', '', 'capture.js')),
   writeFile(out('renderer', 'voice.html'), page('Voice', '', 'voice.js')),
-  writeFile(out('renderer', 'reader.html'), page('Reader', '', 'reader.js')),
   mkdir(out('assets'), { recursive: true }).then(() => makeIcons(out('assets'))),
-  // Built by itself, see native/. Without it the app uses its own processes.
-  copyFile(join(root, 'native', 'helper.exe'), out('helper.exe')).catch(() => {}),
-  copyFile(join(root, 'rust', 'panel', 'target', 'release', 'glyphs-panel.exe'), out('glyphs-panel.exe')).catch(() => {}),
-  e2e && build({ ...node, entryPoints: { e2e: 'test/e2e/main.ts', helpers: 'test/ci/helpers.ts' }, outdir: dist, outExtension: { '.js': '.cjs' } }),
+  e2e && build({ ...node, entryPoints: { e2e: 'test/e2e/main.ts' }, outdir: dist, outExtension: { '.js': '.cjs' } }),
 ]);
 console.log(`Built to ${dist}${dev ? ' (development)' : ''}`);

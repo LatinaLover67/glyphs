@@ -7,14 +7,13 @@ import type { MessageEvent } from 'electron';
 import { createAxReader } from './darwin-ax.ts';
 import { createAtspiReader } from './linux-atspi.ts';
 import type { WindowRef } from './types.ts';
-import { createUiaReader } from './win32-uia.ts';
 
 export type UiRequest =
   | { id: number; t: 'read'; window: WindowRef; limit: number }
   | { id: number; t: 'focused'; window?: WindowRef }
   | { id: number; t: 'at'; x: number; y: number; window?: WindowRef };
 
-const reader = process.platform === 'darwin' ? createAxReader() : process.platform === 'linux' ? createAtspiReader(Number(process.argv.at(-1))) : createUiaReader();
+const reader = process.platform === 'darwin' ? createAxReader() : createAtspiReader(Number(process.argv.at(-1)));
 
 process.parentPort.on('message', (e: MessageEvent) => {
   const req = e.data as UiRequest;

@@ -8,7 +8,7 @@ import { clock, updateWaits, type ClaudeState, type LocalState, type SpeakerStat
 import { TALK_KEY, talkKey, talkKeyName } from '../../shared/talk.ts';
 import { Menu, type Choice } from '../menu.tsx';
 import { shake } from '../motion.tsx';
-import { bridge, Icon, mac, send, useAppState, useSettings, windows } from '../shared.tsx';
+import { bridge, Icon, mac, send, useAppState, useSettings } from '../shared.tsx';
 
 type Save = (patch: unknown) => Promise<void>;
 interface Props { s: Settings; save: Save }
@@ -260,7 +260,7 @@ const comes = ({ status, done, total, error }: SpeakerState): string =>
 function Voice({ s, save, local, speaker }: Props & { local: LocalState; speaker: SpeakerState }) {
   const [mics, setMics] = useState<{ id: string; name: string }[]>([]);
   useEffect(() => {
-    void bridge.call('voice:inputs').then(async (all) => setMics(all ?? (await navigator.mediaDevices.enumerateDevices())
+    void navigator.mediaDevices.enumerateDevices().then((all) => setMics(all
       .filter((x) => x.kind === 'audioinput' && x.deviceId && !['default', 'communications'].includes(x.deviceId)).map((x) => ({ id: x.deviceId, name: x.label }))));
   }, []);
   const v = s.voice;
@@ -272,7 +272,7 @@ function Voice({ s, save, local, speaker }: Props & { local: LocalState; speaker
       <Toggle label={`Come when I say “Hey ${APP_NAME}, wake up”`} hint={`Only while it is in the ${mac ? 'menu bar' : 'system tray'}. The microphone stays open there to listen for it, and nothing leaves this computer.`} on={v.wake} set={(wake) => set({ wake })} />
       <Pick label="Speak aloud" value={v.speak} set={(speak) => set({ speak })} options={[['off', 'Never'], ['answers', 'Answers and questions'], ['everything', 'Everything it says']]} />
       {v.speak !== 'off' && (
-        <Pick<string> label="Voice" hint={v.who === 'system' ? undefined : comes(speaker)} value={v.who} options={[...VOICES, ['system', mac ? 'The one of this Mac' : windows ? 'The one of Windows' : 'The one of the system']]}
+        <Pick<string> label="Voice" hint={v.who === 'system' ? undefined : comes(speaker)} value={v.who} options={[...VOICES, ['system', mac ? 'The one of this Mac' : 'The one of the system']]}
           set={(who) => void save({ voice: { who } }).then(() => { if (speaker.status === 'ready' || who === 'system') send('voice:sample'); })} />
       )}
       <Fold title="More">
@@ -359,7 +359,7 @@ const Allowed = ({ list, set }: { list: PermissionInfo[]; set: (list: Permission
     <div><strong>{p.title}</strong><p>{p.why}</p></div>
     <div className="control">
       <span className={`fixed ${p.status === 'granted' ? 'good' : p.status === 'denied' ? 'bad' : ''}`}>{STATUS[p.status]}</span>
-      {(p.ask || ((p.status === 'denied' || p.status === 'unknown') && (mac || windows))) && <button className="quiet" onClick={() => void bridge.call('permissions:request', p.id).then(set)}>{p.ask ?? (mac ? 'Allow' : 'Open system settings')}</button>}
+      {(p.ask || ((p.status === 'denied' || p.status === 'unknown') && mac)) && <button className="quiet" onClick={() => void bridge.call('permissions:request', p.id).then(set)}>{p.ask ?? (mac ? 'Allow' : 'Open system settings')}</button>}
     </div>
   </div>
 ));
@@ -369,7 +369,6 @@ function Permissions() {
   return (
     <Fold id="permissions" title="Permissions" now={!list.length ? '' : list.some((p) => p.status === 'denied') ? <span className="bad">Something is missing</span> : 'All fine'}>
       <Allowed list={list} set={setList} />
-      {windows && <p className="lead">{APP_NAME} cannot control windows that run as administrator. Windows does not allow it.</p>}
     </Fold>
   );
 }
@@ -398,7 +397,7 @@ function Shortcut({ value, set }: { value: string; set: (v: string) => void }) {
   );
 }
 
-/** The installer offers the same ones: scripts/setup/window.xaml. */
+/** The parts in Rust offer the same ones: rust/panel/src/page.rs. */
 const INKS = [
   ['#8b3dff', 'Purple'], ['#5b5bff', 'Indigo'], ['#0a7cff', 'Blue'], ['#00b8d9', 'Cyan'], ['#00b86b', 'Green'], ['#ffc400', 'Yellow'],
   ['#ff4f00', 'Orange'], ['#f5222d', 'Red'], ['#ff5ca8', 'Pink'], ['#e5006d', 'Magenta'],
@@ -455,10 +454,8 @@ function Updates({ u: { status, version, next, done, total, error, checked, byHa
   );
 }
 
-/** Windows has an uninstaller with a window of its own. Elsewhere it is asked here. */
 function Uninstall() {
   const [sure, setSure] = useState(false);
-  if (windows) return <div className="field"><div><strong>Uninstall {APP_NAME}</strong><p>Asks you once more first, and whether your settings should go, too.</p></div><div className="control"><button className="quiet" onClick={() => send('app:uninstall')}>Uninstall</button></div></div>;
   return (
     <div className="field remove" key={String(sure)}>
       <div>
@@ -483,7 +480,7 @@ function AppSection({ s, save, update, installed }: Props & { update: UpdateStat
     <Section id="app" title="App">
       <Updates u={update} s={s} save={save} />
       <Row label="Shortcut" hint="Opens the panel, or stops a running task.">{() => <Shortcut value={s.shortcut} set={(shortcut) => void save({ shortcut })} />}</Row>
-      <Toggle label={windows ? 'Start with Windows' : 'Start when I log in'} on={s.startup} set={(startup) => void save({ startup })} />
+      <Toggle label="Start when I log in" on={s.startup} set={(startup) => void save({ startup })} />
       <Pick label="Appearance" value={s.theme} set={(theme) => void save({ theme })} options={[['system', 'Match the system'], ['light', 'Light'], ['dark', 'Dark']]} />
       <Pick label="Animations" value={s.motion} set={(motion) => void save({ motion })} options={[['on', 'On'], ['system', 'Match the system'], ['off', 'Off']]} />
       <Colour label="Accent colour" value={s.ink} set={(ink) => void save({ ink })} />

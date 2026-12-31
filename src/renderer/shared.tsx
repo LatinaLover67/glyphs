@@ -5,7 +5,7 @@ import type { AppState } from '../shared/state.ts';
 import { setMotion } from './still.ts';
 
 export const { bridge } = window;
-export const mac = bridge.platform === 'darwin', windows = bridge.platform === 'win32', wayland = bridge.wayland;
+export const mac = bridge.platform === 'darwin', wayland = bridge.wayland;
 
 /** Fire a call whose failure has nowhere better to go than the console. */
 export function send<K extends keyof Api>(channel: K, ...args: Parameters<Api[K]>): void {

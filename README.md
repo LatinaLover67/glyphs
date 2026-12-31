@@ -14,13 +14,16 @@ While it works, your requests and pictures of your screen go to Anthropic. Your 
 
 ## Build
 
-Needs Node 24, and Rust for the panel.
+On Windows it is a program in Rust with helpers in Blood:
 
 ```sh
 npm install
-npm start
-npm test
+node rust/build.mjs
+pwsh native/build.ps1
+npm run windows
 ```
+
+On macOS and Linux, `npm install` and `npm start` with Node 24.
 
 ## Code signing policy
 

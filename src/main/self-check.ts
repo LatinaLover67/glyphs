@@ -22,11 +22,7 @@ export async function selfCheck(dist: string): Promise<boolean> {
   const f = await startApp({ dist, dataDir: app.getPath('userData'), registerShortcut: false, hidden: true });
   await step('interface', async () => {
     for (let i = 0; i < 100; i++) {
-      const { page, program } = f.panel;
-      if (program) {
-        await Promise.race([f.panel.ready, new Promise((r) => setTimeout(r, 10_000))]);
-        if (f.panel.program && (await f.panel.program.ask<{ buttons: string[] } | undefined>('seen'))?.buttons) return 'ready, in Rust';
-      } else if (await page!.webContents.executeJavaScript(`!!document.querySelector('textarea')`).catch(() => false)) return 'ready';
+      if (await f.panel.win.webContents.executeJavaScript(`!!document.querySelector('textarea')`).catch(() => false)) return 'ready';
       await new Promise((r) => setTimeout(r, 50));
     }
     throw new Error('the panel did not appear');
@@ -38,8 +34,6 @@ export async function selfCheck(dist: string): Promise<boolean> {
     if (waits?.status === 'denied') throw new Error(waits.why);
     if (waits?.ask) return 'waits until you allow it';
     const windows = await f.input.windows();
-    // A Mac or a Linux desktop may really have none open.
-    if (!windows.length && process.platform === 'win32') throw new Error('no windows were listed');
     return `ready, ${windows.length} windows`;
   });
   await step('screen capture', async () => {
@@ -57,8 +51,7 @@ export async function selfCheck(dist: string): Promise<boolean> {
     return `ready, ${o.image.width}x${o.image.height}, ${o.elements.size} controls in front, picture after ${picture}, controls after ${controls}, one on the way ${passing}, at rest after ${rest}`;
   });
   await step('voice window', async () => {
-    if (!f.hears) await f.worker('voice');
-    else return `ready, ${(await f.hears.inputs()).length} microphones`;
+    await f.worker('voice');
     return 'ready';
   });
   await step('speech', async () => {

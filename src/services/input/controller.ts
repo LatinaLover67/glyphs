@@ -30,8 +30,6 @@ export interface ControllerDeps {
   settings: () => Settings;
   desktop: Desktop;
   hostPath: string;
-  /** The same in Blood, where there is one. */
-  helperPath?: string;
   onGlide: (to: Point, ms: number, label: string) => void;
   onPress: (at: Point, count: number, button: MouseButton) => void;
   /** Which of our windows the question of the desktop belongs to. Without one it may end up behind them. */
@@ -40,8 +38,6 @@ export interface ControllerDeps {
   stepAside: (points: Point[]) => Promise<Undo>;
   /** Process id of this app, to recognise our own windows. */
   ownPid: number;
-  /** The panel may be a program of its own. Its windows count as ours. */
-  panelPid?: () => number | undefined;
   /** Where the system asks the user first: what it gave us so that it does not ask every time. */
   token?: { get: () => string; set: (token: string) => void };
   /** Where the system only presses the keys of the user's keyboard, letters that are not on it go through the clipboard. `put` gives back what restores it. */
@@ -85,7 +81,7 @@ export class InputController extends EventEmitter<Events> implements InputPort {
 
   private start(): Promise<void> {
     if (this.ready) return this.ready;
-    const host = startHelper({ job: 'act', path: this.d.helperPath, hostPath: this.d.hostPath, args: [String(this.d.ownPid)], serviceName: 'Input control' });
+    const host = startHelper(this.d.hostPath, [String(this.d.ownPid)], 'Input control');
     this.host = host;
     this.ready = new Promise<void>((resolve, reject) => {
       host.onMessage((message) => {
@@ -335,8 +331,6 @@ export class InputController extends EventEmitter<Events> implements InputPort {
   async windows(): Promise<WindowInfo[]> {
     const r = await this.ask<WindowInfo[]>({ t: 'windows' }, 4000);
     if (!r.ok) return [];
-    const panel = this.d.panelPid?.();
-    if (panel) for (const w of r.value) if (w.pid === panel) w.pid = this.d.ownPid;
     const front = r.value.find((w) => w.focused);
     this.covered = Boolean(front?.full && front.pid !== this.d.ownPid);
     if (front && front.pid !== this.d.ownPid) this.lastExternal = front.id;

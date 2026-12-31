@@ -1,5 +1,5 @@
 # Runs Glyphs for real on every system. "[only app]" in the message of a commit runs a part of it:
-# app, wayland, packages, macs, panel, check, installer, helper or published.
+# app, wayland, packages, macs, panel, check, installer, setup or published.
 name: Test
 
 on:
@@ -130,44 +130,6 @@ jobs:
           (node scripts/pack.mjs && bash test/ci/packages.sh) > pack.txt 2>&1 || touch bad.txt
           node test/ci/report.mjs "Packages ${{ matrix.os }}" pack.txt
       - run: test ! -e bad.txt
-
-  windows:
-    if: ${{ !contains(github.event.head_commit.message, '[only ') || contains(github.event.head_commit.message, '[only app]') }}
-    runs-on: windows-latest
-    timeout-minutes: 20
-    defaults:
-      run:
-        shell: pwsh
-    steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
-        with:
-          node-version: 26
-      - run: |
-          npm ci --no-audit --no-fund
-          node node_modules/electron/install.js
-          node rust/build.mjs
-          if ($LASTEXITCODE) { exit 1 }
-      - name: End to end
-        run: |
-          $env:E2E_PANEL = 'rust'
-          try { Set-DisplayResolution -Width 1920 -Height 1080 -Force | Out-Null } catch { "resolution: $_" | Out-File e2e.txt -Encoding utf8 }
-          # A server has the microphone switched off. The pretend one counts as one, too.
-          foreach ($root in 'HKLM:', 'HKCU:') { foreach ($sub in '', '\NonPackaged') {
-            $key = "$root\SOFTWARE\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\microphone$sub"
-            New-Item $key -Force | Out-Null
-            Set-ItemProperty $key Value Allow
-          } }
-          # Everything runs as administrator there, and Glyphs keeps its hands off such windows. The test leaves that out.
-          $env:E2E_AS_ADMINISTRATOR = 'yes'
-          $env:GLYPHS_TRACE = '1'
-          powershell -NoProfile -ExecutionPolicy Bypass -File test/e2e/run.ps1 | Out-File e2e.txt -Append -Encoding utf8
-          $code = $LASTEXITCODE
-          Get-Content test/e2e/output/run.err.log -Tail 30 -ErrorAction Ignore | Out-File e2e.txt -Append -Encoding utf8
-          node test/ci/report.mjs "E2E windows" e2e.txt
-          exit $code
 
   wayland:
     if: ${{ !contains(github.event.head_commit.message, '[only ') || contains(github.event.head_commit.message, '[only wayland]') }}
@@ -638,67 +600,7 @@ jobs:
         if: always()
         run: if [ -e shots/seen.jpg ]; then node test/ci/report.mjs Seen shots/seen.jpg 12; fi
 
-  app:
-    needs: panel
-    if: ${{ !cancelled() && needs.panel.result != 'skipped' }}
-    strategy:
-      fail-fast: false
-      matrix:
-        panel: [rust, page]
-    runs-on: windows-2025
-    timeout-minutes: 20
-    defaults:
-      run:
-        shell: pwsh
-    env:
-      GLYPHS_PANEL: ${{ matrix.panel }}
-      # Without a value the parts in Rust see and hear.
-      GLYPHS_SENSES: ${{ matrix.panel == 'page' && 'page' || '' }}
-    steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
-        with:
-          node-version: 26
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: panel
-          path: rust/panel/target/release
-      - run: |
-          npm ci --no-audit --no-fund
-          node node_modules/electron/install.js
-      - name: End to end
-        run: |
-          try { Set-DisplayResolution -Width 1920 -Height 1080 -Force | Out-Null } catch { "resolution: $_" | Out-File e2e.txt -Encoding utf8 }
-          # A server has the microphone switched off. The pretend one counts as one, too.
-          foreach ($root in 'HKLM:', 'HKCU:') { foreach ($sub in '', '\NonPackaged') {
-            $key = "$root\SOFTWARE\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\microphone$sub"
-            New-Item $key -Force | Out-Null
-            Set-ItemProperty $key Value Allow
-          } }
-          $env:E2E_AS_ADMINISTRATOR = 'yes'
-          $env:GLYPHS_TRACE = '1'
-          $env:E2E_PANEL = '${{ matrix.panel }}'
-          powershell -NoProfile -ExecutionPolicy Bypass -File test/e2e/run.ps1 | Out-File e2e.txt -Append -Encoding utf8
-          $code = $LASTEXITCODE
-          Get-Content test/e2e/output/run.err.log -Tail 30 -ErrorAction Ignore | Out-File e2e.txt -Append -Encoding utf8
-          node test/ci/report.mjs "E2E ${{ matrix.panel }}" e2e.txt
-          Get-Process electron, glyphs-panel -ErrorAction Ignore | Stop-Process -Force
-          exit $code
-      - name: What the panel looked like
-        if: always()
-        run: |
-          powershell -NoProfile -File test/ci/looks.ps1
-          node test/ci/report.mjs "Looks ${{ matrix.panel }}" looks.jpg 20
-      - name: In the finished app
-        if: always()
-        run: |
-          node scripts/package.mjs *>&1 | Out-String | Set-Content app.txt
-          powershell -NoProfile -File test/ci/memory.ps1 *>&1 | Out-String | Add-Content app.txt
-          node test/ci/report.mjs "Memory ${{ matrix.panel }}" app.txt
-
-  # All of Glyphs in one program, with the helpers in Blood.
+  # All of Glyphs on Windows: one program, with the helpers in Blood.
   whole:
     needs: panel
     if: ${{ !cancelled() && (needs.panel.result != 'skipped' || contains(github.event.head_commit.message, '[only setup]')) }}
@@ -724,6 +626,8 @@ jobs:
           $panel = if (!(Test-Path rust\panel\target\release\glyphs-panel.exe)) { Start-Process node 'rust/build.mjs' -NoNewWindow -PassThru -RedirectStandardError panel.txt -RedirectStandardOutput panel-out.txt }
           pwsh -NoProfile -File native/build.ps1 *>&1 | Out-String -Width 400 | Set-Content build.txt
           if (!(Test-Path native\helper.exe)) { node test/ci/report.mjs Helpers build.txt; exit 1 }
+          & "$env:ProgramFiles\Windows Defender\MpCmdRun.exe" -Scan -ScanType 3 -File "$PWD\native\helper.exe" -DisableRemediation *>&1 | Out-String | Add-Content build.txt
+          node test/ci/report.mjs Helpers build.txt
           npm ci --ignore-scripts --no-audit --no-fund | Out-Null
           if ($panel) { $panel.WaitForExit() }
           if (!(Test-Path rust\panel\target\release\LICENSES.txt)) { node test/ci/report.mjs Panel panel.txt; exit 1 }
@@ -816,80 +720,6 @@ jobs:
       - name: What its window looked like
         if: always() && matrix.arch == 'x64'
         run: node test/ci/report.mjs Seen seen.png 14
-
-  helper:
-    if: ${{ !contains(github.event.head_commit.message, '[only ') || contains(github.event.head_commit.message, '[only helper]') }}
-    runs-on: windows-2025
-    timeout-minutes: 30
-    defaults:
-      run:
-        shell: pwsh
-    steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
-        with:
-          node-version: 26
-      - name: Build
-        run: |
-          pwsh -NoProfile -File native/build.ps1 *>&1 | Out-String -Width 400 | Set-Content build.txt
-          $code = $LASTEXITCODE
-          if (Test-Path native\helper.exe) {
-            & "$env:ProgramFiles\Windows Defender\MpCmdRun.exe" -Scan -ScanType 3 -File "$PWD\native\helper.exe" -DisableRemediation *>&1 | Out-String | Add-Content build.txt
-          }
-          node test/ci/report.mjs Build build.txt
-          exit $code
-      - name: Get the rest
-        run: |
-          npm ci --no-audit --no-fund
-          node node_modules/electron/install.js
-      - name: Old and new side by side
-        run: |
-          try { Set-DisplayResolution -Width 1920 -Height 1080 -Force | Out-Null } catch {}
-          node scripts/build.mjs --e2e
-          $env:GLYPHS_TRACE = '1'
-          $p = Start-Process node_modules\electron\dist\electron.exe -ArgumentList 'dist\helpers.cjs' -NoNewWindow -PassThru -RedirectStandardOutput side.txt -RedirectStandardError side-err.txt
-          $handle = $p.Handle # keeps the exit code readable
-          if (!$p.WaitForExit(240000)) { $p.Kill(); 'took too long' | Add-Content side.txt }
-          Get-Content side-err.txt | Select-Object -Last 12 | Add-Content side.txt
-          node test/ci/report.mjs "Side by side" side.txt
-          exit $p.ExitCode
-      # The way it is released: with the panel in Rust as well.
-      - name: The panel
-        if: ${{ !cancelled() && hashFiles('native/helper.exe') != '' }}
-        run: node rust/build.mjs
-      - name: In the finished app
-        if: ${{ !cancelled() && hashFiles('native/helper.exe') != '' }}
-        run: |
-          node scripts/package.mjs *>&1 | Out-String | Set-Content app.txt
-          $exe = 'release\Glyphs-win32-x64\resources\app.asar.unpacked\dist\helper.exe'
-          $said = '' | & $exe act | Out-String
-          "$exe says $said" | Add-Content app.txt
-          powershell -NoProfile -File test/ci/memory.ps1 *>&1 | Out-String | Add-Content app.txt
-          node test/ci/report.mjs "In the finished app" app.txt
-          if (!(Select-String release\Glyphs-win32-x64\resources\THIRD-PARTY-LICENSES.txt -Pattern 'Blood 0' -SimpleMatch -Quiet)) { exit 1 }
-          if ($said -notmatch 'ready') { exit 1 }
-      - name: End to end
-        if: ${{ !cancelled() && hashFiles('native/helper.exe') != '' }}
-        run: |
-          foreach ($root in 'HKLM:', 'HKCU:') { foreach ($sub in '', '\NonPackaged') {
-            $key = "$root\SOFTWARE\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\microphone$sub"
-            New-Item $key -Force | Out-Null
-            Set-ItemProperty $key Value Allow
-          } }
-          $env:E2E_AS_ADMINISTRATOR = 'yes'
-          $env:E2E_PANEL = 'rust'
-          $env:GLYPHS_TRACE = '1'
-          powershell -NoProfile -ExecutionPolicy Bypass -File test/e2e/run.ps1 | Out-File e2e.txt -Encoding utf8
-          $code = $LASTEXITCODE
-          # The backup would do the same work and look like a success.
-          $which = Get-Content test/e2e/output/run.err.log -ErrorAction Ignore | Select-String 'helper: '
-          $which | Select-Object -First 8 | Out-File e2e.txt -Append -Encoding utf8
-          if ($which -match 'ended' -or !($which -match 'act in Blood') -or !($which -match 'read in Blood')) { 'NOT ALL OF IT RAN IN BLOOD' | Out-File e2e.txt -Append -Encoding utf8; $code = 1 }
-          Get-Content test/e2e/output/run.err.log -Tail 14 -ErrorAction Ignore | Out-File e2e.txt -Append -Encoding utf8
-          node test/ci/report.mjs "E2E" e2e.txt
-          exit $code
 
   published-linux:
     if: contains(github.event.head_commit.message, '[only published]')

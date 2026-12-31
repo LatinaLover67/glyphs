@@ -649,7 +649,7 @@ impl View {
 
     fn inks(&mut self, to: &mut Layer, y: f32) {
         let text = look(self.dark).text;
-        for (i, (_, hex)) in INKS.iter().enumerate() {
+        for (i, (hex, _)) in INKS.iter().enumerate() {
             let (x, y) = (92.0 + 54.0 * (i % 5) as f32, y + 16.0 + 50.0 * (i / 5) as f32);
             let c = Rgba::parse(hex).unwrap_or(self.ink.1);
             let h = Hit::Ink(i);
@@ -707,7 +707,7 @@ impl View {
             x += b.w;
         }
         for (&(new, old, at), w) in all.iter().zip(&cells) {
-            let t = self.now - at;
+            let t = if still() { 9.0 } else { self.now - at };
             let (e, gone) = (ease(SETTLE, t / 0.24), ease(AWAY, t / 0.16));
             for (c, low, solid) in [(new, 12.0 * (1.0 - e), ease(OUT, t / 0.24)), (old, -12.0 * gone, 1.0 - gone)] {
                 if c != '\0' && solid > 0.0 {

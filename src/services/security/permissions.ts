@@ -61,8 +61,6 @@ export async function requestPermission(id: PermissionId): Promise<PermissionInf
       if (id === 'screen') await desktopCapturer.getSources({ types: ['screen'], thumbnailSize: { width: 1, height: 1 } }).catch(() => []);
       await shell.openExternal(`x-apple.systempreferences:com.apple.preference.security?${MAC_PANES[id]}`);
     }
-  } else if (process.platform === 'win32' && id === 'microphone') {
-    await shell.openExternal('ms-settings:privacy-microphone');
   }
   return listPermissions();
 }

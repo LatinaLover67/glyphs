@@ -76,7 +76,6 @@ export interface Api {
   /** Lets the chosen voice say a few words. */
   'voice:sample': () => void;
   /** The microphones, or null when the page finds them itself. */
-  'voice:inputs': () => { id: string; name: string }[] | null;
   /** Fetches Claude Code if needed, then opens Anthropic's page to sign in. How it goes is part of the state. */
   'claude:connect': () => void;
   'claude:cancel': () => void;

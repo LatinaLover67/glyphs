@@ -15,9 +15,9 @@ import { placeInSway } from './wayland/sway.ts';
 
 export const ORIGIN = 'app://glyphs';
 
-export type Role = 'panel' | 'overlay' | 'settings' | 'capture' | 'voice' | 'reader';
+export type Role = 'panel' | 'overlay' | 'settings' | 'capture' | 'voice';
 /** Hidden pages that do one job for the app. */
-export type WorkerRole = 'capture' | 'voice' | 'reader';
+export type WorkerRole = 'capture' | 'voice';
 
 export interface WindowPaths {
   uiPreload: string;
@@ -40,7 +40,7 @@ export class Roles {
 }
 
 function create(paths: WindowPaths, roles: Roles, role: Role, options: Electron.BrowserWindowConstructorOptions, hash = ''): BrowserWindow {
-  const worker = role === 'capture' || role === 'voice' || role === 'reader';
+  const worker = role === 'capture' || role === 'voice';
   const win = new BrowserWindow({
     show: false,
     ...options,

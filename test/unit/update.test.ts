@@ -4,7 +4,6 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, 
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
-import { openRemover } from '../../src/main/remove.ts';
 import { newer, Updater, type UpdaterOptions } from '../../src/services/update/updater.ts';
 import type { UpdateState } from '../../src/shared/state.ts';
 
@@ -115,16 +114,6 @@ test('a press while it is looking is not lost, and is not done twice', async () 
   await again;
   await new Promise((r) => setTimeout(r, 60));
   assert.deepEqual([u.state.status, ran.length], ['installing', 1]);
-});
-
-test('the uninstaller is opened, and without it the list of apps in Windows', async () => {
-  let instead = 0, forward = 0;
-  const f = (): void => { forward++; };
-  openRemover(process.execPath, () => { instead++; }, f)();
-  await new Promise((r) => setTimeout(r, 100));
-  assert.deepEqual([instead, forward], [0, 1]);
-  openRemover(join(temp, 'gone.exe'), () => { instead++; }, f)();
-  await until(() => instead === 1);
 });
 
 test('nothing newer, nothing published, nonsense, no connection', async () => {
