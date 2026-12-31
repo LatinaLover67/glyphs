@@ -84,37 +84,68 @@ const EFFECTS: [(&str, &str, &str); 6] =
 /// Hyprland blurs what lies behind every window that is see-through, and draws a border and a shadow around it. This
 /// switches it off for the windows of this program and for nothing else, and leaves the settings of the user alone.
 /// It also pins them: otherwise an app that fills the screen could cover them, and they would stay on one workspace.
-/// A pinned window gets every click in its place, so those that are only `drawn` first have to refuse them.
-pub fn plain_in_hypr(drawn: bool) {
+/// A pinned window gets every click in its place, however empty it is there, unless it lets them `through`.
+pub fn plain_in_hypr(through: bool) {
     if !is_hypr() {
         return;
     }
-    let all = hypr_json("clients").unwrap_or_default();
-    let own = all.as_array().into_iter().flatten().filter(|c| c["pid"].as_u64() == Some(std::process::id() as u64)).filter_map(|c| Some((c["address"].as_str()?, c["pinned"] == true)));
-    for (a, pinned) in own.filter(|(a, _)| a.strip_prefix("0x").is_some_and(|h| h.bytes().all(|b| b.is_ascii_hexdigit()))) {
-        let refuses = || {
-            ["hl.dsp.window.set_prop({ window = \"address:ADDR\", prop = \"no_focus\", value = \"1\" })", "setprop address:ADDR no_focus 1", "setprop address:ADDR nofocus 1"]
-                .iter()
-                .any(|w| hypr(&format!("dispatch {}", w.replace("ADDR", a))).is_some_and(|s| s.starts_with("ok")))
-        };
-        if !pinned && (!drawn || refuses()) {
-            let _ = [format!("dispatch hl.dsp.window.pin({{ window = \"address:{a}\", action = \"enable\" }})"), format!("dispatch pin address:{a}")].iter().any(|w| {
-                let said = hypr(w).unwrap_or_default();
-                if super::bus::tracing() && !said.starts_with("ok") {
-                    eprintln!("wayland: not pinned: {said}");
-                }
-                said.starts_with("ok")
-            });
+    for (a, pinned, _) in own() {
+        if lets(&a, through) && !pinned {
+            tell(&a, &["hl.dsp.window.pin({ window = \"address:ADDR\", action = \"enable\" })", "pin address:ADDR"]);
         }
         for (now, before, value) in EFFECTS {
             // Newer ones speak Lua, older ones have other names.
-            let _ = [
-                format!("dispatch hl.dsp.window.set_prop({{ window = \"address:{a}\", prop = \"{now}\", value = \"{value}\" }})"),
-                format!("dispatch setprop address:{a} {now} {value}"),
-                format!("dispatch setprop address:{a} {before} {value}"),
-            ]
-            .iter()
-            .any(|w| hypr(w).is_some_and(|s| s.starts_with("ok")));
+            let lua = format!("hl.dsp.window.set_prop({{ window = \"address:ADDR\", prop = \"{now}\", value = \"{value}\" }})");
+            tell(&a, &[&lua, &format!("setprop address:ADDR {now} {value}"), &format!("setprop address:ADDR {before} {value}")]);
         }
     }
+}
+
+/// The windows of this program: the address, whether it is pinned, and where it is.
+fn own() -> Vec<(String, bool, [f64; 4])> {
+    let all = hypr_json("clients").unwrap_or_default();
+    let mine = all.as_array().into_iter().flatten().filter(|c| c["pid"].as_u64() == Some(std::process::id() as u64));
+    mine.filter_map(|c| {
+        let a = c["address"].as_str().filter(|a| a.strip_prefix("0x").is_some_and(|h| h.bytes().all(|b| b.is_ascii_hexdigit())))?;
+        let n = |what: &str, i: usize| c[what][i].as_f64();
+        Some((a.to_owned(), c["pinned"] == true, [n("at", 0)?, n("at", 1)?, n("size", 0)?, n("size", 1)?]))
+    })
+    .collect()
+}
+
+/// The same in the words of different versions. True when it understood one of them.
+fn tell(a: &str, ways: &[&str]) -> bool {
+    let done = ways.iter().any(|w| hypr(&format!("dispatch {}", w.replace("ADDR", a))).is_some_and(|s| s.starts_with("ok")));
+    if !done && super::bus::tracing() {
+        eprintln!("wayland: Hyprland does not know {}", ways[0]);
+    }
+    done
+}
+
+fn lets(a: &str, through: bool) -> bool {
+    let v = through as u8;
+    let lua = format!("hl.dsp.window.set_prop({{ window = \"address:ADDR\", prop = \"no_focus\", value = \"{v}\" }})");
+    tell(a, &[&lua, &format!("setprop address:ADDR no_focus {v}"), &format!("setprop address:ADDR nofocus {v}")])
+}
+
+/// Whether the windows of this program take the mouse.
+pub fn through_in_hypr(on: bool) {
+    for (a, ..) in own() {
+        lets(&a, on);
+        // Only this makes it look again at what is below the mouse.
+        tell(&a, &["hl.dsp.window.alter_zorder({ mode = \"top\", window = \"address:ADDR\" })", "alterzorder top,address:ADDR"]);
+    }
+}
+
+/// How its places become those of the X server: so many times as much, and then so much further. `at` is a window of ours there.
+pub fn hypr_scale(at: [i32; 4]) -> Option<[f64; 3]> {
+    let [x, y, w, _] = own().first()?.2;
+    let k = at[2] as f64 / w.max(1.0);
+    Some([k, at[0] as f64 - x * k, at[1] as f64 - y * k])
+}
+
+/// Where the mouse is. The X server only knows while it is over a window of its own.
+pub fn hypr_mouse([k, x, y]: [f64; 3]) -> Option<(i32, i32)> {
+    let p = hypr_json("cursorpos")?;
+    Some(((p["x"].as_f64()? * k + x).round() as i32, (p["y"].as_f64()? * k + y).round() as i32))
 }

@@ -155,7 +155,6 @@ pub struct Shown {
     come: Shared,
     now: Option<Arc<Picture>>,
     kept: Option<Arc<Picture>>,
-    id: u32,
     area: Box2,
     size: (i32, i32),
     /// Those that are left out, and when that was looked after.
@@ -194,7 +193,7 @@ impl Shown {
             if let Some(e) = from.recv_timeout(PATIENCE).map_err(|_| "macOS did not begin to show the screen.")? {
                 return Err(e.into());
             }
-            let me = Shown { stream, _taker: taker, come, now: None, kept: None, id: of.id, area, size, out, looked: Instant::now(), unnamed: BTreeMap::new() };
+            let me = Shown { stream, _taker: taker, come, now: None, kept: None, area, size, out, looked: Instant::now(), unnamed: BTreeMap::new() };
             let end = Instant::now() + PATIENCE;
             while me.come.lock().unwrap().last.is_none() {
                 if Instant::now() > end {
@@ -217,31 +216,25 @@ impl Shown {
         if open.is_empty() {
             return;
         }
-        let Ok(content) = content() else { return };
-        // SAFETY: as above. It takes effect with one of the next pictures.
-        unsafe {
-            let Some(screen) = content.displays().iter().find(|d| d.displayID() == self.id) else { return };
-            let (filter, out) = filter(&content, &screen);
-            for p in open.difference(&out) {
+        // A new one may have windows a moment before macOS says whose they are.
+        let mut known = false;
+        for n in 0..4 {
+            if n > 0 {
+                std::thread::sleep(Duration::from_millis(100));
+            }
+            let Ok(content) = content() else { return };
+            // SAFETY: plain questions.
+            let named: BTreeSet<i32> = unsafe { content.applications().iter().map(|a| a.processID()).collect() };
+            known = !open.is_disjoint(&named);
+            if open.is_subset(&named) {
+                break;
+            }
+            for p in open.difference(&named) {
                 *self.unnamed.entry(*p).or_default() += 1;
             }
-            if open.is_disjoint(&out) {
-                return;
-            }
-            let (to, from) = mpsc::channel();
-            let then = RcBlock::new(move |_: *mut NSError| _ = to.send(()));
-            self.stream.updateContentFilter_completionHandler(&filter, Some(&then));
-            let _ = from.recv_timeout(Duration::from_secs(1));
-            self.out = out;
         }
-        // The one that is there still shows them.
-        self.come.lock().unwrap().new = false;
-        let end = Instant::now() + Duration::from_millis(300);
-        while !self.come.lock().unwrap().new && Instant::now() < end {
-            std::thread::sleep(Duration::from_millis(5));
-        }
-        // macOS 15 gives a new picture only when something moves. One that begins anew always has one.
-        if !self.come.lock().unwrap().new
+        // Told to leave out more, this one could still send pictures from before. The first of a new one is right.
+        if known
             && let Ok(mut next) = Shown::open(self.area)
         {
             (next.kept, next.unnamed) = (self.kept.take(), std::mem::take(&mut self.unnamed));

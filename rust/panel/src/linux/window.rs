@@ -160,6 +160,8 @@ struct Here {
     again: Vec<Instant>,
     /// Every click on it counts, however empty it is there. So it moves out of the way for as long as nothing may land on it.
     swallows: bool,
+    /// Hyprland does not care where a window is empty, so the mouse is asked for its place there. This is how it counts.
+    hypr: Option<[f64; 3]>,
 }
 
 /// GNOME and KDE look themselves where a window lets clicks through. The others rely on Xwayland for it, which says so since
@@ -212,7 +214,11 @@ impl Here {
             x.takes(*id, &self.boxes);
         }
         x.frame_through(*id, self.through || self.by_shape);
-        tiles::plain_in_hypr(false);
+        if tiles::is_hypr() {
+            tiles::plain_in_hypr(self.through);
+            let [l, t, r, b] = self.frame();
+            self.hypr = tiles::hypr_scale([l, t, r - l, b - t]).or(self.hypr);
+        }
         if tiles::is_sway() || self.swallows || x.place(*id).is_some_and(|p| (p.x, p.y) != self.at) {
             self.go_to();
         }
@@ -242,7 +248,9 @@ impl Stage for Here {
         self.x.as_ref().map(|(s, _)| s.free(x, y))
     }
     fn mouse(&self) -> Option<(i32, i32)> {
-        self.x.as_ref()?.0.pointer().map(|p| (p.0, p.1))
+        let p = self.x.as_ref()?.0.pointer()?;
+        // With a button down it is over the window that got the press, and the X server knows it better.
+        if let (Some(h), 0) = (self.hypr, p.2 & 0x100) { tiles::hypr_mouse(h) } else { Some((p.0, p.1)) }
     }
     fn pressed(&self) -> bool {
         self.x.as_ref().and_then(|x| x.0.pointer()).is_some_and(|p| p.2 & 0x100 != 0)
@@ -342,6 +350,10 @@ impl Stage for Here {
         if let Some((x, id)) = &self.x {
             if on { x.takes(*id, &[]) } else { x.takes_all(*id) }
             x.frame_through(*id, on);
+            x.flush();
+        }
+        if self.hypr.is_some() && self.wanted {
+            tiles::through_in_hypr(on);
         }
     }
     /// The X server does that by itself.
@@ -433,7 +445,7 @@ fn window(events: &ActiveEventLoop) -> Result<(Here, f32), String> {
     let win = if x.is_some() { Some(events.create_window(how).map_err(|e| e.to_string())?) } else { None };
     let x = x.and_then(|x| Some((x, number(win.as_ref()?)?)));
     let mut here = Here {
-        by_shape: x.is_none() || wayland(),
+        by_shape: x.is_none() || (wayland() && !tiles::is_hypr()),
         glass: x.as_ref().is_some_and(|(x, _)| !dull && x.property(x.root, "_KDE_NET_WM_BLUR_BEHIND_REGION").is_some()),
         win,
         x,
@@ -452,11 +464,11 @@ fn window(events: &ActiveEventLoop) -> Result<(Here, f32), String> {
         lifted: false,
         again: Vec::new(),
         swallows: false,
+        hypr: tiles::is_hypr().then_some([1.0, 0.0, 0.0]),
     };
     if here.by_shape {
         here.boxes(&[]);
-        // Hyprland does not ask Xwayland.
-        here.swallows = here.x.as_ref().is_some_and(|x| swallows(&x.0) || tiles::is_hypr());
+        here.swallows = here.x.as_ref().is_some_and(|x| swallows(&x.0));
     } else {
         here.through(true);
     }
@@ -625,7 +637,7 @@ impl ApplicationHandler<Wish> for Loop {
             ControlFlow::WaitUntil(Instant::now() + Duration::from_millis(6))
         } else if a.visible {
             // On X11 the mouse is asked for its place again and again. Elsewhere only the caret needs this.
-            ControlFlow::WaitUntil(Instant::now() + Duration::from_millis(if a.sys.by_shape { 90 } else { 30 }))
+            ControlFlow::WaitUntil(Instant::now() + Duration::from_millis(if a.sys.by_shape || a.sys.hypr.is_some() { 90 } else { 30 }))
         } else {
             ControlFlow::Wait
         });
