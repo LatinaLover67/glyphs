@@ -175,7 +175,7 @@ fn open_folders(window: isize) -> Result<Vec<PathBuf>> {
                 && let Ok(at) = w.LocationURL()
             {
                 let (mut path, mut n) = (vec![0u16; 2084], 2084u32);
-                if PathCreateFromUrlW(&HSTRING::from(at.to_string()), PWSTR(path.as_mut_ptr()), &mut n, 0).is_ok() {
+                if PathCreateFromUrlW(&HSTRING::from_wide(&at), PWSTR(path.as_mut_ptr()), &mut n, 0).is_ok() {
                     out.push(OsString::from_wide(&path[..n as usize]).into());
                 }
             }

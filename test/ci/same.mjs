@@ -227,7 +227,7 @@ for (const s of asked) {
 }
 const HAILS = ['', 'Hey Glyphs, ', 'hey, glyphs. Wake up! ', 'Um, ok glifs wake-up and ', 'Hi clips ', 'Glyphs: ', 'Hey glyphs wake up my ', 'glyphssomething '];
 for (const s of [...asked, 'stop', 'Stop it, please!', 'hold on a second', 'no no', "don't send it", 'Thank you.', '♪♪', '[Music]', '…', 'ok', '']) { for (const c of HAILS) put('heard', c + s); put('heard', `${s}, Glyphs.`); put('aloud', s); }
-for (let i = 0; i < 1500; i++) put('aloud', mix(roll(6) + 1, () => one([...asked, 'Dr. Who is 5 km away.', 'It is 20 °C, or 3.5 m², and 7x8 = 56', 'See https://www.example.com/a?b=1 or [notes](x.txt).', 'Press Ctrl+S\nor Cmd + Shift+ 4', 'summary.txt is done… 😀', 'at 9 a.m. on Friday', 'Привет', '“Fine,” said Mr. X; so it is', '10 ÷ 2 kg GB 5GB'])).join(one([' ', '. ', ', and ', '\n\n']))));
+for (let i = 0; i < 1500; i++) put('aloud', mix(roll(6) + 1, () => one([...asked, 'Dr. Who is 5 km away.', 'It is 20 °C, or 3.5 m², and 7x8 = 56', 'See https://www.example.com/a?b=1 or [notes](x.txt).', 'Press Ctrl+S\nor Cmd + Shift+ 4', 'summary.txt is done… 😀', 'at 9 a.m. on Friday', 'Привет', '“Fine,” said Mr. X; so it is', '10 ÷ 2 kg GB 5GB'])).join(one([' ', '. ', ', and ', '\n\n'])));
 // All names of sites and settings, and what is said the same way everywhere, in every kind of window.
 const names = [...new Set([...heard].flatMap((s) => s.split('|')).map((s) => s.replace('!', '')))].filter((s) => s.length < 90);
 for (const s of names) {

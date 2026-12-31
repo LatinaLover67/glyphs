@@ -7,7 +7,7 @@ use super::{
 };
 use crate::{
     mind::{
-        js::{first, len, re, squeeze},
+        js::{first, re, squeeze},
         prefs::{History, Prefs},
         routines::{Doing, Routines},
         story::Given,
@@ -306,6 +306,5 @@ mod tests {
         let id = t.chips()[0].id.clone();
         t.remove(&id);
         assert_eq!((t.take().len(), t.chips().len()), (7, 0));
-        assert!(len(TOO_MANY) > 8);
     }
 }

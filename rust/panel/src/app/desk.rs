@@ -146,7 +146,7 @@ impl Desk {
         a
     }
 
-    pub fn drop(&self, id: &str) {
+    pub fn forget(&self, id: &str) {
         let mut s = self.s.lock().unwrap();
         s.timers.drop(id);
         self.keep(&mut s, clock::now());
@@ -205,7 +205,7 @@ mod tests {
         assert_eq!((desk.said().len(), desk.soon()), (1, false));
         let id = desk.hear("remind me in 5 minutes to stretch").unwrap().id.unwrap();
         assert_eq!(load::<Vec<Timer>>(&d.join("timers.json")).unwrap().len(), 2);
-        desk.drop(&id);
+        desk.forget(&id);
         assert_eq!(Desk::open(&d, a).said().len(), 1);
         desk.stop();
         std::fs::remove_dir_all(d).unwrap();

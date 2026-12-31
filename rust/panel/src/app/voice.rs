@@ -938,7 +938,9 @@ fn write(a: &dyn Around, clip: Option<Result<Value, String>>, early: Option<Befo
 
 /// Reads it out: with the natural voice, or with the one of the system.
 fn read(a: &dyn Around, ask: &dyn Fn(&'static str, Value) -> bool, text: &str, rings: usize, n: u64, rate: f64, cut: &Cut) {
-    let system = |rings| drop(ask("speak", json!({ "text": text, "rate": rate, "rings": rings })));
+    let system = |rings| {
+        ask("speak", json!({ "text": text, "rate": rate, "rings": rings }));
+    };
     if text.is_empty() || !a.fits(text) {
         return system(rings);
     }

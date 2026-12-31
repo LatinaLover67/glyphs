@@ -9,6 +9,7 @@ pub mod engine;
 #[cfg(test)]
 mod engine_tests;
 pub mod eyes;
+pub mod given;
 pub mod hands;
 pub mod keep;
 pub mod key;
@@ -25,5 +26,8 @@ pub mod session;
 pub mod start;
 pub mod steps;
 pub mod trouble;
+pub mod updater;
 pub mod voice;
 pub mod web;
+#[cfg(windows)]
+pub mod wic;
