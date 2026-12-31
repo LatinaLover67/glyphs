@@ -79,13 +79,23 @@ const EFFECTS: [(&str, &str, &str); 6] =
 
 /// Hyprland blurs what lies behind every window that is see-through, and draws a border and a shadow around it. This
 /// switches it off for the windows of this program and for nothing else, and leaves the settings of the user alone.
+/// It also pins them: otherwise an app that fills the screen could cover them, and they would stay on one workspace.
 pub fn plain_in_hypr() {
     if !wayland() || hypr_path().is_none() {
         return;
     }
     let all = hypr_json("clients").unwrap_or_default();
-    let own = all.as_array().into_iter().flatten().filter(|c| c["pid"].as_u64() == Some(std::process::id() as u64)).filter_map(|c| c["address"].as_str());
-    for a in own.filter(|a| a.strip_prefix("0x").is_some_and(|h| h.bytes().all(|b| b.is_ascii_hexdigit()))) {
+    let own = all.as_array().into_iter().flatten().filter(|c| c["pid"].as_u64() == Some(std::process::id() as u64)).filter_map(|c| Some((c["address"].as_str()?, c["pinned"] == true)));
+    for (a, pinned) in own.filter(|(a, _)| a.strip_prefix("0x").is_some_and(|h| h.bytes().all(|b| b.is_ascii_hexdigit()))) {
+        if !pinned {
+            let _ = [format!("dispatch hl.dsp.window.pin({{ window = \"address:{a}\", action = \"enable\" }})"), format!("dispatch pin address:{a}")].iter().any(|w| {
+                let said = hypr(w).unwrap_or_default();
+                if super::bus::tracing() && !said.starts_with("ok") {
+                    eprintln!("wayland: not pinned: {said}");
+                }
+                said.starts_with("ok")
+            });
+        }
         for (now, before, value) in EFFECTS {
             // Newer ones speak Lua, older ones have other names.
             let _ = [

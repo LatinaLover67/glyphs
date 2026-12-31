@@ -25,6 +25,7 @@ const events = [];
 let bench;
 async function openBench() {
   bench = open();
+  bench.on('exit', (code, signal) => errors.push(`the test bench ended with ${code ?? signal}`));
   lines(bench, (l) => l.startsWith('{') && events.push(JSON.parse(l)));
   return (await until('test bench', () => last('ready'), 20_000)).data;
 }
@@ -267,8 +268,8 @@ await check('refuses to type into a password field', async () => {
 await check('scrolls and uses shortcuts', async () => {
   await task('Look through the list',
     async (m) => {
-      const d = await findDot(m), k = d.w / m.seen.view.width; // The list is 200 pixels below the square.
-      return { text: 'Scroll down.', calls: [['scroll', { x: ((d.x - 300 * k) / d.w) * 1000, y: ((d.y + 200 * k) / d.h) * 1000, direction: 'down', amount: 6 }]] };
+      const d = await findDot(m), k = d.w / m.seen.view.width; // The list is below the square, and on a small Mac not much of it above the Dock.
+      return { text: 'Scroll down.', calls: [['scroll', { x: ((d.x - 300 * k) / d.w) * 1000, y: ((d.y + (process.platform === 'darwin' && (await ask('screens'))[0].pixels.height < 900 ? 130 : 200) * k) / d.h) * 1000, direction: 'down', amount: 6 }]] };
     },
     () => ({ calls: [['click', { called: 'To' }], ['press_keys', { keys: [process.platform === 'darwin' ? 'cmd+a' : 'ctrl+a', 'delete'] }]] }), () => ({ text: 'Done.' }));
   await idle();
@@ -308,7 +309,9 @@ await check('a key press takes control at once, mid-word; Hand back resumes', as
   await until('typing', () => count('body') > start + 25);
   const t = Date.now();
   const presses = await insist('key shift');
-  const took = Date.now() - t, at = count('body');
+  const took = Date.now() - t;
+  await sleep(80); // what was typed before that is still on its way
+  const at = count('body');
   await sleep(350);
   assert.ok(count('body') - at <= 2, `${count('body') - at} more characters arrived`);
   await save('panel-you-have-control');
@@ -414,6 +417,7 @@ await check('a part that is ended comes back', async () => {
 });
 await check('draws on the screen to teach', async () => {
   await set({ privacy: { visibleInRecordings: true } });
+  let after;
   await task('Show me how to send this', async (m) => {
     const d = await findDot(m), k = d.w / m.seen.view.width, at = (x, y, w, h) => ({ x: ((d.x + x * k) / d.w) * 1000, y: ((d.y + y * k) / d.h) * 1000, width: ((w * k) / d.w) * 1000, height: ((h * k) / d.h) * 1000 });
     return { text: 'Show where to send it.', calls: [
@@ -421,12 +425,13 @@ await check('draws on the screen to teach', async () => {
       ['draw', { shapes: [{ kind: 'box', ...at(-680, -398, 740, 34), label: 'Who it goes to' }, { kind: 'circle', ...at(-680, -70, 190, 42), label: 'Press this when you are ready' }] }],
       ['wait', { seconds: 2 }],
     ] };
-  }, () => ({ text: 'Want me to send it for you?' }));
+  }, (m) => { after = m; return { text: 'Want me to send it for you?' }; });
   await until('the drawing', async () => /Wait/.test((await state()).status));
   await sleep(1300);
-  await person(`shot ${join(shots, 'desktop-teaching.jpg')}`);
-  const { orange } = await person(`look ${join(shots, 'desktop-teaching.jpg')}`);
+  // The newest GNOME cannot save one in a container. What Claude gets comes from the desktop as well, and shows it now.
+  const taken = await person(`shot ${join(shots, 'desktop-teaching.jpg')}`).then(() => true, (e) => { if (wayland !== 'gnome') throw e; });
   await idle();
+  const { orange } = taken ? await person(`look ${join(shots, 'desktop-teaching.jpg')}`) : await seen(after);
   assert.equal(await lastText(), 'Want me to send it for you?');
   if (errors.some((l) => /nothing can be shown here/.test(l))) return 'an older Xwayland, where every click would land on it';
   assert.ok(orange > 300, `only ${orange} orange pixels on the screen`);

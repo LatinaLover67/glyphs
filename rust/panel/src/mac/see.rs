@@ -156,6 +156,7 @@ pub struct Shown {
     now: Option<Arc<Picture>>,
     kept: Option<Arc<Picture>>,
     id: u32,
+    area: Box2,
     size: (i32, i32),
     /// Those that are left out, and when that was looked after.
     out: BTreeSet<i32>,
@@ -193,7 +194,7 @@ impl Shown {
             if let Some(e) = from.recv_timeout(PATIENCE).map_err(|_| "macOS did not begin to show the screen.")? {
                 return Err(e.into());
             }
-            let me = Shown { stream, _taker: taker, come, now: None, kept: None, id: of.id, size, out, looked: Instant::now(), unnamed: BTreeMap::new() };
+            let me = Shown { stream, _taker: taker, come, now: None, kept: None, id: of.id, area, size, out, looked: Instant::now(), unnamed: BTreeMap::new() };
             let end = Instant::now() + PATIENCE;
             while me.come.lock().unwrap().last.is_none() {
                 if Instant::now() > end {
@@ -238,6 +239,13 @@ impl Shown {
         let end = Instant::now() + Duration::from_millis(300);
         while !self.come.lock().unwrap().new && Instant::now() < end {
             std::thread::sleep(Duration::from_millis(5));
+        }
+        // macOS 15 gives a new picture only when something moves. One that begins anew always has one.
+        if !self.come.lock().unwrap().new
+            && let Ok(mut next) = Shown::open(self.area)
+        {
+            (next.kept, next.unnamed) = (self.kept.take(), std::mem::take(&mut self.unnamed));
+            *self = next;
         }
     }
 }
