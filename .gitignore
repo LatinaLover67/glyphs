@@ -24,5 +24,6 @@ native/.blood/
 target/
 /rust/*/font.ttf
 /rust/*/OFL.txt
-/rust/install/icon.png
+/rust/*/icon.png
+/rust/panel/privacy.txt
 /shots/

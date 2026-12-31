@@ -1,6 +1,5 @@
 import { createContext, useContext, useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
-import { learn } from '../../services/agent/lessons.ts';
 import { APP_NAME } from '../../shared/brand.ts';
 import type { DisplayInfo, Known, Planned, PermissionInfo } from '../../shared/ipc.ts';
 import { CATEGORY_LABEL, VOICES, type Settings } from '../../shared/settings.ts';
@@ -8,12 +7,12 @@ import { clock, updateWaits, type ClaudeState, type LocalState, type SpeakerStat
 import { TALK_KEY, talkKey, talkKeyName } from '../../shared/talk.ts';
 import { Menu, type Choice } from '../menu.tsx';
 import { shake } from '../motion.tsx';
-import { bridge, Icon, mac, send, useAppState, useSettings, windows } from '../shared.tsx';
+import { bridge, Icon, mac, send, useAppState, useSettings } from '../shared.tsx';
 
 type Save = (patch: unknown) => Promise<void>;
 interface Props { s: Settings; save: Save }
 
-const SECTIONS = [['model', 'Claude'], ['teach', 'Teach'], ['voice', 'Voice'], ['control', 'Control'], ['privacy', 'Privacy'], ['app', 'App']] as const;
+const SECTIONS = [['model', 'Claude'], ['voice', 'Voice'], ['control', 'Control'], ['privacy', 'Privacy'], ['app', 'App']] as const;
 
 /** The place that was asked for last. A fold with that name opens by itself. */
 const Asked = createContext<{ id: string } | null>(null);
@@ -120,40 +119,6 @@ function Model({ claude, s, save }: { claude: ClaudeState } & Props) {
   );
 }
 
-function Teach({ s, save }: Props) {
-  const [when, setWhen] = useState('');
-  const [then, setThen] = useState('');
-  const first = useRef<HTMLInputElement>(null), second = useRef<HTMLInputElement>(null);
-  const add = (): void => {
-    if (!then.trim()) {
-      shake(second.current);
-      return second.current?.focus();
-    }
-    void save({ lessons: learn(s.lessons, { when: when.trim(), then: then.trim() }) });
-    setWhen('');
-    setThen('');
-    first.current?.focus();
-  };
-  return (
-    <Section id="teach" title="Teach">
-      <p className="lead">You can also just say it: “When I say homework, open Google Classroom.” Leave the first field empty for something it should always do.</p>
-      {s.lessons.map((l, i) => (
-        <div className="field lesson" key={`${l.when}|${l.then}`}>
-          <div><strong>{l.when ? `“${l.when}”` : 'Always'}</strong><p>{l.then}</p></div>
-          <div className="control"><button className="quiet" aria-label={`Forget ${l.when || l.then}`} onClick={() => void save({ lessons: s.lessons.filter((_, n) => n !== i) })}>Forget</button></div>
-        </div>
-      ))}
-      <form className="teach" onSubmit={(e) => { e.preventDefault(); add(); }}>
-        <div><label htmlFor="when">When I say</label><input id="when" ref={first} maxLength={120} value={when} placeholder="homework" onChange={(e) => setWhen(e.target.value)} /></div>
-        <div><label htmlFor="then">Do this</label><input id="then" ref={second} maxLength={500} value={then} placeholder="open Google Classroom" onChange={(e) => setThen(e.target.value)} /></div>
-        <button className="primary">Teach</button>
-      </form>
-      <Memory s={s} save={save} />
-      <Timed />
-    </Section>
-  );
-}
-
 /** Reminders and what it will do by itself at a certain time. */
 function Timed() {
   const [list, setList] = useState<Planned[]>([]);
@@ -176,7 +141,7 @@ function Timed() {
   );
 }
 
-/** Tasks it does without asking Claude for every step. */
+/** What was said to be remembered, and tasks it does without asking Claude for every step. */
 function Memory({ s, save }: Props) {
   const [list, setList] = useState<Known[]>([]);
   useEffect(() => {
@@ -186,18 +151,25 @@ function Memory({ s, save }: Props) {
     return () => window.removeEventListener('focus', load);
   }, []);
   const forget = (ask?: string): void => void bridge.call('memory:forget', ask).then(setList);
+  const many = s.lessons.length + list.length;
   return (
     <>
       <Toggle label="Remember tasks that worked" hint="It does them again right away, and asks Claude only when something on the screen is different. Kept on this computer." on={s.remember} set={(remember) => void save({ remember })} />
-      {list.length > 0 && (
-        <Fold id="memory" title="Remembered tasks" now={list.length}>
+      {many > 0 && (
+        <Fold id="memory" title="What it remembers" now={many}>
+          {s.lessons.map((l, i) => (
+            <div className="field lesson" key={`${l.when}|${l.then}`}>
+              <div><strong>{l.when ? `“${l.when}”` : 'Always'}</strong><p>{l.then}</p></div>
+              <div className="control"><button className="quiet" aria-label={`Forget ${l.when || l.then}`} onClick={() => void save({ lessons: s.lessons.filter((_, n) => n !== i) })}>Forget</button></div>
+            </div>
+          ))}
           {list.map((r) => (
             <div className="field lesson" key={r.ask}>
               <div><strong>{r.ask[0]!.toUpperCase() + r.ask.slice(1)}</strong><p>{r.steps.join(', ')}</p></div>
               <div className="control"><button className="quiet" aria-label={`Forget ${r.ask}`} onClick={() => forget(r.ask)}>Forget</button></div>
             </div>
           ))}
-          {list.length > 1 && <div className="field"><div><strong>All of them</strong></div><div className="control"><button className="quiet" onClick={() => forget()}>Forget all</button></div></div>}
+          {list.length > 1 && <div className="field"><div><strong>All tasks that worked</strong></div><div className="control"><button className="quiet" onClick={() => forget()}>Forget all</button></div></div>}
         </Fold>
       )}
     </>
@@ -258,9 +230,10 @@ const comes = ({ status, done, total, error }: SpeakerState): string =>
     : error || (status === 'downloading' || done ? `${mb(done)} of ${mb(total)} are here. Until then the voice of the system speaks.` : `Comes by itself, ${mb(total)}, once voice is set up. Until then the voice of the system speaks.`);
 
 function Voice({ s, save, local, speaker }: Props & { local: LocalState; speaker: SpeakerState }) {
-  const [mics, setMics] = useState<MediaDeviceInfo[]>([]);
+  const [mics, setMics] = useState<{ id: string; name: string }[]>([]);
   useEffect(() => {
-    void navigator.mediaDevices.enumerateDevices().then((d) => setMics(d.filter((x) => x.kind === 'audioinput' && x.deviceId && !['default', 'communications'].includes(x.deviceId))));
+    void navigator.mediaDevices.enumerateDevices().then((all) => setMics(all
+      .filter((x) => x.kind === 'audioinput' && x.deviceId && !['default', 'communications'].includes(x.deviceId)).map((x) => ({ id: x.deviceId, name: x.label }))));
   }, []);
   const v = s.voice;
   const set = (voice: Partial<Settings['voice']>): void => void save({ voice });
@@ -271,11 +244,11 @@ function Voice({ s, save, local, speaker }: Props & { local: LocalState; speaker
       <Toggle label={`Come when I say “Hey ${APP_NAME}, wake up”`} hint={`Only while it is in the ${mac ? 'menu bar' : 'system tray'}. The microphone stays open there to listen for it, and nothing leaves this computer.`} on={v.wake} set={(wake) => set({ wake })} />
       <Pick label="Speak aloud" value={v.speak} set={(speak) => set({ speak })} options={[['off', 'Never'], ['answers', 'Answers and questions'], ['everything', 'Everything it says']]} />
       {v.speak !== 'off' && (
-        <Pick<string> label="Voice" hint={v.who === 'system' ? undefined : comes(speaker)} value={v.who} options={[...VOICES, ['system', mac ? 'The one of this Mac' : windows ? 'The one of Windows' : 'The one of the system']]}
+        <Pick<string> label="Voice" hint={v.who === 'system' ? undefined : comes(speaker)} value={v.who} options={[...VOICES, ['system', mac ? 'The one of this Mac' : 'The one of the system']]}
           set={(who) => void save({ voice: { who } }).then(() => { if (speaker.status === 'ready' || who === 'system') send('voice:sample'); })} />
       )}
       <Fold title="More">
-        <Pick label="Microphone" value={v.microphone} set={(microphone) => set({ microphone })} options={[['', 'System default'], ...mics.map((m, i) => [m.deviceId, m.label || `Microphone ${i + 1}`] as const)]} />
+        <Pick label="Microphone" value={v.microphone} set={(microphone) => set({ microphone })} options={[['', 'System default'], ...mics.map((m, i) => [m.id, m.name || `Microphone ${i + 1}`] as const)]} />
         <Pick<string> label="Language" hint="Choosing yours avoids mix-ups in short sentences." value={v.language} set={(language) => set({ language })} options={LANGUAGES} />
         <Toggle label="Reduce background noise" hint="Try without it if words go missing." on={v.noise} set={(noise) => set({ noise })} />
         <Toggle label="Captions while I speak" on={v.liveCaptions} set={(liveCaptions) => set({ liveCaptions })} />
@@ -307,6 +280,7 @@ function Control({ s, save }: Props) {
         {asks.map(([c, v]) => <Toggle key={c} label={CATEGORY_LABEL[c]} on={v === 'ask'} set={(ask) => void save({ approvals: { [c]: ask ? 'ask' : 'allow' } })} />)}
         <Row label="Payments, passwords and card details">{() => <span className="fixed">Always asks</span>}</Row>
       </Fold>
+      <Timed />
       <Fold title="More">
         <Pick label="Screen" value={s.capture.display} set={(display) => see({ display })}
           options={[['auto', 'Follow the active window'], ...displays.map((d) => [d.id, `${d.label}${d.primary ? ' (main)' : ''}`] as const)]} />
@@ -329,6 +303,7 @@ function Privacy({ s, save }: Props) {
       </Row>
       <Pick label="Keep a history on this computer" value={p.history} set={(history) => set({ history })} options={[['off', 'Off'], ['1d', '1 day'], ['7d', '7 days'], ['30d', '30 days']]} />
       {p.history !== 'off' && <Toggle label="Include screenshots" on={p.keepScreenshots} set={(keepScreenshots) => set({ keepScreenshots })} />}
+      <Memory s={s} save={save} />
       <Permissions />
       <Fold title="More">
         <div className="field"><div><strong>History folder</strong><p>Also notes why Claude could not answer, without anything you said.</p></div><div className="control"><button className="quiet" onClick={() => send('history:open')}>Open</button><button className="quiet" onClick={() => send('history:clear')}>Delete all</button></div></div>
@@ -358,7 +333,7 @@ const Allowed = ({ list, set }: { list: PermissionInfo[]; set: (list: Permission
     <div><strong>{p.title}</strong><p>{p.why}</p></div>
     <div className="control">
       <span className={`fixed ${p.status === 'granted' ? 'good' : p.status === 'denied' ? 'bad' : ''}`}>{STATUS[p.status]}</span>
-      {(p.ask || ((p.status === 'denied' || p.status === 'unknown') && (mac || windows))) && <button className="quiet" onClick={() => void bridge.call('permissions:request', p.id).then(set)}>{p.ask ?? (mac ? 'Allow' : 'Open system settings')}</button>}
+      {(p.ask || ((p.status === 'denied' || p.status === 'unknown') && mac)) && <button className="quiet" onClick={() => void bridge.call('permissions:request', p.id).then(set)}>{p.ask ?? (mac ? 'Allow' : 'Open system settings')}</button>}
     </div>
   </div>
 ));
@@ -368,7 +343,6 @@ function Permissions() {
   return (
     <Fold id="permissions" title="Permissions" now={!list.length ? '' : list.some((p) => p.status === 'denied') ? <span className="bad">Something is missing</span> : 'All fine'}>
       <Allowed list={list} set={setList} />
-      {windows && <p className="lead">{APP_NAME} cannot control windows that run as administrator. Windows does not allow it.</p>}
     </Fold>
   );
 }
@@ -397,7 +371,7 @@ function Shortcut({ value, set }: { value: string; set: (v: string) => void }) {
   );
 }
 
-/** The installer offers the same ones: scripts/setup/window.xaml. */
+/** The parts in Rust offer the same ones: rust/panel/src/page.rs. */
 const INKS = [
   ['#8b3dff', 'Purple'], ['#5b5bff', 'Indigo'], ['#0a7cff', 'Blue'], ['#00b8d9', 'Cyan'], ['#00b86b', 'Green'], ['#ffc400', 'Yellow'],
   ['#ff4f00', 'Orange'], ['#f5222d', 'Red'], ['#ff5ca8', 'Pink'], ['#e5006d', 'Magenta'],
@@ -454,10 +428,8 @@ function Updates({ u: { status, version, next, done, total, error, checked, byHa
   );
 }
 
-/** Windows has an uninstaller with a window of its own. Elsewhere it is asked here. */
 function Uninstall() {
   const [sure, setSure] = useState(false);
-  if (windows) return <div className="field"><div><strong>Uninstall {APP_NAME}</strong><p>Asks you once more first, and whether your settings should go, too.</p></div><div className="control"><button className="quiet" onClick={() => send('app:uninstall')}>Uninstall</button></div></div>;
   return (
     <div className="field remove" key={String(sure)}>
       <div>
@@ -482,7 +454,7 @@ function AppSection({ s, save, update, installed }: Props & { update: UpdateStat
     <Section id="app" title="App">
       <Updates u={update} s={s} save={save} />
       <Row label="Shortcut" hint="Opens the panel, or stops a running task.">{() => <Shortcut value={s.shortcut} set={(shortcut) => void save({ shortcut })} />}</Row>
-      <Toggle label={windows ? 'Start with Windows' : 'Start when I log in'} on={s.startup} set={(startup) => void save({ startup })} />
+      <Toggle label="Start when I log in" on={s.startup} set={(startup) => void save({ startup })} />
       <Pick label="Appearance" value={s.theme} set={(theme) => void save({ theme })} options={[['system', 'Match the system'], ['light', 'Light'], ['dark', 'Dark']]} />
       <Pick label="Animations" value={s.motion} set={(motion) => void save({ motion })} options={[['on', 'On'], ['system', 'Match the system'], ['off', 'Off']]} />
       <Colour label="Accent colour" value={s.ink} set={(ink) => void save({ ink })} />
@@ -604,7 +576,6 @@ function App() {
       </header>
       <main ref={page} onScroll={onScroll}>
         <Model claude={state.claude} s={s} save={save} />
-        <Teach s={s} save={save} />
         <Voice s={s} save={save} local={state.local} speaker={state.speaker} />
         <Control s={s} save={save} />
         <Privacy s={s} save={save} />

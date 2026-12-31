@@ -147,9 +147,22 @@ impl Layer {
     }
 
     pub fn round_gradient(&mut self, r: Rect, radius: f32, from: (f32, f32), to: (f32, f32), stops: &[(f32, Rgba)]) {
-        if let (Some(p), Some(shader)) = (rounded(r, [radius; 4]), Self::gradient(from, to, stops)) {
+        if let Some(p) = rounded(r, [radius; 4]) {
+            self.path_gradient(&p, from, to, stops);
+        }
+    }
+
+    pub fn path_gradient(&mut self, p: &Path, from: (f32, f32), to: (f32, f32), stops: &[(f32, Rgba)]) {
+        if let Some(shader) = Self::gradient(from, to, stops) {
             let at = self.at();
-            self.px.fill_path(&p, &Paint { shader, anti_alias: true, ..Paint::default() }, FillRule::Winding, at, None);
+            self.px.fill_path(p, &Paint { shader, anti_alias: true, ..Paint::default() }, FillRule::Winding, at, None);
+        }
+    }
+
+    pub fn line_gradient(&mut self, p: &Path, width: f32, from: (f32, f32), to: (f32, f32), stops: &[(f32, Rgba)]) {
+        if let Some(shader) = Self::gradient(from, to, stops) {
+            let at = self.at();
+            self.px.stroke_path(p, &Paint { shader, anti_alias: true, ..Paint::default() }, &Stroke { width, ..Stroke::default() }, at, None);
         }
     }
 
@@ -186,6 +199,30 @@ impl Layer {
             let s = size / 20.0;
             self.line(&p, 1.6, c, Transform::from_scale(s, s).post_translate(x, y));
         }
+    }
+
+    /// The same, turned around its middle.
+    pub fn icon_turned(&mut self, d: &str, x: f32, y: f32, size: f32, degrees: f32, c: Rgba) {
+        if let Some(p) = icon(d) {
+            let s = size / 20.0;
+            self.line(&p, 1.6, c, Transform::from_rotate_at(degrees, 10.0, 10.0).post_scale(s, s).post_translate(x, y));
+        }
+    }
+
+    /// Makes a hole with round corners.
+    pub fn erase(&mut self, r: Rect, radius: f32) {
+        if let Some(p) = rounded(r, [radius; 4]) {
+            let paint = Paint { blend_mode: tiny_skia::BlendMode::DestinationOut, anti_alias: true, ..Paint::default() };
+            let at = self.at();
+            self.px.fill_path(&p, &paint, FillRule::Winding, at, None);
+        }
+    }
+
+    /// A part of it, as a picture of its own.
+    pub fn part(&self, r: Rect) -> Layer {
+        let mut out = Layer::new(r.w, r.h, self.k);
+        out.put(&self.px, -r.x, -r.y, 1.0);
+        out
     }
 
     pub fn wipe(&mut self, r: Rect) {
@@ -344,7 +381,7 @@ pub fn photo(url: &str) -> Option<Pixmap> {
     Some(p)
 }
 
-fn from_base64(s: &str) -> Option<Vec<u8>> {
+pub fn from_base64(s: &str) -> Option<Vec<u8>> {
     let mut out = Vec::with_capacity(s.len() / 4 * 3);
     let (mut bits, mut n) = (0u32, 0);
     for c in s.bytes().take_while(|&c| c != b'=') {
@@ -462,7 +499,7 @@ mod tests {
 
     #[test]
     fn every_icon_can_be_drawn() {
-        for d in crate::panel::ICONS {
+        for d in crate::look::ICONS {
             assert!(icon(d).is_some(), "{d}");
         }
     }

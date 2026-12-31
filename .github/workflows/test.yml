@@ -1,5 +1,5 @@
 # Runs Glyphs for real on every system. "[only app]" in the message of a commit runs a part of it:
-# app, wayland, packages, macs, panel, installer, helper or published.
+# app, wayland, packages, macs, panel, check, installer, setup or published.
 name: Test
 
 on:
@@ -130,44 +130,6 @@ jobs:
           (node scripts/pack.mjs && bash test/ci/packages.sh) > pack.txt 2>&1 || touch bad.txt
           node test/ci/report.mjs "Packages ${{ matrix.os }}" pack.txt
       - run: test ! -e bad.txt
-
-  windows:
-    if: ${{ !contains(github.event.head_commit.message, '[only ') || contains(github.event.head_commit.message, '[only app]') }}
-    runs-on: windows-latest
-    timeout-minutes: 20
-    defaults:
-      run:
-        shell: pwsh
-    steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
-        with:
-          node-version: 26
-      - run: |
-          npm ci --no-audit --no-fund
-          node node_modules/electron/install.js
-          node rust/build.mjs
-          if ($LASTEXITCODE) { exit 1 }
-      - name: End to end
-        run: |
-          $env:E2E_PANEL = 'rust'
-          try { Set-DisplayResolution -Width 1920 -Height 1080 -Force | Out-Null } catch { "resolution: $_" | Out-File e2e.txt -Encoding utf8 }
-          # A server has the microphone switched off. The pretend one counts as one, too.
-          foreach ($root in 'HKLM:', 'HKCU:') { foreach ($sub in '', '\NonPackaged') {
-            $key = "$root\SOFTWARE\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\microphone$sub"
-            New-Item $key -Force | Out-Null
-            Set-ItemProperty $key Value Allow
-          } }
-          # Everything runs as administrator there, and Glyphs keeps its hands off such windows. The test leaves that out.
-          $env:E2E_AS_ADMINISTRATOR = 'yes'
-          $env:GLYPHS_TRACE = '1'
-          powershell -NoProfile -ExecutionPolicy Bypass -File test/e2e/run.ps1 | Out-File e2e.txt -Append -Encoding utf8
-          $code = $LASTEXITCODE
-          Get-Content test/e2e/output/run.err.log -Tail 30 -ErrorAction Ignore | Out-File e2e.txt -Append -Encoding utf8
-          node test/ci/report.mjs "E2E windows" e2e.txt
-          exit $code
 
   wayland:
     if: ${{ !contains(github.event.head_commit.message, '[only ') || contains(github.event.head_commit.message, '[only wayland]') }}
@@ -413,6 +375,62 @@ jobs:
           node test/ci/report.mjs "Installs ${{ matrix.on }} ${{ matrix.kind }} ${{ matrix.arch }}" /tmp/said.txt
           test ! -e bad.txt
 
+  # Only whether it compiles, for both systems on one machine, and what its own tests say. For work in between.
+  check:
+    if: contains(github.event.head_commit.message, '[only check]')
+    strategy:
+      fail-fast: false
+      matrix:
+        for: [Windows, Linux]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: 26
+      - env:
+          CARGO_TERM_COLOR: never
+        run: |
+          node rust/build.mjs --only-font
+          cd rust/panel; cargo generate-lockfile > /dev/null 2>&1
+          tidy() { grep -vE '^ *(Compiling|Downloaded|Downloading|Updating|Locking|Adding|Checking) |^test .* ok$' "$1" > "$1.short" || true; (cd ../.. && node test/ci/report.mjs "$2" "rust/panel/$1.short"); }
+          if [ ${{ matrix.for }} = Windows ]; then
+            rustup target add x86_64-pc-windows-msvc > /dev/null 2>&1
+            cargo clippy --target x86_64-pc-windows-msvc --all-targets --message-format short -- -D warnings > w.txt 2>&1 || touch bad
+            tidy w.txt "For Windows"
+          else
+            cargo clippy --all-targets --message-format short -- -D warnings > c.txt 2>&1 || touch bad
+            tidy c.txt "For Linux"
+            cargo test > l.txt 2>&1 || touch bad
+            tidy l.txt "Its tests"
+            (cd ../..; npm ci --ignore-scripts --no-audit --no-fund > /dev/null 2>&1)
+            if cargo build > /dev/null 2>&1; then (cd ../..; node test/ci/same.mjs rust/panel/target/debug/glyphs-panel > same.txt 2>&1 || touch rust/panel/bad; node test/ci/report.mjs "Same rules" same.txt); fi
+          fi
+          test ! -e bad
+      # Every page of the installer, light and dark.
+      - name: The installer
+        if: always() && matrix.for == 'Linux'
+        run: |
+          exe=rust/panel/target/debug/glyphs-panel; test -e $exe
+          for look in light dark; do $exe pages shots/$look 1 $look; done
+          sudo apt-get update -qq > /dev/null; sudo apt-get install -y -qq imagemagick > /dev/null 2>&1
+          cd shots
+          montage light/{welcome,options,options-typed,work,older,here}.png -tile 3x2 -geometry +0+0 one.png
+          montage light/{colour,key,key-other,claude,claude-get,claude-ok}.png -tile 3x2 -geometry +0+0 two.png
+          montage dark/{welcome,options,colour,key,done-voice,remove}.png -tile 3x2 -geometry +0+0 three.png
+          montage light/{privacy,privacy-further,privacy-end,repaired,done,failed}.png -tile 3x2 -geometry +0+0 four.png
+      - if: always() && matrix.for == 'Linux'
+        run: node test/ci/report.mjs One shots/one.png 12
+      - if: always() && matrix.for == 'Linux'
+        run: node test/ci/report.mjs Two shots/two.png 12
+      - if: always() && matrix.for == 'Linux'
+        run: node test/ci/report.mjs Three shots/three.png 12
+      - if: always() && matrix.for == 'Linux'
+        run: node test/ci/report.mjs Four shots/four.png 12
+
   panel:
     if: ${{ !contains(github.event.head_commit.message, '[only ') || contains(github.event.head_commit.message, '[only panel]') }}
     strategy:
@@ -433,44 +451,80 @@ jobs:
           node-version: 26
       - name: Build and test
         env:
-          RUSTFLAGS: ${{ runner.os == 'Windows' && '-D warnings -C target-feature=+crt-static' || '-D warnings' }}
+          RUSTFLAGS: ${{ runner.os == 'Windows' && '-C target-feature=+crt-static' || '' }}
           CARGO_TERM_COLOR: never
         run: |
           node rust/build.mjs --only-font
           cd rust/panel
-          { cargo test --release --locked && node ../build.mjs; RAN=$?; cargo clippy --release -- -D warnings; test $RAN = 0; } > ../../build.txt 2>&1 || BAD=1
+          # What was added since is found out here, and told, because not everybody who writes it has Rust.
+          cp Cargo.lock before.lock; cargo metadata --format-version 1 > /dev/null 2> ../../lock-err.txt || cat ../../lock-err.txt; if ! cmp -s Cargo.lock before.lock; then gzip -9c Cargo.lock | base64 -w 600 > ../../lock.txt; fi; rm before.lock
+          cargo test --release --locked > ../../build.txt 2>&1 || BAD=1
+          node ../build.mjs >> ../../build.txt 2>&1 || BAD=1
+          cargo clippy --release -- -D warnings >> ../../build.txt 2>&1 || BAD=1
           grep -vE '^ *(Compiling|Downloaded|Downloading|Updating|Locking|Adding|Checking) ' ../../build.txt > ../../short.txt || true
           ls -l target/release/glyphs-panel* >> ../../short.txt 2>/dev/null || true
           cd ../.. && node test/ci/report.mjs "Build ${{ runner.os }}" short.txt
           test -z "$BAD"
+      # The rules in Rust are to say what those in TypeScript say.
+      - name: The same rules
+        if: always()
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund > /dev/null 2>&1
+          EXE=; [ "$RUNNER_OS" = Windows ] && EXE=.exe
+          node test/ci/same.mjs "rust/panel/target/release/glyphs-panel$EXE" > same.txt 2>&1 || BAD=1
+          node test/ci/report.mjs "Same rules ${{ runner.os }}" same.txt
+          test -z "$BAD"
+      - name: What it was built from
+        if: always() && runner.os == 'Linux'
+        run: if [ -e lock.txt ]; then node test/ci/report.mjs Lock lock.txt; fi
       - name: Pictures
-        if: runner.os == 'Linux'
+        if: always() && runner.os == 'Linux'
         run: |
           sudo apt-get update -qq > /dev/null; sudo apt-get install -y -qq imagemagick > /dev/null 2>&1
           node test/ci/panel.mjs rust/panel/target/release/glyphs-panel pictures > pictures.txt 2>&1 || BAD=1
+          node test/ci/over.mjs rust/panel/target/release/glyphs-panel pictures >> pictures.txt 2>&1 || BAD=1
+          node test/ci/set.mjs rust/panel/target/release/glyphs-panel pictures >> pictures.txt 2>&1 || BAD=1
           node test/ci/report.mjs Pictures pictures.txt
           cd shots
+          montage set-model.png set-memory.png set-voice.png set-control.png set-timers.png -tile 5x1 -geometry +4+4 -background '#7d93ad' set-1.png
+          montage set-privacy.png set-app.png set-new.png set-voice-new.png -tile 4x1 -geometry +4+4 -background '#7d93ad' set-2.png
           montage rest-light.png works-light.png asks-light.png hears-dark.png works-dark.png says-dark.png -tile 3x2 -geometry +0+0 -background '#7d93ad' all.png
           montage list-light.png absent-light.png update-light.png list-dark.png gets-dark.png update-dark.png -tile 3x2 -geometry +0+0 -background '#7d93ad' new.png
+          montage over-flies.png over-draws.png over-drawn.png over-asks.png -tile 2x2 -geometry +4+4 -background '#7d93ad' over.png
           test -z "$BAD"
+      - name: What lies over the screen
+        if: always() && runner.os == 'Linux'
+        run: node test/ci/report.mjs Over shots/over.png 20
       - name: What they look like
         if: always() && runner.os == 'Linux'
-        run: node test/ci/report.mjs All shots/all.png 20
+        run: node test/ci/report.mjs All shots/all.png 12
       - name: What the new parts look like
         if: always() && runner.os == 'Linux'
-        run: node test/ci/report.mjs New shots/new.png 20
+        run: node test/ci/report.mjs New shots/new.png 12
       - name: For real
-        if: runner.os == 'Windows'
+        if: always() && runner.os == 'Windows'
         run: |
           powershell -NoProfile -Command 'try { Set-DisplayResolution -Width 1920 -Height 1080 -Force | Out-Null } catch {}'
           powershell -NoProfile -Command '(New-Object -ComObject Shell.Application).MinimizeAll()'
           node test/ci/panel.mjs rust/panel/target/release/glyphs-panel.exe real > real.txt 2>&1 || BAD=1
           node test/ci/report.mjs Real real.txt
+          node test/ci/over.mjs rust/panel/target/release/glyphs-panel.exe real > over.txt 2>&1 || BAD=1
+          node test/ci/report.mjs "Over the screen" over.txt
+          node test/ci/set.mjs rust/panel/target/release/glyphs-panel.exe real > set.txt 2>&1 || BAD=1
+          node test/ci/report.mjs "Settings" set.txt
           test -z "$BAD"
       - name: What it looked like
         if: always() && runner.os == 'Windows'
         run: node test/ci/report.mjs Real shots/real.jpg 20
-
+      # A job has room for fifty notes, and pictures take many.
+      - name: Pictures for the next job
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: shots-${{ runner.os }}
+          path: shots/*
+          if-no-files-found: ignore
+          retention-days: 1
       - name: Pass it on
         if: always() && runner.os == 'Windows'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -482,20 +536,36 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
-  app:
+  windows-in-rust:
     needs: panel
     if: ${{ !cancelled() && needs.panel.result != 'skipped' }}
     strategy:
-      fail-fast: false
       matrix:
-        panel: [rust, page]
+        os: [Linux, Windows]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: shots-${{ matrix.os }}
+          path: shots
+      - run: command -v convert || { sudo apt-get update -qq > /dev/null; sudo apt-get install -y -qq imagemagick > /dev/null 2>&1; }
+      - run: node test/ci/report.mjs ${{ matrix.os == 'Linux' && 'Set1 shots/set-1.png' || 'Settings shots/set-real.jpg' }} 20
+      - run: node test/ci/report.mjs ${{ matrix.os == 'Linux' && 'Set2 shots/set-2.png' || 'Lay shots/over-real.jpg' }} 20
+      - if: matrix.os == 'Windows'
+        run: node test/ci/report.mjs Large shots/set-large.jpg 8
+
+  senses:
+    needs: panel
+    if: ${{ !cancelled() && needs.panel.result != 'skipped' }}
     runs-on: windows-2025
     timeout-minutes: 20
     defaults:
       run:
-        shell: pwsh
-    env:
-      GLYPHS_PANEL: ${{ matrix.panel }}
+        shell: bash
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
@@ -507,38 +577,99 @@ jobs:
         with:
           name: panel
           path: rust/panel/target/release
-      - run: |
-          npm ci --no-audit --no-fund
-          node node_modules/electron/install.js
-      - name: End to end
+      - name: What it sees and hears
+        if: "!cancelled()"
         run: |
-          try { Set-DisplayResolution -Width 1920 -Height 1080 -Force | Out-Null } catch { "resolution: $_" | Out-File e2e.txt -Encoding utf8 }
-          # A server has the microphone switched off. The pretend one counts as one, too.
+          test -e rust/panel/target/release/glyphs-panel.exe || exit 1
+          P=rust/panel/target/release/glyphs-panel.exe
+          timeout 110 node test/ci/senses.mjs $P see > see.txt 2>&1 || BAD=1
+          timeout 60 node test/ci/senses.mjs $P hear > hear.txt 2>&1 || BAD=1
+          # A sound cable: what is played comes back as a microphone.
+          curl -sfLo cable.zip https://download.vb-audio.com/Download_CABLE/VBCABLE_Driver_Pack45.zip || curl -sfLo cable.zip https://download.vb-audio.com/Download_CABLE/VBCABLE_Driver_Pack43.zip
+          powershell -NoProfile -Command 'Expand-Archive cable.zip cable; $c=(Get-AuthenticodeSignature (Get-ChildItem cable -Filter *64*.cat | Select-Object -First 1).FullName).SignerCertificate; $s=New-Object Security.Cryptography.X509Certificates.X509Store("TrustedPublisher","LocalMachine"); $s.Open("ReadWrite"); $s.Add($c); $s.Close(); Set-Location cable; Start-Process .\VBCABLE_Setup_x64.exe -ArgumentList "-i","-h" -Wait; Set-Service audiosrv -StartupType Automatic; Restart-Service audiosrv -Force; Start-Sleep 4; foreach($r in "HKLM:","HKCU:"){ foreach($n in "","\NonPackaged"){ $k="$r\SOFTWARE\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\microphone$n"; New-Item $k -Force | Out-Null; Set-ItemProperty $k Value Allow } }' > cable.txt 2>&1 || true
+          { tail -5 cable.txt; timeout 100 node test/ci/senses.mjs $P hear cable; } >> hear.txt 2>&1 || BAD=1
+          node test/ci/report.mjs See see.txt; node test/ci/report.mjs Hear hear.txt
+          test -z "$BAD"
+      - name: What is understood of it
+        if: "!cancelled()"
+        run: |
+          timeout 600 node test/ci/understood.ts rust/panel/target/release/glyphs-panel.exe ../understood > understood.txt 2>&1 || BAD=1
+          node test/ci/report.mjs Understood understood.txt
+          test -z "$BAD"
+      - name: What it saw
+        if: always()
+        run: if [ -e shots/seen.jpg ]; then node test/ci/report.mjs Seen shots/seen.jpg 12; fi
+
+  # All of Glyphs on Windows: one program, with the helpers in Blood.
+  whole:
+    needs: panel
+    if: ${{ !cancelled() && (needs.panel.result != 'skipped' || contains(github.event.head_commit.message, '[only setup]')) }}
+    runs-on: windows-2025
+    timeout-minutes: 25
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: 26
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: needs.panel.result != 'skipped'
+        with:
+          name: panel
+          path: rust/panel/target/release
+      - name: The helpers
+        run: |
+          $panel = if (!(Test-Path rust\panel\target\release\glyphs-panel.exe)) { Start-Process node 'rust/build.mjs' -NoNewWindow -PassThru -RedirectStandardError panel.txt -RedirectStandardOutput panel-out.txt }
+          pwsh -NoProfile -File native/build.ps1 *>&1 | Out-String -Width 400 | Set-Content build.txt
+          if (!(Test-Path native\helper.exe)) { node test/ci/report.mjs Helpers build.txt; exit 1 }
+          & "$env:ProgramFiles\Windows Defender\MpCmdRun.exe" -Scan -ScanType 3 -File "$PWD\native\helper.exe" -DisableRemediation *>&1 | Out-String | Add-Content build.txt
+          node test/ci/report.mjs Helpers build.txt
+          npm ci --ignore-scripts --no-audit --no-fund | Out-Null
+          if ($panel) { $panel.WaitForExit() }
+          if (!(Test-Path rust\panel\target\release\LICENSES.txt)) { node test/ci/report.mjs Panel panel.txt; exit 1 }
+          New-Item -ItemType Directory whole -Force | Out-Null
+          Copy-Item native\helper.exe, rust\panel\target\release\glyphs-panel.exe whole
+      - name: The whole app
+        run: |
+          try { Set-DisplayResolution -Width 1920 -Height 1080 -Force | Out-Null } catch {}
           foreach ($root in 'HKLM:', 'HKCU:') { foreach ($sub in '', '\NonPackaged') {
             $key = "$root\SOFTWARE\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\microphone$sub"
             New-Item $key -Force | Out-Null
             Set-ItemProperty $key Value Allow
           } }
-          $env:E2E_AS_ADMINISTRATOR = 'yes'
-          $env:GLYPHS_TRACE = '1'
-          $env:E2E_PANEL = '${{ matrix.panel }}'
-          powershell -NoProfile -ExecutionPolicy Bypass -File test/e2e/run.ps1 | Out-File e2e.txt -Append -Encoding utf8
-          $code = $LASTEXITCODE
-          Get-Content test/e2e/output/run.err.log -Tail 30 -ErrorAction Ignore | Out-File e2e.txt -Append -Encoding utf8
-          node test/ci/report.mjs "E2E ${{ matrix.panel }}" e2e.txt
-          Get-Process electron, glyphs-panel -ErrorAction Ignore | Stop-Process -Force
-          exit $code
-      - name: What the panel looked like
+          $bad = 0
+          cmd /c "whole\glyphs-panel.exe --self-check > check.txt 2>&1"; if ($LASTEXITCODE) { $bad = 1 }
+          powershell -NoProfile -File test/e2e/voice.ps1 voice.wav
+          cmd /c "node test/e2e/whole.mjs whole\glyphs-panel.exe voice.wav > whole.txt 2>&1"; if ($LASTEXITCODE) { $bad = 1 }
+          node test/ci/report.mjs "Checks itself" check.txt
+          node test/ci/report.mjs "The whole app" whole.txt
+          exit $bad
+      - name: What it looked like
         if: always()
         run: |
           powershell -NoProfile -File test/ci/looks.ps1
-          node test/ci/report.mjs "Looks ${{ matrix.panel }}" looks.jpg 20
-      - name: In the finished app
-        if: always()
+          node test/ci/report.mjs "Looks whole" looks.jpg 20
+      # As it is released, over the version that is out, on this very computer.
+      - name: Installed, repaired and removed
+        if: "!cancelled()"
         run: |
-          node scripts/package.mjs *>&1 | Out-String | Set-Content app.txt
-          powershell -NoProfile -File test/ci/memory.ps1 *>&1 | Out-String | Add-Content app.txt
-          node test/ci/report.mjs "Memory ${{ matrix.panel }}" app.txt
+          $bad = 0
+          cmd /c "node scripts/windows.mjs > setup.txt 2>&1"
+          if (Test-Path release\Glyphs.exe) {
+            curl.exe -sfLo before.exe https://github.com/LatinaLover67/glyphs/releases/download/v0.24.0/Glyphs.exe
+            cmd /c "powershell -NoProfile -File test/e2e/setup.ps1 release\Glyphs.exe before.exe >> setup.txt 2>&1"; if ($LASTEXITCODE) { $bad = 1 }
+          } else { $bad = 1 }
+          node test/ci/report.mjs "Installer" setup.txt
+          exit $bad
+      - name: What the installer looked like
+        if: "!cancelled()"
+        run: |
+          powershell -NoProfile -Command 'Add-Type -A System.Drawing; $f = @(Get-ChildItem shots\*.png | Select-Object -First 8); $all = New-Object Drawing.Bitmap 1088, 832; $g = [Drawing.Graphics]::FromImage($all); $g.InterpolationMode = "HighQualityBicubic"; for ($i = 0; $i -lt $f.Count; $i++) { $b = [Drawing.Image]::FromFile($f[$i].FullName); $k = [Math]::Min(272 / $b.Width, 416 / $b.Height); $g.DrawImage($b, ($i % 4) * 272, [Math]::Floor($i / 4) * 416, [int]($b.Width * $k), [int]($b.Height * $k)) }; $c = [Drawing.Imaging.ImageCodecInfo]::GetImageEncoders() | Where-Object { $_.MimeType -eq "image/jpeg" }; foreach ($q in 70, 55, 42, 32, 24) { $e = New-Object Drawing.Imaging.EncoderParameters 1; $e.Param[0] = New-Object Drawing.Imaging.EncoderParameter ([Drawing.Imaging.Encoder]::Quality), ([long]$q); $all.Save("$PWD\setup.jpg", $c, $e); if ((Get-Item setup.jpg).Length -lt 59000) { break } }'
+          node test/ci/report.mjs "Installer window" setup.jpg 20
 
   installer:
     if: ${{ !contains(github.event.head_commit.message, '[only ') || contains(github.event.head_commit.message, '[only installer]') }}
@@ -563,7 +694,7 @@ jobs:
           node rust/build.mjs install --only-font
           cd rust/install
           LOCKED=--locked; if [ ! -e Cargo.lock ]; then cargo generate-lockfile > /dev/null 2>&1; LOCKED=; gzip -9c Cargo.lock | base64 -w 600 > ../../lock.txt; fi
-          { cargo test --release $LOCKED && node ../build.mjs install; RAN=$?; cargo clippy --release -- -D warnings; test $RAN = 0; } > ../../build.txt 2>&1 || BAD=1
+          { cargo test --release $LOCKED && node ../build.mjs install; RAN=$?; cargo clippy --release -- -D warnings && test $RAN = 0; } > ../../build.txt 2>&1 || BAD=1
           grep -vE '^ *(Compiling|Downloaded|Downloading|Updating|Locking|Adding|Checking) ' ../../build.txt > ../../short.txt || true
           ls -l target/release/glyphs-install >> ../../short.txt 2>/dev/null || true
           objdump -T target/release/glyphs-install 2>/dev/null | grep -o 'GLIBC_[0-9.]*' | sort -Vu | tail -1 >> ../../short.txt || true
@@ -589,80 +720,6 @@ jobs:
       - name: What its window looked like
         if: always() && matrix.arch == 'x64'
         run: node test/ci/report.mjs Seen seen.png 14
-
-  helper:
-    if: ${{ !contains(github.event.head_commit.message, '[only ') || contains(github.event.head_commit.message, '[only helper]') }}
-    runs-on: windows-2025
-    timeout-minutes: 30
-    defaults:
-      run:
-        shell: pwsh
-    steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
-        with:
-          node-version: 26
-      - name: Build
-        run: |
-          pwsh -NoProfile -File native/build.ps1 *>&1 | Out-String -Width 400 | Set-Content build.txt
-          $code = $LASTEXITCODE
-          if (Test-Path native\helper.exe) {
-            & "$env:ProgramFiles\Windows Defender\MpCmdRun.exe" -Scan -ScanType 3 -File "$PWD\native\helper.exe" -DisableRemediation *>&1 | Out-String | Add-Content build.txt
-          }
-          node test/ci/report.mjs Build build.txt
-          exit $code
-      - name: Get the rest
-        run: |
-          npm ci --no-audit --no-fund
-          node node_modules/electron/install.js
-      - name: Old and new side by side
-        run: |
-          try { Set-DisplayResolution -Width 1920 -Height 1080 -Force | Out-Null } catch {}
-          node scripts/build.mjs --e2e
-          $env:GLYPHS_TRACE = '1'
-          $p = Start-Process node_modules\electron\dist\electron.exe -ArgumentList 'dist\helpers.cjs' -NoNewWindow -PassThru -RedirectStandardOutput side.txt -RedirectStandardError side-err.txt
-          $handle = $p.Handle # keeps the exit code readable
-          if (!$p.WaitForExit(240000)) { $p.Kill(); 'took too long' | Add-Content side.txt }
-          Get-Content side-err.txt | Select-Object -Last 12 | Add-Content side.txt
-          node test/ci/report.mjs "Side by side" side.txt
-          exit $p.ExitCode
-      # The way it is released: with the panel in Rust as well.
-      - name: The panel
-        if: ${{ !cancelled() && hashFiles('native/helper.exe') != '' }}
-        run: node rust/build.mjs
-      - name: In the finished app
-        if: ${{ !cancelled() && hashFiles('native/helper.exe') != '' }}
-        run: |
-          node scripts/package.mjs *>&1 | Out-String | Set-Content app.txt
-          $exe = 'release\Glyphs-win32-x64\resources\app.asar.unpacked\dist\helper.exe'
-          $said = '' | & $exe act | Out-String
-          "$exe says $said" | Add-Content app.txt
-          powershell -NoProfile -File test/ci/memory.ps1 *>&1 | Out-String | Add-Content app.txt
-          node test/ci/report.mjs "In the finished app" app.txt
-          if (!(Select-String release\Glyphs-win32-x64\resources\THIRD-PARTY-LICENSES.txt -Pattern 'Blood 0' -SimpleMatch -Quiet)) { exit 1 }
-          if ($said -notmatch 'ready') { exit 1 }
-      - name: End to end
-        if: ${{ !cancelled() && hashFiles('native/helper.exe') != '' }}
-        run: |
-          foreach ($root in 'HKLM:', 'HKCU:') { foreach ($sub in '', '\NonPackaged') {
-            $key = "$root\SOFTWARE\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\microphone$sub"
-            New-Item $key -Force | Out-Null
-            Set-ItemProperty $key Value Allow
-          } }
-          $env:E2E_AS_ADMINISTRATOR = 'yes'
-          $env:E2E_PANEL = 'rust'
-          $env:GLYPHS_TRACE = '1'
-          powershell -NoProfile -ExecutionPolicy Bypass -File test/e2e/run.ps1 | Out-File e2e.txt -Encoding utf8
-          $code = $LASTEXITCODE
-          # The backup would do the same work and look like a success.
-          $which = Get-Content test/e2e/output/run.err.log -ErrorAction Ignore | Select-String 'helper: '
-          $which | Select-Object -First 8 | Out-File e2e.txt -Append -Encoding utf8
-          if ($which -match 'ended' -or !($which -match 'act in Blood') -or !($which -match 'read in Blood')) { 'NOT ALL OF IT RAN IN BLOOD' | Out-File e2e.txt -Append -Encoding utf8; $code = 1 }
-          Get-Content test/e2e/output/run.err.log -Tail 14 -ErrorAction Ignore | Out-File e2e.txt -Append -Encoding utf8
-          node test/ci/report.mjs "E2E" e2e.txt
-          exit $code
 
   published-linux:
     if: contains(github.event.head_commit.message, '[only published]')

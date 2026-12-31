@@ -15,9 +15,9 @@ import { placeInSway } from './wayland/sway.ts';
 
 export const ORIGIN = 'app://glyphs';
 
-export type Role = 'panel' | 'overlay' | 'settings' | 'capture' | 'voice' | 'reader';
+export type Role = 'panel' | 'overlay' | 'settings' | 'capture' | 'voice';
 /** Hidden pages that do one job for the app. */
-export type WorkerRole = 'capture' | 'voice' | 'reader';
+export type WorkerRole = 'capture' | 'voice';
 
 export interface WindowPaths {
   uiPreload: string;
@@ -40,7 +40,7 @@ export class Roles {
 }
 
 function create(paths: WindowPaths, roles: Roles, role: Role, options: Electron.BrowserWindowConstructorOptions, hash = ''): BrowserWindow {
-  const worker = role === 'capture' || role === 'voice' || role === 'reader';
+  const worker = role === 'capture' || role === 'voice';
   const win = new BrowserWindow({
     show: false,
     ...options,
@@ -77,6 +77,9 @@ const kind = process.platform === 'darwin' ? { type: 'panel' as const } : TILING
 const drawn = process.platform === 'linux' && isWayland() ? { type: 'notification' as const } : kind;
 /** How often the page has to show that it is alive, and how many times in a row it may fail to. */
 const PULSE_MS = 3000, MISSES = 4;
+
+/** After so long without a task the windows for the drawings are closed. */
+const UNUSED_MS = 90_000;
 
 /** When a window comes back, some window managers on Linux put a new frame around it that takes every click. So it is told again. */
 const AGAIN_MS = [60, 300, 1000], AGAIN_TICKS = 4;
@@ -390,6 +393,31 @@ export class PanelWindow {
   }
 }
 
+/** What happens somewhere on the desktop, as the display counts it on which it happens. Without a display it is for all of them. */
+export function onDisplay(event: OverlayEvent, desktop: Desktop): [OverlayEvent, Electron.Display?] {
+  const at = <T extends Point>(p: T, d: Electron.Display): T => ({ ...p, x: p.x - d.bounds.x, y: p.y - d.bounds.y });
+  switch (event.t) {
+    case 'cursor':
+    case 'press': {
+      const d = desktop.displayAt(event);
+      return [at(event, d), d];
+    }
+    case 'target': {
+      if (!event.rect) return [event];
+      const d = desktop.displayAt({ x: event.rect.x + event.rect.width / 2, y: event.rect.y + event.rect.height / 2 });
+      return [{ t: 'target', rect: at(event.rect, d) }, d];
+    }
+    case 'draw': {
+      const first = event.shapes[0]!, d = desktop.displayAt('x1' in first ? { x: first.x1, y: first.y1 } : first);
+      return [{ ...event, shapes: event.shapes.map((s) => (s.kind === 'arrow'
+        ? { ...s, x1: s.x1 - d.bounds.x, y1: s.y1 - d.bounds.y, x2: s.x2 - d.bounds.x, y2: s.y2 - d.bounds.y }
+        : at(s, d))) }, d];
+    }
+    default:
+      return [event];
+  }
+}
+
 /** One click-through window per display for the agent's cursor and drawings. */
 export class Overlays implements OverlayPort {
   private readonly windows = new Map<number, BrowserWindow>();
@@ -401,6 +429,7 @@ export class Overlays implements OverlayPort {
   private drawings = false;
   private working = false;
   private lastDisplay = 0;
+  private closing: NodeJS.Timeout | undefined;
 
   constructor(paths: WindowPaths, roles: Roles, settings: () => Settings, desktop: Desktop) {
     this.paths = paths;
@@ -460,48 +489,18 @@ export class Overlays implements OverlayPort {
     });
   }
 
-  private localise<T extends Point>(p: T, d: Electron.Display): T {
-    return { ...p, x: p.x - d.bounds.x, y: p.y - d.bounds.y };
-  }
-
   send(event: OverlayEvent): void {
-    switch (event.t) {
-      case 'cursor':
-      case 'press': {
-        const d = this.desktop.displayAt(event);
-        if (event.t === 'cursor' && this.lastDisplay && this.lastDisplay !== d.id) {
-          this.windows.get(this.lastDisplay)?.webContents.send('overlay', { t: 'mode', mode: 'off' } satisfies OverlayEvent);
-        }
-        this.lastDisplay = d.id;
-        return this.post(d, this.localise(event, d));
-      }
-      case 'target': {
-        if (!event.rect) return this.broadcast(event);
-        const d = this.desktop.displayAt({ x: event.rect.x + event.rect.width / 2, y: event.rect.y + event.rect.height / 2 });
-        return this.post(d, { t: 'target', rect: this.localise(event.rect, d) });
-      }
-      case 'draw': {
-        const first = event.shapes[0];
-        if (!first) return this.send({ t: 'clear' });
-        this.drawings = true;
-        const d = this.desktop.displayAt('x1' in first ? { x: first.x1, y: first.y1 } : first);
-        const shapes = event.shapes.map((s) =>
-          s.kind === 'arrow'
-            ? { ...s, x1: s.x1 - d.bounds.x, y1: s.y1 - d.bounds.y, x2: s.x2 - d.bounds.x, y2: s.y2 - d.bounds.y }
-            : this.localise(s, d));
-        return this.post(d, { ...event, shapes });
-      }
-      case 'clear':
-        this.drawings = false;
-        this.broadcast(event);
-        return this.rest();
-      case 'mode':
-        this.working = event.mode !== 'off';
-        this.broadcast(event);
-        return this.rest();
-      default:
-        return this.broadcast(event);
+    if (event.t === 'draw' && !event.shapes.length) event = { t: 'clear' };
+    const [local, d] = onDisplay(event, this.desktop);
+    if (event.t === 'cursor' && this.lastDisplay && this.lastDisplay !== d!.id) {
+      this.windows.get(this.lastDisplay)?.webContents.send('overlay', { t: 'mode', mode: 'off' } satisfies OverlayEvent);
     }
+    if (event.t === 'cursor' || event.t === 'press') this.lastDisplay = d!.id;
+    if (event.t === 'draw' || event.t === 'clear') this.drawings = event.t === 'draw';
+    if (event.t === 'mode') this.working = event.mode !== 'off';
+    if (d) this.post(d, local);
+    else this.broadcast(event);
+    if (event.t === 'clear' || event.t === 'mode') this.rest();
   }
 
   private broadcast(event: OverlayEvent): void {
@@ -514,6 +513,11 @@ export class Overlays implements OverlayPort {
       if (this.working || this.drawings) return;
       for (const w of this.windows.values()) if (!w.isDestroyed()) w.hide();
     }, 700);
+    // A page for the whole screen takes up a good part of the memory. The next task opens it anew while the first step is thought about.
+    clearTimeout(this.closing);
+    this.closing = setTimeout(() => {
+      if (!this.working && !this.drawings) for (const id of [...this.windows.keys()]) this.drop(id);
+    }, UNUSED_MS).unref();
   }
 }
 

@@ -515,7 +515,7 @@ test('teaching in the chat is kept and confirmed, without asking the model', asy
   await r.idle();
   assert.deepEqual(r.lessons, [{ when: 'homework', then: 'open Google Classroom' }]);
   assert.equal(r.requests.length, 0);
-  assert.deepEqual([r.state.messages.at(-1)!.text, r.state.messages.at(-1)!.fix], ['Got it. When you say “homework”, I will do this: open Google Classroom.', 'teach']);
+  assert.deepEqual([r.state.messages.at(-1)!.text, r.state.messages.at(-1)!.fix], ['Got it. When you say “homework”, I will do this: open Google Classroom.', 'memory']);
 });
 
 test('what was taught replaces the request or goes along with it', async () => {

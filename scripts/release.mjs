@@ -6,12 +6,12 @@
  * It raises the version (the last number, unless one is given), runs the checks,
  * builds the app and the installer, and puts the files into release/publish. Then
  * commit and push: GitHub does the same once more and publishes the result
- * (.github/workflows/release.yml). Glyphs finds it there within four hours.
+ * (.github/workflows/release.yml). Glyphs finds it there within ten minutes.
  *
  * GitHub calls this with --as-is, which keeps the number, and one step at a time,
  * so that files can be signed in between:
  *
- *   --step=programs   checks, and makes making/programs: the two programs of the app
+ *   --step=programs   checks, and makes making/programs: the program and its helper
  *   --step=installer  packs them, and makes making/installer
  *   --step=finish     takes the installer, and writes latest.json with its fingerprint
  *
@@ -39,18 +39,19 @@ const run = (...args) => new Promise((done, failed) => spawn(process.execPath, a
   .on('error', failed).on('exit', (code) => (code === 0 ? done() : failed(new Error(`${args[0]} failed.`)))));
 const work = join(root, 'release', 'publish'), making = join(work, 'making');
 const app = join(making, 'Glyphs-win32-x64'), programs = join(making, 'programs'), installer = join(making, 'installer');
+const PROGRAMS = ['Glyphs.exe', 'helper.exe'];
 
 const steps = {
   async programs() {
     await Promise.all([run('node_modules/typescript/bin/tsc', '-p', '.'), run('--test', 'test/unit/*.test.ts')]);
     rmSync(work, { recursive: true, force: true });
     mkdirSync(programs, { recursive: true });
-    await Promise.all([run('scripts/package.mjs', `--out=${making}`), run('scripts/installer.mjs', '--only-remover', `--out=${programs}`)]);
-    cpSync(join(app, 'Glyphs.exe'), join(programs, 'Glyphs.exe'));
+    await run('scripts/windows.mjs', 'app', `--app=${app}`);
+    for (const name of PROGRAMS) cpSync(join(app, name), join(programs, name));
   },
   async installer() {
-    cpSync(join(programs, 'Glyphs.exe'), join(app, 'Glyphs.exe'));
-    await run('scripts/installer.mjs', `--app=${app}`, `--remover=${join(programs, 'Uninstall Glyphs.exe')}`, `--out=${installer}`);
+    for (const name of PROGRAMS) cpSync(join(programs, name), join(app, name));
+    await run('scripts/windows.mjs', 'installer', `--app=${app}`, `--out=${installer}`);
   },
   finish() {
     const file = join(work, 'Glyphs.exe');

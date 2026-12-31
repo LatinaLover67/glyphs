@@ -6,9 +6,12 @@
 use crate::{
     field::Step,
     files,
+    glass::Glass,
     paint::Rgba,
     panel::{Hit, Panel, ROOM, Shown, WINDOW},
+    sheet::Sheet,
     state::State,
+    tools::{READER, compose, copy, held, paste, read_aloud},
 };
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -16,45 +19,33 @@ use std::{
     cell::RefCell,
     ffi::c_void,
     io::{BufRead, Write},
+    sync::{
+        OnceLock,
+        atomic::{AtomicIsize, Ordering},
+    },
     time::Instant,
 };
 use windows::{
-    System::DispatcherQueueController,
-    UI::Composition::{Compositor, Desktop::DesktopWindowTarget, RectangleClip, SpriteVisual},
     Win32::{
-        Foundation::{COLORREF, GlobalFree, HANDLE, HGLOBAL, HWND, LPARAM, LRESULT, POINT, RECT, SIZE, WPARAM},
+        Foundation::{COLORREF, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM},
         Graphics::{
-            Dwm::{DWMWA_USE_HOSTBACKDROPBRUSH, DwmFlush, DwmSetWindowAttribute},
-            Gdi::{
-                AC_SRC_ALPHA, AC_SRC_OVER, BITMAPINFO, BITMAPINFOHEADER, BLENDFUNCTION, CreateCompatibleDC, CreateDIBSection, DIB_RGB_COLORS, DeleteDC,
-                DeleteObject, GetMonitorInfoW, HBITMAP, HDC, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromPoint, SelectObject,
-            },
+            Dwm::DwmFlush,
+            Gdi::{GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromPoint},
         },
         System::{
-            DataExchange::{CloseClipboard, EmptyClipboard, GetClipboardData, OpenClipboard, SetClipboardData},
             LibraryLoader::GetModuleHandleW,
-            Memory::{GMEM_MOVEABLE, GlobalAlloc, GlobalLock, GlobalSize, GlobalUnlock},
             Ole::{OleInitialize, RegisterDragDrop},
-            Threading::{OpenMutexW, SYNCHRONIZATION_SYNCHRONIZE},
-            WinRT::{Composition::ICompositorDesktopInterop, CreateDispatcherQueueController, DQTAT_COM_NONE, DQTYPE_THREAD_CURRENT, DispatcherQueueOptions},
         },
         UI::{
             HiDpi::GetDpiForWindow,
-            Input::{
-                Ime::{CANDIDATEFORM, CFS_CANDIDATEPOS, CFS_POINT, COMPOSITIONFORM, ImmGetContext, ImmReleaseContext, ImmSetCandidateWindow, ImmSetCompositionWindow},
-                KeyboardAndMouse::{GetAsyncKeyState, GetKeyState, ReleaseCapture, SetCapture, SetFocus},
-            },
+            Input::KeyboardAndMouse::{GetAsyncKeyState, ReleaseCapture, SetCapture, SetFocus},
             WindowsAndMessaging::*,
         },
     },
-    core::{Interface, PCWSTR, Result, w},
+    core::{PCWSTR, Result, w},
 };
-use windows_numerics::{Vector2, Vector3};
 
 const NEWS: u32 = WM_APP + 1;
-const TEXT: u32 = 13; // CF_UNICODETEXT
-/// It ends with this number when somebody has the screen read to them.
-const READER: i32 = 3;
 
 #[derive(Deserialize, Default)]
 #[serde(default)]
@@ -93,86 +84,62 @@ enum Then {
     Files,
 }
 
+/// What it says goes here when it is part of the main program, and to whoever started it when it is one of its own.
+pub type Ear = Box<dyn Fn(&str, Value) + Send + Sync>;
+static EAR: OnceLock<Ear> = OnceLock::new();
+static WIN: AtomicIsize = AtomicIsize::new(0);
+
+/// The panel within this program. It comes back once the panel is there, or could not be made.
+pub fn open(ear: Ear) -> std::result::Result<(), String> {
+    let _ = EAR.set(ear);
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::Builder::new()
+        .name("panel".into())
+        .spawn(move || {
+            let there = tx.clone();
+            if let Err(e) = work(move || _ = there.send(Ok(()))) {
+                let _ = tx.send(Err(e.message()));
+            }
+        })
+        .map_err(|e| e.to_string())?;
+    rx.recv().unwrap_or_else(|_| Err("The panel did not start.".into()))
+}
+
+/// Tells the panel something, in the same words as a line of JSON would.
+pub fn news(what: &Value) {
+    match News::deserialize(what) {
+        Ok(n) => post(n),
+        Err(e) => eprintln!("news: {e}"),
+    }
+}
+
+fn post(n: News) {
+    let n = Box::into_raw(Box::new(n));
+    let to = HWND(WIN.load(Ordering::SeqCst) as *mut c_void);
+    // Safety: whoever gets the message takes the box, and if nobody does it is taken back here.
+    unsafe {
+        if to.is_invalid() || PostMessageW(Some(to), NEWS, WPARAM(0), LPARAM(n as isize)).is_err() {
+            drop(Box::from_raw(n));
+        }
+    }
+}
+
+/// Nobody can read aloud what is only drawn, so something else has to take over.
+fn unread() {
+    if EAR.get().is_none() {
+        std::process::exit(READER);
+    }
+    say("reader", json!([]));
+}
+
 pub fn say(what: &str, with: Value) {
+    if let Some(ear) = EAR.get() {
+        return ear(what, with);
+    }
     let mut out = std::io::stdout().lock();
     // Without the app there is nobody to talk to, and that is fine.
     let _ = writeln!(out, "{}", json!({ "do": what, "with": with }));
     let _ = out.flush();
-}
-
-/// The blur belongs to the system's compositor. No process, this one included, can read it.
-struct Glass {
-    _queue: DispatcherQueueController,
-    _target: DesktopWindowTarget,
-    visual: SpriteVisual,
-    clip: RectangleClip,
-}
-
-impl Glass {
-    fn new(win: HWND) -> Result<Self> {
-        unsafe {
-            let _queue = CreateDispatcherQueueController(DispatcherQueueOptions {
-                dwSize: size_of::<DispatcherQueueOptions>() as u32,
-                threadType: DQTYPE_THREAD_CURRENT,
-                apartmentType: DQTAT_COM_NONE,
-            })?;
-            let compositor = Compositor::new()?;
-            let on = 1i32;
-            DwmSetWindowAttribute(win, DWMWA_USE_HOSTBACKDROPBRUSH, (&raw const on).cast(), 4)?;
-            let _target = compositor.cast::<ICompositorDesktopInterop>()?.CreateDesktopWindowTarget(win, false)?;
-            let visual = compositor.CreateSpriteVisual()?;
-            visual.SetBrush(&compositor.CreateHostBackdropBrush()?)?;
-            let clip = compositor.CreateRectangleClip()?;
-            visual.SetClip(&clip)?;
-            visual.SetOpacity(0.0)?;
-            _target.SetRoot(&visual)?;
-            Ok(Self { _queue, _target, visual, clip })
-        }
-    }
-
-    fn shape(&self, s: &Shown, k: f32, opacity: f32) -> Result<()> {
-        let (r, radius) = (s.rect, Vector2 { x: s.radius * k, y: s.radius * k });
-        let (w, h) = (r.w * k, r.h * k);
-        self.visual.SetOffset(Vector3 { x: r.x * k, y: r.y * k, z: 0.0 })?;
-        self.visual.SetSize(Vector2 { x: w, y: h })?;
-        self.clip.SetRight(w)?;
-        self.clip.SetBottom(h)?;
-        self.clip.SetTopLeftRadius(radius)?;
-        self.clip.SetTopRightRadius(radius)?;
-        self.clip.SetBottomLeftRadius(radius)?;
-        self.clip.SetBottomRightRadius(radius)?;
-        self.visual.SetOpacity(opacity.clamp(0.0, 1.0))
-    }
-}
-
-/// A picture that Windows can show.
-struct Sheet {
-    dc: HDC,
-    map: HBITMAP,
-    bits: *mut u8,
-    size: SIZE,
-}
-
-impl Sheet {
-    fn new(w: i32, h: i32) -> Result<Self> {
-        unsafe {
-            let dc = CreateCompatibleDC(None);
-            let head = BITMAPINFOHEADER { biSize: size_of::<BITMAPINFOHEADER>() as u32, biWidth: w, biHeight: -h, biPlanes: 1, biBitCount: 32, ..Default::default() };
-            let mut bits: *mut c_void = std::ptr::null_mut();
-            let map = CreateDIBSection(None, &BITMAPINFO { bmiHeader: head, ..Default::default() }, DIB_RGB_COLORS, &mut bits, None, 0)?;
-            SelectObject(dc, map.into());
-            Ok(Self { dc, map, bits: bits.cast(), size: SIZE { cx: w, cy: h } })
-        }
-    }
-}
-
-impl Drop for Sheet {
-    fn drop(&mut self) {
-        unsafe {
-            let _ = DeleteDC(self.dc);
-            let _ = DeleteObject(self.map.into());
-        }
-    }
 }
 
 struct App {
@@ -235,22 +202,13 @@ impl App {
         let s = self.panel.frame(now);
         self.moving = s.moving;
         let from = self.panel.picture();
-        let (w, h) = (from.width() as i32, from.height() as i32);
-        if self.sheet.as_ref().is_none_or(|s| (s.size.cx, s.size.cy) != (w, h)) {
-            self.sheet = Some(Sheet::new(w, h)?);
-        }
-        let sheet = self.sheet.as_ref().expect("made above");
-        // Safety: the bitmap was made with exactly this many bytes, and only this thread uses it.
-        let to = unsafe { std::slice::from_raw_parts_mut(sheet.bits, from.data().len()) };
-        for (t, f) in to.as_chunks_mut::<4>().0.iter_mut().zip(from.data().as_chunks::<4>().0) {
-            *t = [f[2], f[1], f[0], f[3]];
-        }
+        let sheet = Sheet::take(self.sheet.take(), from)?;
         let solid = if self.aside { 0.25 } else { 1.0 };
-        let blend = BLENDFUNCTION { BlendOp: AC_SRC_OVER as u8, BlendFlags: 0, SourceConstantAlpha: (solid * 255.0) as u8, AlphaFormat: AC_SRC_ALPHA as u8 };
-        unsafe { UpdateLayeredWindow(self.picture, None, None, Some(&sheet.size), Some(sheet.dc), Some(&POINT::default()), COLORREF(0), Some(&blend), ULW_ALPHA)? };
+        sheet.show(self.picture, None, solid)?;
+        self.sheet = Some(sheet);
         if s != self.shown || self.check {
             if let Some(g) = &self.glass {
-                g.shape(&s, self.k(), if self.panel.solid { 0.0 } else { s.opacity * solid })?;
+                g.shape(s.rect, s.radius, self.k(), if self.panel.solid { 0.0 } else { s.opacity * solid })?;
             }
             let grown = s.rect.y != self.shown.rect.y;
             self.shown = s;
@@ -785,64 +743,8 @@ impl App {
 
     /// Shows what an input method writes, and what it offers, next to the caret.
     fn compose(&mut self) {
-        let (x, y) = self.panel.caret();
-        let at = POINT { x: (x * self.k()) as i32, y: (y * self.k()) as i32 };
-        unsafe {
-            let c = ImmGetContext(self.win);
-            let _ = ImmSetCompositionWindow(c, &COMPOSITIONFORM { dwStyle: CFS_POINT, ptCurrentPos: at, ..Default::default() });
-            let below = POINT { y: at.y + (24.0 * self.k()) as i32, ..at };
-            let _ = ImmSetCandidateWindow(c, &CANDIDATEFORM { dwStyle: CFS_CANDIDATEPOS, ptCurrentPos: below, ..Default::default() });
-            let _ = ImmReleaseContext(self.win, c);
-        }
-    }
-}
-
-fn held(vk: i32) -> bool {
-    unsafe { GetKeyState(vk) < 0 }
-}
-
-fn paste(win: HWND) -> String {
-    unsafe {
-        if OpenClipboard(Some(win)).is_err() {
-            return String::new();
-        }
-        let mut text = String::new();
-        if let Ok(h) = GetClipboardData(TEXT) {
-            let h = HGLOBAL(h.0);
-            let p = GlobalLock(h).cast::<u16>();
-            if !p.is_null() {
-                let all = std::slice::from_raw_parts(p, GlobalSize(h) / 2);
-                text = String::from_utf16_lossy(&all[..all.iter().position(|&u| u == 0).unwrap_or(all.len())]);
-                let _ = GlobalUnlock(h);
-            }
-        }
-        let _ = CloseClipboard();
-        text
-    }
-}
-
-fn copy(win: HWND, text: &str) {
-    if text.is_empty() {
-        return;
-    }
-    let units: Vec<u16> = text.replace('\n', "\r\n").encode_utf16().chain([0]).collect();
-    unsafe {
-        if OpenClipboard(Some(win)).is_err() {
-            return;
-        }
-        let _ = EmptyClipboard();
-        if let Ok(h) = GlobalAlloc(GMEM_MOVEABLE, units.len() * 2) {
-            let p = GlobalLock(h).cast::<u16>();
-            if !p.is_null() {
-                std::ptr::copy_nonoverlapping(units.as_ptr(), p, units.len());
-                let _ = GlobalUnlock(h);
-            }
-            // From here on it belongs to the clipboard, unless that did not work.
-            if SetClipboardData(TEXT, Some(HANDLE(h.0))).is_err() {
-                let _ = GlobalFree(Some(h));
-            }
-        }
-        let _ = CloseClipboard();
+        let ((x, y), k) = (self.panel.caret(), self.k());
+        compose(self.win, (x * k) as i32, (y * k) as i32, (24.0 * k) as i32);
     }
 }
 
@@ -888,22 +790,13 @@ fn follow(win: HWND) {
     }
 }
 
-/// A drawn window says nothing to a screen reader. The app shows its other panel then.
-fn read_aloud() -> bool {
-    let mut on = 0i32;
-    unsafe {
-        let _ = SystemParametersInfoW(SPI_GETSCREENREADER, 0, Some((&raw mut on).cast()), SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0));
-        on != 0 || OpenMutexW(SYNCHRONIZATION_SYNCHRONIZE, false, w!("NarratorRunning")).is_ok_and(|h| windows::Win32::Foundation::CloseHandle(h).is_ok())
-    }
-}
-
 extern "system" fn heard(win: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     match msg {
         NEWS => {
             // Safety: only the reading thread sends this, and each box once.
             let n = unsafe { Box::from_raw(lp.0 as *mut News) };
             if n.shown == Some(true) && read_aloud() {
-                std::process::exit(READER);
+                unread();
             }
             with(|a| a.news(*n));
         }
@@ -944,7 +837,7 @@ extern "system" fn heard(win: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT
         WM_DPICHANGED => {}
         WM_DISPLAYCHANGE | WM_SETTINGCHANGE => {
             if msg == WM_SETTINGCHANGE && read_aloud() {
-                std::process::exit(READER);
+                unread();
             }
             with(|a| (a.check, a.moving) = (true, true));
         }
@@ -959,10 +852,26 @@ extern "system" fn pictured(win: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRES
     unsafe { DefWindowProcW(win, msg, wp, lp) }
 }
 
+/// The panel as a program of its own.
 pub fn run() -> Result<()> {
     if read_aloud() {
-        std::process::exit(READER);
+        unread();
     }
+    work(|| {
+        std::thread::spawn(|| {
+            for line in std::io::stdin().lock().lines().map_while(std::result::Result::ok) {
+                match serde_json::from_str(&line) {
+                    Ok(n) => post(n),
+                    Err(e) => eprintln!("news: {e}"),
+                }
+            }
+            // The app is gone, so the panel goes too.
+            let _ = unsafe { PostMessageW(Some(HWND(WIN.load(Ordering::SeqCst) as *mut c_void)), WM_QUIT, WPARAM(0), LPARAM(0)) };
+        });
+    })
+}
+
+fn work(there: impl FnOnce()) -> Result<()> {
     unsafe {
         OleInitialize(None)?;
         let me = GetModuleHandleW(None)?.into();
@@ -1014,25 +923,9 @@ pub fn run() -> Result<()> {
         if let Err(e) = RegisterDragDrop(win, &files::Target::offer()) {
             eprintln!("drop: {e}");
         }
+        WIN.store(win.0 as isize, Ordering::SeqCst);
         say("ready", json!([with(|a| a.glass.is_some())]));
-
-        let to = win.0 as isize;
-        std::thread::spawn(move || {
-            let tell = |n: News| {
-                let n = Box::into_raw(Box::new(n));
-                if PostMessageW(Some(HWND(to as *mut c_void)), NEWS, WPARAM(0), LPARAM(n as isize)).is_err() {
-                    drop(Box::from_raw(n));
-                }
-            };
-            for line in std::io::stdin().lock().lines().map_while(std::result::Result::ok) {
-                match serde_json::from_str(&line) {
-                    Ok(n) => tell(n),
-                    Err(e) => eprintln!("news: {e}"),
-                }
-            }
-            // The app is gone, so the panel goes too.
-            let _ = PostMessageW(Some(HWND(to as *mut c_void)), WM_QUIT, WPARAM(0), LPARAM(0));
-        });
+        there();
 
         let mut msg = MSG::default();
         loop {

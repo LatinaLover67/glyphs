@@ -1,15 +1,48 @@
-//! Glyphs' panel without a browser: `glyphs-panel` shows it (Windows), `glyphs-panel picture` draws it into a file.
+//! What Glyphs does without a browser. On Windows `glyphs-panel` shows the panel, `glyphs-panel see` looks at the screen,
+//! `glyphs-panel hear` has the microphone and speaks, `glyphs-panel draw` has the agent's cursor and its drawings, and
+//! `glyphs-panel settings` is the window with the settings. `picture`, `drawn` and `set` put what is to be seen of that
+//! into a file, anywhere. `same` is for a test, see `mind`. It also installs and removes itself, see `install`.
 #![cfg_attr(windows, windows_subsystem = "windows")]
 #![cfg_attr(not(windows), allow(dead_code))]
+mod app;
+mod draw;
+mod ear;
+mod ease;
 mod field;
 #[cfg(windows)]
 mod files;
+#[cfg(windows)]
+mod glass;
+mod glow;
+#[cfg(windows)]
+mod hear;
+mod install;
+#[cfg(windows)]
+mod line;
+mod look;
+mod mind;
+#[cfg(windows)]
+mod over;
+mod page;
 mod paint;
 mod panel;
+#[cfg(windows)]
+mod say;
+#[cfg(windows)]
+mod see;
+mod settings;
+#[cfg(windows)]
+mod settings_window;
+#[cfg(windows)]
+mod sheet;
 mod state;
+mod still;
 mod text;
 #[cfg(windows)]
+mod tools;
+#[cfg(windows)]
 mod window;
+mod wire;
 
 use std::process::ExitCode;
 
@@ -38,12 +71,108 @@ fn picture(args: &[String]) -> Result<(), String> {
     p.picture().save_png(out).map_err(|e| e.to_string())
 }
 
+/// Everything that lies over the screen at one moment. The file has what happened, and when: [[0.5, {"t":"mode",…}], …]
+fn drawn(args: &[String]) -> Result<(), String> {
+    let [events, out, width, height, at] = args else { return Err("drawn <events.json> <out.png> <width> <height> <seconds>".into()) };
+    let text = std::fs::read_to_string(events).map_err(|e| e.to_string())?;
+    let mut events: Vec<(f64, draw::Event)> = serde_json::from_str(&text).map_err(|e| e.to_string())?;
+    let size = |s: &str| s.parse::<f32>().map_err(|_| format!("{s} is no size"));
+    let mut page = paint::Layer::new(size(width)?, size(height)?, 1.0);
+    let end: f64 = at.parse().map_err(|_| "those are no seconds")?;
+    let (mut over, mut slowest, mut patches, mut took) = (draw::Over::new(), 0f64, Vec::new(), 0.0);
+    let frames = (end * 60.0) as u32;
+    for i in 0..=frames {
+        let now = i as f64 / 60.0;
+        while events.first().is_some_and(|e| e.0 <= now) {
+            over.take(events.remove(0).1, now);
+        }
+        let start = std::time::Instant::now();
+        patches = over.frame(now).0;
+        let ms = start.elapsed().as_secs_f64() * 1000.0;
+        (slowest, took) = (slowest.max(ms), took + ms);
+    }
+    for p in &patches {
+        page.put(&p.image, p.x as f32, p.y as f32, p.opacity);
+    }
+    let bytes: usize = patches.iter().map(|p| p.image.data().len()).sum();
+    println!("{:.2} ms a frame, {slowest:.1} at most, {} pictures of {} KB", took / (frames + 1) as f64, patches.len(), bytes / 1024);
+    page.px.save_png(out).map_err(|e| e.to_string())
+}
+
+/// The settings with what a file says: {"settings":…,"state":…,"lists":…}. After that, the names of what is to be used.
+fn set(args: &[String]) -> Result<(), String> {
+    let [facts, out, scale, dark, section, using @ ..] = args else { return Err("set <facts.json> <out.png> <scale> <dark|light> <section> <name>…".into()) };
+    let text = std::fs::read_to_string(facts).map_err(|e| e.to_string())?;
+    let facts: serde_json::Value = serde_json::from_str(&text).map_err(|e| e.to_string())?;
+    let k = scale.parse().map_err(|_| "that is no scale")?;
+    let mut s = settings::Settings::new(k);
+    s.resize(settings::SIZE.0, settings::SIZE.1, k);
+    s.look(dark == "dark", true, false);
+    (s.facts.state, s.facts.lists) = (facts["state"].clone(), facts["lists"].clone());
+    s.settings(facts["settings"].clone());
+    let (mut now, mut slowest, mut took, mut n) = (0.0, 0f64, 0.0, 0);
+    let mut run = |s: &mut settings::Settings| {
+        for _ in 0..50 {
+            let start = std::time::Instant::now();
+            s.frame(now);
+            let ms = start.elapsed().as_secs_f64() * 1000.0;
+            (now, n, took, slowest) = (now + 1.0 / 60.0, n + 1, took + ms, slowest.max(if n > 0 { ms } else { 0.0 }));
+        }
+        now
+    };
+    let at = run(&mut s);
+    s.go(section, at);
+    run(&mut s);
+    for name in using {
+        if !s.use_named(name) {
+            return Err(format!("there is no {name} in {:?}", s.names()));
+        }
+        run(&mut s);
+    }
+    println!("{:.1} ms a frame, {slowest:.1} at most", took / n as f64);
+    s.picture().save_png(out).map_err(|e| e.to_string())
+}
+
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
+    #[cfg(windows)]
+    if install::wanted(&args) {
+        return if install::run(&args).is_ok() { ExitCode::SUCCESS } else { ExitCode::FAILURE };
+    }
     let done = match args.first().map(String::as_str) {
         Some("picture") => picture(&args[1..]),
+        Some("drawn") => drawn(&args[1..]),
+        Some("set") => set(&args[1..]),
+        Some("pack") => install::pack(&args[1..]),
+        Some("pages") => install::pages(&args[1..]),
+        Some("same") => mind::same::run(),
+        #[cfg(windows)]
+        Some("settings") => settings_window::run(args.get(1).map(String::as_str)).map_err(|e| e.to_string()),
         #[cfg(windows)]
         Some("choose") => files::dialog(args.get(1).and_then(|a| a.parse().ok()).unwrap_or(0)).map_err(|e| e.to_string()),
+        #[cfg(windows)]
+        Some("see") => {
+            see::run();
+            Ok(())
+        }
+        #[cfg(windows)]
+        Some("hear") => {
+            hear::run(args.get(1).cloned());
+            Ok(())
+        }
+        #[cfg(windows)]
+        Some("draw") => over::run().map_err(|e| e.to_string()),
+        #[cfg(windows)]
+        Some("read") => app::wic::lock_away().map_err(|e| e.message()).and_then(|()| app::given::run(&app::wic::paint)),
+        #[cfg(windows)]
+        Some("proof") => app::run(&[], false, args.get(1).map(String::as_str)),
+        #[cfg(windows)]
+        Some("--self-check") => app::run(&args, true, None),
+        // As Glyphs.exe it is the app itself. Until then the app starts it for its panel.
+        #[cfg(windows)]
+        Some("app") => app::run(&args[1..], false, None),
+        #[cfg(windows)]
+        _ if std::env::current_exe().is_ok_and(|e| e.file_stem().is_some_and(|n| n.eq_ignore_ascii_case("glyphs"))) => app::run(&args, false, None),
         #[cfg(windows)]
         _ => window::run().map_err(|e| e.to_string()),
         #[cfg(not(windows))]

@@ -69,12 +69,6 @@ input::placeholder { color: var(--muted); opacity: 1; }
 .fetch p.bad { color: var(--bad); }
 
 .lesson strong { overflow-wrap: anywhere; }
-.teach { display: flex; align-items: flex-end; gap: 8px; padding: 12px 0 4px; }
-.teach > div { flex: 1 1 0; min-width: 0; display: grid; gap: 6px; }
-.teach > div + div { flex-grow: 1.5; }
-.teach label { font-weight: 550; }
-.teach input { width: 100%; height: 40px; border-radius: 20px; padding: 0 18px; }
-.teach button { height: 40px; border-radius: 20px; }
 .good { color: var(--good); }
 .bad { color: var(--bad); }
 

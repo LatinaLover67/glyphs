@@ -30,20 +30,23 @@ for (const [name, there, sum] of [
     writeFileSync(file, data);
   }
 }
-if (installer) {
-  // Its picture is drawn by the same program as all the others.
-  const { makeIcons } = await import('../scripts/icons.mjs');
-  const icons = mkdtempSync(join(tmpdir(), 'glyphs-icons-'));
-  await makeIcons(icons);
-  copyFileSync(join(icons, 'icon.png'), join(panel, 'icon.png'));
-  rmSync(icons, { recursive: true });
+// Their picture is drawn by the same program as all the others.
+const { makeIcons } = await import('../scripts/icons.mjs');
+const icons = mkdtempSync(join(tmpdir(), 'glyphs-icons-'));
+await makeIcons(icons);
+copyFileSync(join(icons, 'icon.png'), join(panel, 'icon.png'));
+rmSync(icons, { recursive: true });
+if (!installer) {
+  const { policy } = await import('../scripts/policy.mjs');
+  writeFileSync(join(panel, 'privacy.txt'), policy(join(rust, '..')));
 }
 if (process.argv.includes('--only-font')) process.exit();
 
+const about = JSON.parse(readFileSync(join(rust, '..', 'package.json'), 'utf8'));
 const cargo = (args, more = {}) => execFileSync('cargo', args, { cwd: panel, encoding: 'utf8', maxBuffer: 1e8, ...more });
 /** Then it needs nothing on the computer that Windows does not come with. */
 const flags = process.platform === 'win32' ? '-C target-feature=+crt-static' : '';
-cargo(['build', '--release', '--locked'], { stdio: 'inherit', env: { ...process.env, GLYPHS_REPO: JSON.parse(readFileSync(join(rust, '..', 'package.json'), 'utf8')).updates, RUSTFLAGS: process.env.RUSTFLAGS ?? flags } });
+cargo(['build', '--release', '--locked'], { stdio: 'inherit', env: { ...process.env, GLYPHS_REPO: about.updates, GLYPHS_VERSION: about.version, RUSTFLAGS: process.env.RUSTFLAGS ?? flags } });
 
 // ---- The licences of what is in it ------------------------------------------------------
 const host = /^host: (.*)$/m.exec(execFileSync('rustc', ['-vV'], { encoding: 'utf8' }))[1];

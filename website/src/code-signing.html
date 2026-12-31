@@ -21,9 +21,9 @@ description: Who builds, approves and signs the Glyphs installer for Windows, wh
 <ul>
 <li>Glyphs.exe, the installer you download</li>
 <li>Glyphs.exe, the app it installs</li>
-<li>Uninstall Glyphs.exe, which takes the app off again</li>
+<li>helper.exe, the part of it that moves the mouse and reads the controls</li>
 </ul>
-<p>All three carry the product name Glyphs and the version number of the release. Libraries from other open source projects that come with the app, such as those of Electron, stay as their makers published them.</p>
+<p>All three carry the product name Glyphs and the version number of the release.</p>
 
 <h2>How a version is made</h2>
 <p>GitHub builds it from <a href="{{github}}">the public code</a>, on its own machines, following <a href="{{github}}/blob/main/.github/workflows/release.yml">instructions everybody can read</a>. Nothing built on a private computer is published. When a version is to be signed and the approval is missing, or a signature does not check out, that version is not published.</p>

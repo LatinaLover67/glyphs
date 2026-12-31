@@ -455,4 +455,4 @@ const calls: VoiceCalls = {
   },
 };
 
-serve(calls);
+serve({ ...calls, nameOf: async ({ id }: { id: string }) => (await navigator.mediaDevices.enumerateDevices()).find((d) => d.deviceId === id)?.label ?? '' });

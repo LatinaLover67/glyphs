@@ -1,7 +1,8 @@
 import { spawn, type ChildProcess } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
+import { rmSync } from 'node:fs';
 import { createServer } from 'node:net';
-import { dirname } from 'node:path';
+import { dirname, join } from 'node:path';
 import { ModelClient } from './client.ts';
 import { ModelError } from './errors.ts';
 
@@ -89,6 +90,8 @@ export class LocalServer {
 
   private async start(): Promise<ModelClient> {
     const { exe, args } = this.o.command();
+    // It would load this and the driver of the graphics card, although all of it runs on the processor.
+    if (process.platform === 'win32') try { rmSync(join(dirname(exe), 'ggml-vulkan.dll'), { force: true }); } catch { /* Another one is using it. */ }
     const port = await freePort();
     const key = randomBytes(24).toString('hex');
     const child = spawn(exe, [...args, '--host', '127.0.0.1', '--port', String(port)], {

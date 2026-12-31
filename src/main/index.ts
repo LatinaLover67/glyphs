@@ -1,13 +1,10 @@
 import { app, dialog, shell } from 'electron';
-import { existsSync, mkdtempSync, readFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
-import { installerRunner } from '../services/update/run.ts';
+import { join } from 'node:path';
 import { APP_NAME } from '../shared/brand.ts';
-import { openRemover } from './remove.ts';
 import { registerScheme, startApp, type RunningApp } from './app.ts';
 import { selfCheck } from './self-check.ts';
-import { installerIn } from './setup.ts';
 import { HIDDEN, QUIT, startWithSystem } from './startup.ts';
 import { addToMenu, linuxLogin, ownProgram, removeFromMenu } from './linux.ts';
 import { byItself, fileKey, homeOf, remove, replacer } from '../services/update/unix.ts';
@@ -33,9 +30,7 @@ else {
   let running: RunningApp | null = null;
   // The system starting it a second time is no reason to come forward.
   app.on('second-instance', (_e, argv) => {
-    const installer = installerIn(argv);
     if (argv.includes(QUIT)) app.quit();
-    else if (installer) running?.followInstaller(installer);
     else if (argv.includes(TALK)) running?.talkOnce();
     else if (!argv.includes(HIDDEN)) running?.panel.show(true);
   });
@@ -47,11 +42,10 @@ else {
       const hidden = process.argv.includes(HIDDEN) || (process.platform === 'darwin' && app.getLoginItemSettings().wasOpenedAtLogin);
       // A copy that is being developed or tested, with a profile of its own, does not belong there.
       const real = app.isPackaged && !app.commandLine.hasSwitch('user-data-dir');
-      const installed = real && process.platform === 'win32' && existsSync(join(dirname(process.execPath), 'installed.txt'));
       const home = real ? homeOf(process.platform, process.execPath, process.env) : null;
       const login = process.platform === 'linux' ? linuxLogin() : app, program = home && home.kind !== 'mac' ? home.path : ownProgram();
       if (home && process.platform === 'linux' && byItself(home)) try { addToMenu(home.path, readFileSync(join(__dirname, 'assets', 'icon.png'))); } catch { /* it can still be opened from its folder */ }
-      running = await startApp({ dist: __dirname, hidden, installer: installerIn(process.argv), welcome: real && process.platform !== 'win32', ...(installed && { update: { repo: __UPDATES__, run: installerRunner() }, uninstall: openRemover(join(dirname(process.execPath), `Uninstall ${APP_NAME}.exe`), () => void shell.openExternal('ms-settings:appsfeatures')) }), ...(home && {
+      running = await startApp({ dist: __dirname, hidden, welcome: real, ...(home && {
         update: { repo: __UPDATES__, file: fileKey(home, process.arch), byHand: !byItself(home), run: replacer(home, app, HIDDEN) },
         uninstall: async (all, { settings, downloads }) => {
           const trash = (path: string): Promise<void> => shell.trashItem(path);

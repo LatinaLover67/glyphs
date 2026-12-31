@@ -6,7 +6,6 @@ import type { MessageEvent } from 'electron';
 import { createDarwinDriver } from './drivers/darwin.ts';
 import { createLinuxDriver } from './drivers/linux.ts';
 import { createWaylandDriver } from './drivers/wayland.ts';
-import { createWin32Driver } from './drivers/win32.ts';
 import { isWayland } from '../native/x11.ts';
 import { InputExecutor, OpError } from './executor.ts';
 import type { HostMessage, HostRequest } from './protocol.ts';
@@ -14,7 +13,7 @@ import type { HostMessage, HostRequest } from './protocol.ts';
 const port = process.parentPort;
 const send = (m: HostMessage): void => port.postMessage(m);
 
-const driver = process.platform === 'darwin' ? createDarwinDriver() : process.platform === 'linux' ? (isWayland() ? createWaylandDriver(Number(process.argv.at(-1))) : createLinuxDriver()) : createWin32Driver();
+const driver = process.platform === 'darwin' ? createDarwinDriver() : isWayland() ? createWaylandDriver(Number(process.argv.at(-1))) : createLinuxDriver();
 const executor = new InputExecutor(driver, send);
 
 let looping = false;

@@ -11,7 +11,7 @@ import { readGiven } from './read.ts';
 import { useSurface } from './surface.ts';
 import { Wave } from './wave.tsx';
 
-const FIX_LABEL = { model: 'Connect Claude', permissions: 'Open permissions', voice: 'Open voice settings', teach: 'See what you taught me', quicker: 'Switch to the quick one', undo: 'Undo', timers: 'See all of them', hush: 'Stop the sound' } as const;
+const FIX_LABEL = { model: 'Connect Claude', permissions: 'Open permissions', voice: 'Open voice settings', memory: 'See what I remember', quicker: 'Switch to the quick one', undo: 'Undo', timers: 'See all of them', hush: 'Stop the sound' } as const;
 
 function Files({ files, onRemove }: { files: Chip[]; onRemove?: (id: string) => void }) {
   return (

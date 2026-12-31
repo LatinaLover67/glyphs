@@ -13,8 +13,6 @@ import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { registerScheme, startApp, type RunningApp } from '../../src/main/app.ts';
-import { RustPanel } from '../../src/main/rust-panel.ts';
-import type { CaptureCalls } from '../../src/services/capture/protocol.ts';
 import type { Observation } from '../../src/services/agent/ports.ts';
 import { StandIn, type Seen } from './mock-model.ts';
 import { linux, mac, openTarget, person, photograph, wayland } from './stage.ts';
@@ -130,7 +128,7 @@ async function main(): Promise<void> {
   console.log(`accessibility of what it starts: ${process.env.NO_AT_BRIDGE ? 'switched off by Chromium' : 'on'}`);
   const f: RunningApp = await startApp({
     dist: __dirname, dataDir: app.getPath('userData'), registerShortcut: false,
-    launch: { openUrl: note, openFolder: note, start: (_exe, args) => { opened.push(args.join(' ')); } },
+    launch: { openUrl: note, openFolder: note },
   });
   if (process.env.E2E_AS_ADMINISTRATOR) {
     const look = f.input.windows.bind(f.input);
@@ -146,7 +144,7 @@ async function main(): Promise<void> {
   const js = <T>(win: BrowserWindow, code: string): Promise<T> => win.webContents.executeJavaScript(code) as Promise<T>;
   const save = async (win: BrowserWindow, name: string): Promise<void> => {
     // Content protection works: even Electron's own page capture is refused until it is lifted.
-    const hidden = win === f.panel.page && !f.settings.get().privacy.visibleInRecordings;
+    const hidden = win === f.panel.win && !f.settings.get().privacy.visibleInRecordings;
     if (hidden) win.setContentProtection(false);
     try {
       writeFileSync(join(shots, `${name}.png`), (await win.webContents.capturePage()).toPNG());
@@ -156,10 +154,7 @@ async function main(): Promise<void> {
       if (hidden) win.setContentProtection(true);
     }
   };
-  const savePanel = async (name: string): Promise<void> => {
-    if (f.panel.page) return save(f.panel.page, name);
-    if (!await f.panel.program!.ask('picture', join(shots, `${name}.png`))) console.log(`      (no picture of ${name})`);
-  };
+  const savePanel = (name: string): Promise<void> => save(f.panel.win, name);
   const idle = (): Promise<unknown> => until('the task to finish', () => !f.engine.isRunning, 20_000);
   const lastText = (): string => f.store.get().messages.at(-1)?.text ?? '';
   mock.ready = () => (f.engine as unknown as { observation: Observation | null }).observation?.ready;
@@ -174,18 +169,14 @@ async function main(): Promise<void> {
     if (!id) throw new Error(`No ${role} "${name}" in ${[...elements.values()].map((e) => `${e.role} "${e.name}"`).join(', ')}\n${JSON.stringify({ front, truncated, reads: f.settings.get().capture.readControls })}`);
     return id;
   };
-  const clickInPanel = (label: string): Promise<boolean> => until(`the ${label} button`, () => (f.panel.page
-    ? js<boolean>(f.panel.page, `(() => { const b = [...document.querySelectorAll('button')].find(b => !b.closest('[inert]') && b.textContent.trim() === ${JSON.stringify(label)}); b?.click(); return !!b; })()`)
-    : f.panel.program!.ask<boolean>('press', label)), 1500);
-  console.log(`the panel: ${f.panel.page ? 'a page' : 'in Rust'}`);
-  if (process.env.E2E_PANEL) assert.equal(f.panel.page ? 'page' : 'rust', process.env.E2E_PANEL);
+  const clickInPanel = (label: string): Promise<boolean> => until(`the ${label} button`, () => js<boolean>(f.panel.win, `(() => { const b = [...document.querySelectorAll('button')].find(b => !b.closest('[inert]') && b.textContent.trim() === ${JSON.stringify(label)}); b?.click(); return !!b; })()`), 1500);
 
   // ---- Setup without the agent ----------------------------------------------------------
   await until('the panel', () => f.panel.visible && f.panel.rects.length, 15_000);
   await sleep(400);
 
   await check('first run: it asks for Claude, and opens things even before that', async () => {
-    const hint = f.panel.page ? await js<string>(f.panel.page, `document.querySelector('textarea').placeholder`) : (await f.panel.program!.ask<{ hint: string }>('seen')).hint;
+    const hint = await js<string>(f.panel.win, `document.querySelector('textarea').placeholder`);
     assert.match(hint, /Connect Claude to start/);
     assert.equal(f.store.get().claude.status, 'absent');
     assert.equal(f.store.get().local.status, 'absent');
@@ -207,17 +198,9 @@ async function main(): Promise<void> {
     local: { status: 'ready', hears: true, done: 1, total: 504_000_000, error: '' },
   });
 
-  await check('what is taught in Settings or in the chat is used', async () => {
-    f.openSettings('teach');
-    const win = await until('settings', f.getSettingsWindow);
-    await until('settings page', () => js<boolean>(win, `!!document.querySelector('#then')`).catch(() => false));
-    await js(win, `(() => {
-      const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
-      for (const [id, v] of [['when', 'homework'], ['then', 'open Google Classroom']]) { const i = document.getElementById(id); set.call(i, v); i.dispatchEvent(new Event('input', { bubbles: true })); }
-    })()`);
-    await sleep(80);
-    await js(win, `document.querySelector('form.teach').requestSubmit()`);
-    await until('the lesson', () => f.settings.get().lessons.length === 1);
+  await check('what is taught in the chat is used, and Settings show it', async () => {
+    f.engine.send('When I say homework, open Google Classroom');
+    await idle();
     assert.deepEqual(f.settings.get().lessons, [{ when: 'homework', then: 'open Google Classroom' }]);
     f.engine.send('Homework!');
     await idle();
@@ -226,32 +209,29 @@ async function main(): Promise<void> {
     await idle();
     assert.equal(f.settings.get().lessons.length, 2);
     await savePanel('panel-taught');
+    f.openSettings('memory');
+    const win = await until('settings', f.getSettingsWindow);
+    const forget = `document.querySelector('#memory [aria-label="Forget music"]')`;
+    await until('what it remembers', () => js<boolean>(win, `!!${forget} && document.querySelector('#memory > button').ariaExpanded === 'true'`).catch(() => false));
+    await js(win, `${forget}.click()`);
+    await until('it to be forgotten', () => f.settings.get().lessons.length === 1);
     await f.engine.newConversation();
   });
 
   await check('windows can only make the calls meant for them', async () => {
     const attempt = (win: BrowserWindow, channel: string, args = '[]'): Promise<string> => js(win, `window.bridge.call(${JSON.stringify(channel)}, ...${args}).then(() => 'allowed', e => e.message)`);
-    const { page, program } = f.panel;
-    if (page) {
-      assert.match(await attempt(page, 'local:remove'), /Not allowed/);
-      assert.match(await attempt(page, 'constructor'), /Not allowed/);
-      assert.equal(await js(page, `typeof require + typeof process`), 'undefinedundefined');
-    } else {
-      const said: string[] = [], was = console.error;
-      console.error = (...a: unknown[]) => { said.push(a.join(' ')); };
-      await program!.ask('say', 'local:remove');
-      await program!.ask('say', 'constructor');
-      await until('both to be refused', () => said.length === 2, 1500).finally(() => { console.error = was; });
-      assert.deepEqual(said, ['panel: Not allowed: local:remove', 'panel: Not allowed: constructor']);
-    }
-    assert.match(await attempt(f.getSettingsWindow()!, 'agent:approve', '["1",true]'), /Not allowed/);
-    assert.equal(await js(f.getSettingsWindow()!, `typeof require + typeof process`), 'undefinedundefined');
+    const page = f.panel.win;
+    assert.match(await attempt(page, 'local:remove'), /Not allowed/);
+    assert.match(await attempt(page, 'constructor'), /Not allowed/);
+    assert.equal(await js(page, `typeof require + typeof process`), 'undefinedundefined');
+    const win = f.getSettingsWindow()!;
+    assert.match(await attempt(win, 'agent:approve', '["1",true]'), /Not allowed/);
+    assert.equal(await js(win, `typeof require + typeof process`), 'undefinedundefined');
   });
 
   await check('closing the panel (Alt+F4) only puts it away', async () => {
-    if (f.panel.page) f.panel.page.close();
-    else await f.panel.program!.ask('close');
-    await until('it to be gone', () => !f.panel.visible && !f.panel.page?.isVisible());
+    f.panel.win.close();
+    await until('it to be gone', () => !f.panel.visible && !f.panel.win.isVisible());
     f.panel.show(false);
     await until('it to be back', () => f.panel.visible && f.panel.rects.length);
     await sleep(300);
@@ -259,7 +239,7 @@ async function main(): Promise<void> {
 
   const win = f.getSettingsWindow();
   if (win) {
-    for (const id of ['model', 'teach', 'voice', 'control', 'privacy']) {
+    for (const id of ['model', 'voice', 'control', 'privacy']) {
       await js(win, `document.getElementById('${id}').scrollIntoView({ block: 'start', behavior: 'instant' })`);
       await sleep(200);
       await save(win, `settings-${id}`);
@@ -574,7 +554,7 @@ async function main(): Promise<void> {
     await until('the drawing', () => phase() === 'acting' && /Wait|Point/.test(f.store.get().status));
     await sleep(1300);
     if (!photograph(join(shots, 'desktop-teaching.jpg'))) {
-      const worker = await f.worker<CaptureCalls>('capture');
+      const worker = await f.look();
       const { jpeg } = await worker.grab({ region: { x: 0, y: 0, width: 1, height: 1 }, frame: screen.getPrimaryDisplay().size, quality: 0.92, hide: [] });
       writeFileSync(join(shots, 'desktop-teaching.jpg'), jpeg);
     }
@@ -613,74 +593,6 @@ async function main(): Promise<void> {
       await sleep(1200);
       await photograph(join(shots, 'first-steps.jpg'));
       win.close();
-    });
-  }
-
-  if (f.panel.program) {
-    await check('a text and a picture given to the panel are read in a page of their own', async () => {
-      const say = (what: string, ...args: unknown[]): void => (f.panel.program as unknown as { hear: (line: string) => void }).hear(JSON.stringify({ do: what, with: args }));
-      const picture = nativeImage.createFromPath(join(shots, 'light-panel-empty.png'));
-      assert.ok(!picture.isEmpty());
-      const t = Date.now();
-      say('files:raw', 'Shopping.txt', 'here', Buffer.from('Milk and bread').toString('base64'));
-      say('files:raw', 'Panel.png', 'here', picture.toPNG().toString('base64'));
-      say('files:raw', 'Film.mp4', 'big');
-      say('files:end', 3);
-      await until('both files', () => f.store.get().files.length === 2);
-      const ms = Date.now() - t, { files } = f.store.get();
-      assert.deepEqual(files.map((x) => x.name), ['Shopping.txt', 'Panel.png']);
-      assert.match(files[1]!.thumb ?? '', /^data:image\/jpeg/);
-      assert.match(lastText(), /“Film.mp4” is too big/);
-      await sleep(500);
-      await savePanel('panel-files');
-      mock.steps = [() => ({ text: 'Milk and bread.' })];
-      await f.panel.program!.ask('type', 'What is in it?');
-      await f.panel.program!.ask('send');
-      await until('the answer', () => lastText() === 'Milk and bread.');
-      await idle();
-      assert.equal(f.store.get().messages.findLast((m) => m.role === 'user')?.files?.length, 2);
-      assert.equal(f.store.get().files.length, 0, 'they went along with the request');
-      return `${ms} ms`;
-    });
-
-    await check('a panel that hangs or ends comes back, and a page takes over from one that keeps ending', async () => {
-      const program = f.panel.program!, back = async (was: number | undefined): Promise<number> => {
-        await until('the next one', () => program.pid !== was && f.panel.visible && f.panel.rects.length, 6000);
-        return program.pid!;
-      };
-      f.panel.show(false);
-      await until('the panel', () => f.panel.rects.length);
-      const first = program.pid;
-      // Standing still, it would take the click that is meant for what lies under it.
-      execFileSync('powershell', ['-NoProfile', '-Command', `Add-Type -Name N -Namespace U -MemberDefinition '[DllImport("ntdll.dll")] public static extern int NtSuspendProcess(System.IntPtr h);'; [U.N]::NtSuspendProcess((Get-Process -Id ${first}).Handle)`]);
-      const r = f.panel.rects[0]!, t = Date.now();
-      const undo = await f.panel.stepAside([{ x: r.x + r.width / 2, y: r.y + r.height / 2 }]);
-      const gone = Date.now() - t;
-      assert.ok(gone < 1500, `it stood in the way for ${gone} ms`);
-      const second = await back(first);
-      undo();
-      f.store.update({ messages: [{ id: 'kept', role: 'agent', text: 'Still here.' }] });
-      process.kill(second);
-      const third = await back(second);
-      assert.ok(f.panel.program, 'given up too early');
-      process.kill(third);
-      process.kill(await back(third));
-      const page = await until('the page', () => f.panel.page, 6000);
-      await until('it to be shown', () => page.isVisible(), 8000);
-      await until('where it takes clicks', () => f.panel.rects.length);
-      await until('what was said', () => js<boolean>(page, `document.body.innerText.includes('Still here.')`));
-      await save(page, 'panel-page-took-over');
-      return `${gone} ms out of the way when it hung`;
-    });
-
-    await check('a program that cannot be started gives way at once', async () => {
-      const broken = join(shots, 'broken.exe');
-      writeFileSync(broken, 'This is no program.');
-      const why = await new Promise<string>((done) => {
-        new RustPanel(broken, { state: f.store.get, settings: f.settings.get, call: () => {}, onFile: () => {}, onFiles: () => {}, onLayout: () => {}, onGlass: () => {}, onEnd: done });
-      });
-      assert.ok(why);
-      return why;
     });
   }
 

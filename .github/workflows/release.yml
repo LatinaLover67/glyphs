@@ -69,10 +69,8 @@ jobs:
             if ($LASTEXITCODE) { "::error title=$name::" + (($said | Select-Object -Last 15 | Out-String).Trim() -replace '%', '%25' -replace "`r", '' -replace "`n", '%0A'); exit 1 }
           }
           Step 'Packages' { npm ci --no-audit --no-fund }
-          # Part of what goes into the app. Without it the app would run too, but it is meant to be there.
           Step 'The helper in Blood' { pwsh -NoProfile -File native/build.ps1 }
-          # The panel in Rust. Without it the panel would be a page, which takes more memory.
-          Step 'The panel in Rust' { node rust/build.mjs }
+          Step 'Glyphs in Rust' { node rust/build.mjs }
           Step 'The app' { node scripts/release.mjs --as-is --step=programs }
 
       # ---- Signing the programs of the app -------------------------------------------

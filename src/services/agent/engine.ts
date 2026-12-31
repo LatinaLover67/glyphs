@@ -477,9 +477,9 @@ export class AgentEngine {
       this.d.teach(lesson);
       if (first) {
         this.conversation.add({ role: 'user', text });
-        return this.answered(sayLesson(lesson), 'teach');
+        return this.answered(sayLesson(lesson), 'memory');
       }
-      this.say('agent', sayLesson(lesson), 'teach');
+      this.say('agent', sayLesson(lesson), 'memory');
       if (lesson.when) return true;
     }
     const { text: meant, taught } = apply(text, lessons);

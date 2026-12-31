@@ -19,4 +19,4 @@ export function called(elements: Map<string, UiElement>, name: string): [string,
 
 /** For Claude, when the name was wrong. */
 export const namesOf = (elements: Map<string, UiElement>): string[] =>
-  [...new Set([...elements.values()].filter((e) => e.enabled && CLICKABLE.has(e.role) && e.name.trim() && e.name.length <= 40).map((e) => e.name.trim()))].slice(0, 14);
+  [...new Set([...elements.values()].filter((e) => e.enabled && !e.secret && CLICKABLE.has(e.role) && e.name.trim() && e.name.length <= 40).map((e) => e.name.trim()))].slice(0, 14);

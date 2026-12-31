@@ -15,17 +15,15 @@ export class UiTreeService {
   private host: { process: Helper; waiting: Map<number, (v: unknown) => void> } | null = null;
   private seq = 0;
   private readonly hostPath: string;
-  private readonly helperPath?: string;
 
-  constructor(hostPath: string, helperPath?: string) {
+  constructor(hostPath: string) {
     this.hostPath = hostPath;
-    this.helperPath = helperPath;
   }
 
   start(): void {
     if (this.host) return;
     const waiting = new Map<number, (v: unknown) => void>();
-    const host = { process: startHelper({ job: 'read', path: this.helperPath, hostPath: this.hostPath, args: [String(process.pid)], serviceName: 'Accessibility reader' }), waiting };
+    const host = { process: startHelper(this.hostPath, [String(process.pid)], 'Accessibility reader'), waiting };
     this.host = host;
     host.process.onMessage((message) => {
       const m = message as { id: number; value?: unknown };

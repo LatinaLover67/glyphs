@@ -1,11 +1,14 @@
 //! The panel: what is where, and how it moves. Knows nothing about the system it runs on.
 use crate::{
+    ease::{AWAY, OUT, SETTLE, ease, set_still, shaken, still},
     field::Field,
-    paint::{Layer, Rect, Rgba, blur, cover, photo},
+    glow::{Ring, shadow},
+    look::*,
+    paint::{Layer, Rect, Rgba, cover, photo},
     state::{File, Model, State},
     text::{Block, Fit, Style, Type},
 };
-use std::{cell::Cell, collections::HashMap, rc::Rc};
+use std::{collections::HashMap, rc::Rc};
 
 /// The window. The panel stands at its lower edge, and the room around it is for the shadow.
 pub const WINDOW: (f32, f32) = (508.0, 680.0);
@@ -14,25 +17,6 @@ const W: f32 = WINDOW.0 - 2.0 * ROOM;
 const ROUND: f32 = 27.0;
 const LOG: f32 = 340.0;
 
-const MIC: &str = "M10 2.5a2.6 2.6 0 0 0-2.6 2.6v4.4a2.6 2.6 0 0 0 5.2 0V5.1A2.6 2.6 0 0 0 10 2.5ZM4.8 9.2a5.2 5.2 0 0 0 10.4 0M10 14.4v3.1";
-const GEAR: &str = "M8.62 4.26L8.76 2.20A7.9 7.9 0 0 1 11.24 2.20L11.38 4.26A5.9 5.9 0 0 1 13.08 4.97L13.08 4.97L14.64 3.61A7.9 7.9 0 0 1 16.39 5.36L15.03 6.92A5.9 5.9 0 0 1 15.74 8.62L15.74 8.62L17.80 8.76A7.9 7.9 0 0 1 17.80 11.24L15.74 11.38A5.9 5.9 0 0 1 15.03 13.08L15.03 13.08L16.39 14.64A7.9 7.9 0 0 1 14.64 16.39L13.08 15.03A5.9 5.9 0 0 1 11.38 15.74L11.38 15.74L11.24 17.80A7.9 7.9 0 0 1 8.76 17.80L8.62 15.74A5.9 5.9 0 0 1 6.92 15.03L6.92 15.03L5.36 16.39A7.9 7.9 0 0 1 3.61 14.64L4.97 13.08A5.9 5.9 0 0 1 4.26 11.38L4.26 11.38L2.20 11.24A7.9 7.9 0 0 1 2.20 8.76L4.26 8.62A5.9 5.9 0 0 1 4.97 6.92L4.97 6.92L3.61 5.36A7.9 7.9 0 0 1 5.36 3.61L6.92 4.97A5.9 5.9 0 0 1 8.62 4.26ZM10 7.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5Z";
-const SEND: &str = "M10 16V4.5M5.2 9.2 10 4.4l4.8 4.8";
-const CHEVRON: &str = "m6 8 4 4 4-4";
-const CHECK: &str = "m4.5 10.5 3.7 3.7 7.3-8";
-const CLOSE: &str = "m5.5 5.5 9 9M14.5 5.5l-9 9";
-const PLUS: &str = "M10 4.5v11M4.5 10h11";
-const CLIP: &str = "m16.8 9.3-6.62 6.62a4.32 4.32 0 0 1-6.11-6.11l6.62-6.62a2.88 2.88 0 0 1 4.08 4.08l-6.62 6.62a1.44 1.44 0 0 1-2.04-2.04l6.11-6.11";
-const DOC: &str = "M5 2.5h6.5L15 6v11.5H5V2.5ZM11.5 2.5V6H15M7.8 10h4.4M7.8 13.2h4.4";
-const PAUSE: &str = "M7.2 5v10M12.8 5v10";
-const DOWN: &str = "M10 3.5v9M6 8.8l4 4 4-4M4.5 16.3h11";
-const UP: &str = "m6 12 4-4 4 4";
-#[cfg(test)]
-pub const ICONS: [&str; 12] = [MIC, GEAR, SEND, CHEVRON, CHECK, CLOSE, PLUS, CLIP, DOC, PAUSE, DOWN, UP];
-
-const BODY: Style = Style { size: 14.0, line: 20.3, weight: 400 };
-const SMALL: Style = Style { size: 13.0, line: 18.85, weight: 400 };
-const LIVE: Style = Style { weight: 550, ..BODY };
-const BUTTON: Style = Style { weight: 600, ..BODY };
 const ENTRY: Style = Style { size: 15.0, line: 22.0, weight: 400 };
 
 /// What can be pressed.
@@ -69,7 +53,7 @@ fn fix_words(fix: &str) -> &'static str {
         "model" => "Connect Claude",
         "permissions" => "Open permissions",
         "voice" => "Open voice settings",
-        "teach" => "See what you taught me",
+        "memory" => "See what I remember",
         "quicker" => "Switch to the quick one",
         "undo" => "Undo",
         "timers" => "See all of them",
@@ -78,102 +62,7 @@ fn fix_words(fix: &str) -> &'static str {
     }
 }
 
-struct Look {
-    tint: Rgba,
-    opaque: Rgba,
-    text: Rgba,
-    muted: Rgba,
-    fill: Rgba,
-    strong: Rgba,
-    solid: Rgba,
-    on_solid: Rgba,
-    good: Rgba,
-    on_good: Rgba,
-    bad: Rgba,
-    sheen: Rgba,
-    rim: [(f32, Rgba); 4],
-}
-
-fn look(dark: bool) -> Look {
-    let ink = |a: f32| Rgba(16.0 / 255.0, 24.0 / 255.0, 34.0 / 255.0, a);
-    let white = |a: f32| Rgba::grey(255, a);
-    if dark {
-        Look {
-            tint: Rgba::hex(0x0e1218).fade(0.72),
-            opaque: Rgba::hex(0x151a21),
-            text: Rgba::hex(0xf5f8fb),
-            muted: Rgba::hex(0xd5dce3),
-            fill: white(0.09),
-            strong: white(0.16),
-            solid: Rgba::hex(0xffffff),
-            on_solid: Rgba::hex(0x10161d),
-            good: Rgba::hex(0x5fd9aa),
-            on_good: Rgba::hex(0x06281b),
-            bad: Rgba::hex(0xffa396),
-            sheen: white(0.07),
-            rim: [(0.0, white(0.5)), (0.34, white(0.12)), (0.7, white(0.08)), (1.0, white(0.28))],
-        }
-    } else {
-        Look {
-            tint: Rgba::hex(0xf8fafc).fade(0.72),
-            opaque: Rgba::hex(0xf4f6f9),
-            text: Rgba::hex(0x10161d),
-            muted: Rgba::hex(0x36424e),
-            fill: ink(0.07),
-            strong: ink(0.12),
-            solid: Rgba::hex(0x10161d),
-            on_solid: Rgba::hex(0xffffff),
-            good: Rgba::hex(0x0a7350),
-            on_good: Rgba::hex(0xffffff),
-            bad: Rgba::hex(0xa51d16),
-            sheen: white(0.5),
-            rim: [(0.0, white(0.95)), (0.34, white(0.4)), (0.7, ink(0.12)), (1.0, white(0.7))],
-        }
-    }
-}
-
 // ---- Movement -----------------------------------------------------------------------------------
-type Curve = [f64; 4];
-const OUT: Curve = [0.22, 1.0, 0.36, 1.0];
-const AWAY: Curve = [0.5, 0.0, 0.9, 0.5];
-const SETTLE: Curve = [0.3, 1.36, 0.5, 1.0];
-
-thread_local! {
-    /// The user wants nothing to move.
-    static STILL: Cell<bool> = const { Cell::new(false) };
-}
-fn still() -> bool {
-    STILL.get()
-}
-
-/// Says no: a shake that dies out.
-fn shaken(t: f64) -> f32 {
-    const AT: [f32; 7] = [0.0, -7.0, 6.0, -4.0, 3.0, -1.0, 0.0];
-    if still() || !(0.0..0.38).contains(&t) {
-        return 0.0;
-    }
-    let p = ease([0.0, 0.0, 0.58, 1.0], t / 0.38) * 6.0;
-    let i = (p as usize).min(5);
-    AT[i] + (AT[i + 1] - AT[i]) * (p - i as f32)
-}
-
-/// The same curves as in CSS.
-fn ease([x1, y1, x2, y2]: Curve, x: f64) -> f32 {
-    if x <= 0.0 {
-        return 0.0;
-    }
-    if x >= 1.0 || still() {
-        return 1.0;
-    }
-    let at = |a: f64, b: f64, t: f64| 3.0 * a * t * (1.0 - t).powi(2) + 3.0 * b * t * t * (1.0 - t) + t.powi(3);
-    let (mut low, mut high) = (0.0, 1.0);
-    for _ in 0..24 {
-        let mid = (low + high) / 2.0;
-        if at(x1, x2, mid) < x { low = mid } else { high = mid }
-    }
-    at(y1, y2, (low + high) / 2.0) as f32
-}
-
 /// How tall a line of a message is.
 fn b_line(role: &str) -> f32 {
     if role == "notice" { SMALL.line } else { BODY.line }
@@ -218,9 +107,6 @@ struct Part {
     gone: Option<(Layer, f32, f64)>,
     stale: bool,
 }
-
-/// A pixel of the light around the edge: which one, its place on the wheel, and how much of it is covered.
-type Dot = (u32, u8, u8);
 
 const PARTS: usize = 7;
 const P_LOG: usize = 0;
@@ -305,7 +191,7 @@ pub struct Panel {
     level: f32,
     last: f64,
     glow: Glide,
-    ring: Option<((u32, u32), Vec<Dot>)>,
+    ring: Ring,
     shadow: Option<((u32, u32), Vec<u8>)>,
     clip: Option<((u32, u32), tiny_skia::Mask)>,
     /// The bare glass, for this size and look.
@@ -363,7 +249,7 @@ impl Panel {
             level: 0.0,
             last: now,
             glow: Glide::still(0.0),
-            ring: None,
+            ring: Ring::default(),
             shadow: None,
             clip: None,
             plate: None,
@@ -391,7 +277,7 @@ impl Panel {
     }
 
     pub fn still(&mut self, on: bool) {
-        STILL.set(on);
+        set_still(on);
         self.refresh();
     }
 
@@ -400,7 +286,7 @@ impl Panel {
             return;
         }
         self.letters.scale(k);
-        (self.ring, self.shadow, self.clip, self.plate) = (None, None, None, None);
+        (self.shadow, self.clip, self.plate) = (None, None, None);
         self.sheet = Layer::new(WINDOW.0, WINDOW.1, k);
         self.refresh();
     }
@@ -1517,7 +1403,7 @@ impl Panel {
         self.glow.aim(if matches!(self.state.phase.as_str(), "thinking" | "acting") { 1.0 } else { 0.0 }, now);
         let glow = self.glow.now(now);
         if glow > 0.004 {
-            self.glowing(&mut card, size, if still() { 0.0 } else { now }, glow);
+            self.ring.glow(&mut card, ROUND, self.ink, if still() { 0.0 } else { now }, glow);
             moving |= !still() || self.glow.moving(now);
         }
         card.rim(all, ROUND, 1.0, &l.rim);
@@ -1669,80 +1555,6 @@ impl Panel {
             *t = (*f as u32 * much / 256) as u8;
         }
     }
-
-    /// The light that runs around the edge while Glyphs works: a sharp line and a soft bloom from one turning wheel of colour.
-    fn glowing(&mut self, card: &mut Layer, size: (u32, u32), now: f64, opacity: f32) {
-        let k = self.letters.k;
-        if self.ring.as_ref().is_none_or(|r| r.0 != size) {
-            let (w, h) = size;
-            let all = Rect::new(0.0, 0.0, w as f32 / k, h as f32 / k);
-            let full = cover(w, h, all, ROUND, k);
-            let hollow = |by: f32| {
-                let inner = cover(w, h, all.inset(by), ROUND - by, k);
-                full.iter().zip(inner).map(|(a, b)| a.saturating_sub(b)).collect::<Vec<u8>>()
-            };
-            let (sharp, mut bloom) = (hollow(1.5), hollow(7.0));
-            blur(&mut bloom, w as usize, h as usize, 1, 7.0 * k);
-            let (cx, cy) = (w as f32 / 2.0, h as f32 / 2.0);
-            let mut dots = Vec::new();
-            for i in 0..sharp.len() {
-                let a = 1.0 - (1.0 - sharp[i] as f32 / 255.0) * (1.0 - bloom[i] as f32 / 255.0 * 0.9);
-                let a = a * full[i] as f32 / 255.0;
-                if a > 0.01 {
-                    let (x, y) = ((i as u32 % w) as f32 - cx, (i as u32 / w) as f32 - cy);
-                    let turn = x.atan2(-y) / std::f32::consts::TAU; // from the top, clockwise
-                    dots.push((i as u32, (turn.rem_euclid(1.0) * 256.0) as u8, (a * 255.0) as u8));
-                }
-            }
-            self.ring = Some((size, dots));
-        }
-        let ink = self.ink;
-        let (a, c, d) = (ink.turn(-48.0, 1.0, 0.0), ink.turn(42.0, 1.0, 0.08), ink.turn(-80.0, 0.7, 0.0).fade(0.6));
-        let stops = [(0.0, a.fade(0.0)), (0.08, a.fade(0.0)), (0.2, a), (0.3, ink), (0.39, c), (0.52, c.fade(0.0)), (0.7, d.fade(0.0)), (0.82, d), (0.94, d.fade(0.0)), (1.0, d.fade(0.0))];
-        let wheel: Vec<Rgba> = (0..256)
-            .map(|i| {
-                let t = i as f32 / 256.0;
-                let n = stops.iter().rposition(|s| s.0 <= t).unwrap_or(0).min(stops.len() - 2);
-                stops[n].1.mix(stops[n + 1].1, (t - stops[n].0) / (stops[n + 1].0 - stops[n].0))
-            })
-            .collect();
-        let turned = ((now / 3.8).fract() * 256.0) as f32;
-        let (whole, part) = (turned as i32, turned.fract());
-        let data = card.px.data_mut();
-        for &(i, turn, cover) in &self.ring.as_ref().expect("made above").1 {
-            // Between two steps of the wheel, so that it turns smoothly.
-            let at = (turn as i32 - whole).rem_euclid(256) as usize;
-            let c = wheel[at].mix(wheel[(at + 255) % 256], part);
-            let a = c.3 * cover as f32 / 255.0 * opacity;
-            let p = &mut data[i as usize * 4..i as usize * 4 + 4];
-            for (n, v) in [c.0, c.1, c.2, 1.0].into_iter().enumerate() {
-                p[n] = (v * 255.0 * a + p[n] as f32 * (1.0 - a) + 0.5) as u8;
-            }
-        }
-    }
-}
-
-/// Soft shadows around a box, but not under it. Each one: how much larger than the box, how much lower, how soft, how dark.
-fn shadow(on: &Layer, r: Rect, radius: f32, each: &[(f32, f32, f32, f32)]) -> Vec<u8> {
-    let (w, h, k) = (on.px.width(), on.px.height(), on.k);
-    let all: Vec<(Vec<u8>, f32)> = each
-        .iter()
-        .map(|&(grow, down, soft, dark)| {
-            let mut c = cover(w, h, r.inset(-grow).moved(0.0, down), radius + grow, k);
-            if soft > 0.0 {
-                blur(&mut c, w as usize, h as usize, 1, soft * k);
-            }
-            (c, dark)
-        })
-        .collect();
-    let inside = cover(w, h, r, radius, k);
-    let mut ready = vec![0u8; inside.len() * 4];
-    for (i, p) in ready.as_chunks_mut::<4>().0.iter_mut().enumerate() {
-        let left: f32 = all.iter().map(|(c, dark)| 1.0 - c[i] as f32 / 255.0 * dark).product();
-        let a = (1.0 - left) * (255 - inside[i]) as f32;
-        *p = [(a * 0.031) as u8, (a * 0.055) as u8, (a * 0.086) as u8, (a + 0.5) as u8];
-    }
-    ready
 }
 
 #[cfg(test)]
