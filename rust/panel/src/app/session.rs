@@ -73,7 +73,13 @@ enum Heard {
     /// It has ended, with its last words.
     Over(String),
     Cut,
+    Withdrawn,
 }
+
+/// Takes back a question that is being answered. The conversation goes on after it.
+const WITHDRAW: &str = "{\"type\":\"control_request\",\"request_id\":\"withdraw\",\"request\":{\"subtype\":\"interrupt\"}}\n";
+/// That takes a few milliseconds.
+const WITHDRAWN: Duration = Duration::from_secs(2);
 
 pub struct Session {
     /// The turns it was already told, by their numbers.
@@ -145,25 +151,28 @@ impl Session {
         }
     }
 
-    /// The whole answer. A question that was cut off ends the conversation: the next one starts anew.
-    pub fn ask(&mut self, content: &[Value], cut: &Cut, on_text: &mut dyn FnMut(&str)) -> Result<String, Trouble> {
+    /// The whole answer. A question that was cut off ends the conversation: the next one starts anew. After one that was
+    /// only withdrawn it goes on, and there is no answer.
+    pub fn ask(&mut self, content: &[Value], cut: &Cut, withdraw: &Cut, on_text: &mut dyn FnMut(&str)) -> Result<Option<String>, Trouble> {
         if self.ended() {
             return Err(Trouble::new(Kind::Stopped, self.over.as_deref().unwrap_or("")));
         }
-        let r = self.answer(content, cut, on_text);
+        let r = self.answer(content, cut, withdraw, on_text);
         if r.is_err() {
             self.stop();
         }
         r
     }
 
-    fn answer(&mut self, content: &[Value], cut: &Cut, on_text: &mut dyn FnMut(&str)) -> Result<String, Trouble> {
+    fn answer(&mut self, content: &[Value], cut: &Cut, withdraw: &Cut, on_text: &mut dyn FnMut(&str)) -> Result<Option<String>, Trouble> {
         let mut question = json!({"type": "user", "message": {"role": "user", "content": content}}).to_string();
         question.push('\n');
         // Big files take a while to get there and to be read: 10 s for every million characters.
         let extra = question.len().saturating_sub(1_000_000) as u64 / 100;
         let say = self.say.clone();
         let _telling = cut.tell(move || drop(say.send(Heard::Cut)));
+        let say = self.say.clone();
+        let _too = withdraw.tell(move || drop(say.send(Heard::Withdrawn)));
         if cut.is() {
             return Err(Kind::Aborted.into());
         }
@@ -175,14 +184,20 @@ impl Session {
                 let _ = to.write_all(question.as_bytes()).and_then(|()| to.flush());
                 let _ = tx.send(to);
             });
-            let r = self.listen(extra, on_text);
-            self.stdin = back.recv_timeout(Duration::from_secs(1)).ok();
+            let mut line = None;
+            let r = self.listen(extra, on_text, withdraw, &mut || {
+                line = back.recv_timeout(Duration::from_secs(1)).ok();
+                line.as_mut().is_some_and(|to: &mut ChildStdin| to.write_all(WITHDRAW.as_bytes()).and_then(|()| to.flush()).is_ok())
+            });
+            self.stdin = line.or_else(|| back.recv_timeout(Duration::from_secs(1)).ok());
             return r;
         }
         Err(Kind::Stopped.into())
     }
 
-    fn listen(&mut self, extra: u64, on_text: &mut dyn FnMut(&str)) -> Result<String, Trouble> {
+    fn listen(&mut self, extra: u64, on_text: &mut dyn FnMut(&str), withdraw: &Cut, take_back: &mut dyn FnMut() -> bool) -> Result<Option<String>, Trouble> {
+        // Once it is withdrawn: whether that was heard, and whether the answer has ended.
+        let mut back: Option<(bool, bool)> = None;
         let (mut why, mut until) = (String::new(), Instant::now() + Duration::from_millis(self.silence + extra));
         loop {
             let Ok(h) = self.heard.recv_timeout(until.saturating_duration_since(Instant::now())) else {
@@ -191,12 +206,29 @@ impl Session {
             let e = match h {
                 Heard::Line(e) => e,
                 Heard::Cut => return Err(Kind::Aborted.into()),
+                // It may be about the question before, which was answered at the same moment.
+                Heard::Withdrawn if !withdraw.is() || back.is_some() => continue,
+                Heard::Withdrawn => {
+                    if !take_back() {
+                        return Err(Kind::Stopped.into());
+                    }
+                    (back, until) = (Some((false, false)), Instant::now() + WITHDRAWN);
+                    continue;
+                }
                 Heard::Over(words) => {
                     let t = Trouble::new(Trouble::read(&format!("{why} {words}")), &words);
                     self.over = Some(words);
                     return Err(t);
                 }
             };
+            if let Some((heard, ended)) = &mut back {
+                *heard |= e["type"] == "control_response" && e["response"]["request_id"] == "withdraw";
+                *ended |= e["type"] == "result";
+                if *heard && *ended {
+                    return Ok(None);
+                }
+                continue;
+            }
             if e["type"] == "stream_event" {
                 if let Some(t) = e["event"]["delta"]["text"].as_str().filter(|_| e["event"]["delta"]["type"] == "text_delta") {
                     // What is done meanwhile takes its time, and that is not silence.
@@ -214,7 +246,7 @@ impl Session {
             }
             if e["type"] == "result" {
                 let said = e["result"].as_str().unwrap_or("");
-                return if e["is_error"] == true { Err(Trouble::new(Trouble::read(&format!("{why} {said}")), said)) } else { Ok(said.into()) };
+                return if e["is_error"] == true { Err(Trouble::new(Trouble::read(&format!("{why} {said}")), said)) } else { Ok(Some(said.into())) };
             }
         }
     }

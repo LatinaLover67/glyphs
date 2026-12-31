@@ -95,6 +95,10 @@ pub struct Settling {
     pub quiet: i64,
     pub most: i64,
     pub big: bool,
+    /// Something small that goes on is no rest either.
+    pub strict: bool,
+    /// When a picture was taken that is only good if nothing changes until the end. Then the answer is whether it is.
+    pub kept: Option<i64>,
 }
 
 /// Whether the wait is over that began at `begun`, and if so, whether the screen has reacted. `last` is when something

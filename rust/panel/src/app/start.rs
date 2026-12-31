@@ -504,7 +504,7 @@ impl Run<'_> {
     pub fn remember(&mut self, said: &str) {
         let Some(mut trace) = self.trace.take() else { return };
         if !trace.steps.is_empty() {
-            let rest = self.w.settle(Settling { since: self.acted_at, quiet: 100, most: 600, big: false }, &self.cut);
+            let rest = self.w.settle(Settling { since: self.acted_at, quiet: 100, most: 600, ..Settling::default() }, &self.cut);
             let Ok(scene) = rest.and_then(|_| self.scene()) else { return };
             trace.settled(&scene);
         }

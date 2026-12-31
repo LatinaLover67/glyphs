@@ -95,6 +95,8 @@ struct Seen_ {
     rested: u32,
     observed: u32,
     timers: Timers,
+    /// So many pictures are out of date by the end of the wait.
+    too_early: u32,
 }
 
 struct Fake {
@@ -143,7 +145,7 @@ impl World for Fake {
         self.prefs.clone()
     }
     fn settled(&self) {}
-    fn think(&self, turns: &[(u64, Turn)], taught: &[String], cut: &Cut, on_next: &mut dyn FnMut(&str), on_move: &mut dyn FnMut(&Move)) -> Result<Reply, Trouble> {
+    fn think(&self, turns: &[(u64, Turn)], taught: &[String], cut: &Cut, withdraw: &Cut, on_next: &mut dyn FnMut(&str), on_move: &mut dyn FnMut(&Move)) -> Result<Reply, Trouble> {
         let (says, n) = {
             let mut s = self.s.lock().unwrap();
             s.requests.push(json!(talk::tell(turns.iter().map(|t| &t.1), true, taught)).to_string());
@@ -152,7 +154,7 @@ impl World for Fake {
         let (mut early, mut breaks) = (0, false);
         let reply = match says {
             Hangs => {
-                while cut.sleep(1000).is_ok() {}
+                while cut.sleep(10).is_ok() && !withdraw.is() {}
                 return Err(Kind::Aborted.into());
             }
             Fails(k) => return Err(k.into()),
@@ -207,7 +209,12 @@ impl World for Fake {
     fn controls(&self, _: &Cut) -> Result<Sight, Off> {
         Ok(self.sight())
     }
-    fn settle(&self, _: Settling, _: &Cut) -> Result<bool, Off> {
+    fn settle(&self, how: Settling, _: &Cut) -> Result<bool, Off> {
+        let late = &mut self.s.lock().unwrap().too_early;
+        if how.kept.is_some() && *late > 0 {
+            *late -= 1;
+            return Ok(false);
+        }
         Ok(!self.still)
     }
     fn drift(&self, _: Point) -> f64 {
@@ -364,6 +371,7 @@ fn with(script: Vec<Says>, o: With) -> Rig {
             rested: 0,
             observed: 0,
             timers: Timers::new(vec![]),
+            too_early: 0,
         }),
         engine: OnceLock::new(),
         prefs: Prefs::default().with(&o.prefs).unwrap(),
@@ -569,6 +577,33 @@ fn moves_are_made_while_the_answer_is_written() {
     let never = rig((0..9).map(|_| dead()).collect());
     never.go("go");
     assert_eq!((never.ops(), never.role()), (3, Role::Error));
+}
+
+#[test]
+fn claude_thinks_ahead_while_the_screen_comes_to_rest() {
+    let waits = |id: &str| does(json!([["click", {"element": id}], ["wait", {"seconds": 2}]]));
+    let next = || Do { text: "", calls: json!([["click", {"element": "e3"}]]), done: "", early: 1, breaks: false };
+    let good = rig(vec![waits("e1"), next(), Text("Done.")]);
+    good.go("go");
+    assert_eq!((good.asked(), good.ops()), (3, 2));
+    // What it wanted from a picture that came too early is not done, whether it was said already or not.
+    for early in [next(), ends(json!([["click", {"element": "e3"}]]), "It is on."), Text("It is on."), Hangs] {
+        let r = rig(vec![waits("e1"), early, Text("Done.")]);
+        r.w.s.lock().unwrap().too_early = 1;
+        r.go("go");
+        assert_eq!((r.asked(), r.ops(), r.last()), (3, 1, "Done.".into()));
+        assert!(has(&r.told(2), &["Nothing of your last answer was done"]));
+    }
+    // On a screen that never rests it soon gives up on that.
+    let r = rig(vec![waits("e1"), next(), waits("e3"), next(), waits("e1"), next(), Text("Done.")]);
+    r.w.s.lock().unwrap().too_early = 9;
+    r.go("go");
+    assert_eq!((r.asked(), r.ops(), r.see(|s| s.too_early)), (7, 4, 7));
+    // A wait that something follows is waited out.
+    let r = rig(vec![does(json!([["wait", {"seconds": 2}], ["click", {"element": "e3"}]])), Text("Done.")]);
+    r.w.s.lock().unwrap().too_early = 1;
+    r.go("go");
+    assert_eq!((r.asked(), r.ops(), r.see(|s| s.too_early)), (2, 1, 1));
 }
 
 #[test]

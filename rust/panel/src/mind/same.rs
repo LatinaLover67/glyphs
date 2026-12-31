@@ -177,7 +177,7 @@ fn answer(f: &str, a: &[Value]) -> Result<Value, String> {
         "isHiddenApp" => give(view::is_hidden(&of(a, 0)?, &of::<Vec<String>>(a, 1)?)),
         "atRest" => {
             let n = of::<Vec<i64>>(a, 0)?;
-            give(view::at_rest(view::Settling { since: n[0], quiet: n[1], most: n[2], big: of(a, 1)? }, n[3], n[4], (n[5], n[6])))
+            give(view::at_rest(view::Settling { since: n[0], quiet: n[1], most: n[2], big: of(a, 1)?, ..Default::default() }, n[3], n[4], (n[5], n[6])))
         }
         _ => return Err(format!("there is no {f}")),
     })

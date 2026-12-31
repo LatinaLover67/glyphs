@@ -70,14 +70,25 @@ pub struct Settling {
     pub max_ms: f64,
     #[serde(default)]
     pub big: bool,
+    /// Something small that goes on is no rest either.
+    #[serde(default)]
+    pub strict: bool,
+    /// When a picture was taken. The wait is over at once, and in vain, if anything changes after that.
+    #[serde(default)]
+    pub kept: Option<f64>,
 }
 
 /// See src/services/capture/rest.ts. `None`: not yet.
 pub fn at_rest(o: &Settling, begun: f64, now: f64, change: f64, big: f64) -> Option<bool> {
+    if let Some(taken) = o.kept {
+        // Without a reaction it may still come, until the very end.
+        let end = at_rest(&Settling { kept: None, ..*o }, begun, now, change, big).is_some_and(|reacted| reacted || now - begun >= o.max_ms);
+        return if change > taken { Some(false) } else { end.then_some(true) };
+    }
     let (reacted, waited) = ((if o.big { big } else { change }) >= o.since, now - begun);
     let moved = if o.big {
         big.max(change.min(big + 900.0))
-    } else if now - o.since > (2.0 * o.quiet_ms).max(350.0) {
+    } else if !o.strict && now - o.since > (2.0 * o.quiet_ms).max(350.0) {
         big
     } else {
         change
@@ -286,13 +297,20 @@ mod tests {
 
     #[test]
     fn it_waits_until_the_screen_is_at_rest() {
-        let o = Settling { since: 1000.0, quiet_ms: 100.0, max_ms: 900.0, big: false };
+        let o = Settling { since: 1000.0, quiet_ms: 100.0, max_ms: 900.0, big: false, strict: false, kept: None };
         assert_eq!(at_rest(&o, 1000.0, 1100.0, 0.0, 0.0), None, "it may still react");
         assert_eq!(at_rest(&o, 1000.0, 1220.0, 0.0, 0.0), Some(false), "it did not");
         assert_eq!(at_rest(&o, 1000.0, 1100.0, 1050.0, 1050.0), None);
         assert_eq!(at_rest(&o, 1000.0, 1150.0, 1050.0, 1050.0), Some(true));
         assert_eq!(at_rest(&o, 1000.0, 1500.0, 1490.0, 1050.0), Some(true), "something small may go on for ever");
         assert_eq!(at_rest(&Settling { big: true, ..o }, 1000.0, 1220.0, 1210.0, 0.0), Some(false));
+        assert_eq!(at_rest(&Settling { strict: true, ..o }, 1000.0, 1500.0, 1490.0, 1050.0), None);
+        let taken = Settling { big: true, quiet_ms: 600.0, kept: Some(1300.0), ..o };
+        assert_eq!(at_rest(&taken, 1000.0, 1400.0, 1350.0, 1100.0), Some(false), "the picture was too early");
+        assert_eq!(at_rest(&taken, 1000.0, 1650.0, 1100.0, 1100.0), None);
+        assert_eq!(at_rest(&taken, 1000.0, 1700.0, 1100.0, 1100.0), Some(true));
+        assert_eq!(at_rest(&taken, 1000.0, 1700.0, 1100.0, 0.0), None, "nothing big came yet");
+        assert_eq!(at_rest(&taken, 1000.0, 1900.0, 1100.0, 0.0), Some(true));
     }
 
     #[test]
