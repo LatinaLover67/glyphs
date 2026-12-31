@@ -68,7 +68,6 @@ const ALLOWED: Record<Role, RegExp> = {
   overlay: /^settings:get$/,
   capture: /^$/,
   voice: /^$/,
-  reader: /^$/,
 };
 
 export function registerScheme(): void {
