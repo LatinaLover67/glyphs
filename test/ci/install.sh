@@ -21,8 +21,7 @@ case $kind in
 esac
 case $kind in
   deb|rpm|pacman)
-    stat -c '%A %U %n' /opt/Glyphs/chrome-sandbox /usr/bin/glyphs; cat /opt/Glyphs/package.txt
-    [ "$(stat -c %a%u /opt/Glyphs/chrome-sandbox)" = 47550 ] || { echo 'FAIL  the sandbox is not set up'; bad=1; }
+    ls -l /opt/Glyphs /usr/bin/glyphs; cat /opt/Glyphs/package.txt
     try /usr/bin/glyphs --self-check
     # What the updater does: the same version once more, and then away with it.
     case $kind in

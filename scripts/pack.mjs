@@ -77,7 +77,16 @@ if (platform === 'darwin') {
     chmodSync(join(deb, path), mode);
   };
   put(`opt/${name}/${name}`, readFileSync(program), 0o755);
-  put(`opt/${name}/THIRD-PARTY-LICENSES.txt`, readFileSync(licenses));
+  // Not every desktop has what tells the keyboard of an X server. These are only taken where it is missing.
+  const there = execFileSync('/sbin/ldconfig', ['-p'], { encoding: 'utf8' }), libs = { 'libxkbcommon.so.0': 'libxkbcommon0', 'libxkbcommon-x11.so.0': 'libxkbcommon-x11-0', 'libxcb-xkb.so.1': 'libxcb-xkb1' };
+  let words = readFileSync(licenses, 'utf8');
+  for (const [lib, from] of Object.entries(libs)) {
+    const at = there.split('\n').find((l) => l.trim().startsWith(`${lib} `))?.split('=> ')[1];
+    if (!at) throw new Error(`${from} is not installed here.`);
+    put(`opt/${name}/lib/${lib}`, readFileSync(at));
+    words += `\n${'-'.repeat(72)}\n\n${lib}\n${readFileSync(`/usr/share/doc/${from}/copyright`, 'utf8').trim()}\n`;
+  }
+  put(`opt/${name}/THIRD-PARTY-LICENSES.txt`, words);
   put('usr/bin/glyphs', `#!/bin/sh\nexec /opt/${name}/${name} "$@"\n`, 0o755);
   put('usr/share/applications/glyphs.desktop', entry('/usr/bin/glyphs'));
   put('usr/share/icons/hicolor/512x512/apps/glyphs.png', readFileSync(icon));
@@ -91,7 +100,7 @@ if (platform === 'darwin') {
   put('DEBIAN/control', [
     'Package: glyphs', `Version: ${version}`, `Architecture: ${arch === 'x64' ? 'amd64' : arch}`, `Maintainer: ${name} <${updates.split('/')[0]}@users.noreply.github.com>`, `Homepage: https://github.com/${updates}`,
     'Section: utils', 'Priority: optional', `Installed-Size: ${size}`,
-    'Depends: libc6 (>= 2.35), libgcc-s1, libxkbcommon0, at-spi2-core, xdg-utils, tar',
+    'Depends: libc6 (>= 2.35), libgcc-s1, libx11-6, libx11-xcb1, libxcursor1, libxi6, libxkbcommon0, at-spi2-core, xdg-utils, tar',
     'Recommends: libgtk-3-0 | libgtk-3-0t64, libasound2 | libasound2t64, pulseaudio-utils, libpipewire-0.3-0 | libpipewire-0.3-0t64, xwayland, xclip | wl-clipboard, libglib2.0-bin', `Description: ${description}`, '',
   ].join('\n'));
   const debFile = `${name}-linux-${arch}.deb`;
@@ -111,6 +120,10 @@ License: MIT
 URL: https://github.com/${updates}
 AutoReqProv: no
 Requires: libgcc_s.so.1()(64bit)
+Requires: libX11.so.6()(64bit)
+Requires: libX11-xcb.so.1()(64bit)
+Requires: libXcursor.so.1()(64bit)
+Requires: libXi.so.6()(64bit)
 Requires: libxkbcommon.so.0()(64bit)
 Requires: at-spi2-core
 Requires: tar
@@ -148,7 +161,7 @@ cp -a ${deb}/. %{buildroot}/
     put('.PKGINFO', [
       'pkgname = glyphs', 'pkgbase = glyphs', `pkgver = ${version}-1`, `pkgdesc = ${description}`, `url = https://github.com/${updates}`,
       `builddate = ${Math.floor(Date.now() / 1000)}`, `packager = ${name}`, `size = ${bytes}`, `arch = ${machine}`, 'license = MIT',
-      ...['glibc', 'gcc-libs', 'libxkbcommon', 'xdg-utils', 'at-spi2-core', 'tar'].map((d) => `depend = ${d}`),
+      ...['glibc', 'gcc-libs', 'libx11', 'libxcursor', 'libxi', 'libxkbcommon', 'xdg-utils', 'at-spi2-core', 'tar'].map((d) => `depend = ${d}`),
       'optdepend = gtk3: for screen readers and to choose files', 'optdepend = alsa-lib: for sound without PipeWire', 'optdepend = xorg-xwayland: for Wayland desktops', 'optdepend = pipewire: for Wayland desktops', '',
     ].join('\n'));
     const archFile = `${name}-linux-${arch}.pkg.tar.zst`;

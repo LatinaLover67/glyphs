@@ -512,6 +512,49 @@ mod tests {
         fs::remove_dir_all(d).unwrap();
     }
 
+    /// Fetches what this system gets, has it say a sentence, and has that written down again.
+    #[test]
+    #[ignore = "it fetches 700 MB"]
+    fn for_real_it_speaks_and_understands_itself() {
+        let (d, f, web) = (folder("real"), Arc::new(files(std::env::consts::OS, std::env::consts::ARCH)), Arc::new(crate::app::web::Net));
+        let h = Arc::new(Hearing::new(&d, f.clone(), web.clone(), |_| {}));
+        if h.state().status == "unsupported" {
+            return println!("no voice for this kind of computer");
+        }
+        let (now, by) = (std::time::Instant::now(), h.clone());
+        let s = Speaking::new(&d, f, web, move || by.program(), |_| {});
+        h.install();
+        s.install();
+        assert_eq!((h.state().status, h.state().error, s.state().status, s.state().error), ("ready", String::new(), "ready", String::new()));
+        println!("fetched after {:.1?}", now.elapsed());
+        let now = std::time::Instant::now();
+        let mut pcm: Vec<i16> = Vec::new();
+        s.say("Open my notes and write that the meeting starts at five.", "af_heart", 1.0, &Cut::default(), &mut |b| {
+            if pcm.is_empty() {
+                println!("spoken after {:.1?}", now.elapsed());
+            }
+            pcm.extend(b.as_chunks::<2>().0.iter().map(|b| i16::from_le_bytes(*b)));
+            true
+        })
+        .unwrap();
+        // It speaks with 24,000 values a second, and listens to 16,000.
+        let less: Vec<i16> = (0..pcm.len() * 2 / 3).map(|i| if i % 2 == 0 { pcm[i / 2 * 3] } else { ((i32::from(pcm[i / 2 * 3 + 1]) + i32::from(pcm[(i / 2 * 3 + 2).min(pcm.len() - 1)])) / 2) as i16 }).collect();
+        let mut wav = sound::tests::wav(&less);
+        let (all, rest) = ((wav.len() - 8) as u32, (less.len() * 2) as u32);
+        let head = [b"RIFF".as_slice(), &all.to_le_bytes(), b"WAVEfmt ", &16u32.to_le_bytes(), &[1, 0, 1, 0], &16_000u32.to_le_bytes(), &32_000u32.to_le_bytes(), &[2, 0, 16, 0], b"data", &rest.to_le_bytes()].concat();
+        wav[..head.len()].copy_from_slice(&head);
+        for _ in 0..2 {
+            let now = std::time::Instant::now();
+            let heard = h.write(&wav, "en", &Cut::default()).unwrap();
+            println!("written after {:.1?}: {heard}", now.elapsed());
+            let plain: String = heard.to_lowercase().chars().filter(|c| c.is_alphanumeric() || *c == ' ').collect();
+            assert!(plain.replace("five", "5").contains("open my notes and write that the meeting starts at 5"), "{heard}");
+        }
+        s.stop();
+        h.stop();
+        fs::remove_dir_all(d).unwrap();
+    }
+
     #[test]
     fn it_writes_down_and_speaks() {
         let d = folder("asks");

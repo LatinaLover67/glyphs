@@ -22,7 +22,7 @@ exec dbus-run-session -- bash -c '
   case $DESK in
     gnome) if gnome-shell --help 2>&1 | grep -q -- --wayland; then w=--wayland; else w=; fi
       # It is found at the start only. A person logs out and in again for it.
-      [ -n "${EXTENSION:-}" ] && node -e "import(process.cwd() + \"/src/main/wayland/extension.ts\").then((m) => m.addExtension()).then(() => console.log(\"the extension is there\"), (e) => console.log(e))"
+      [ -n "${EXTENSION:-}" ] && "$EXTENSION" extension && echo "the extension is there"
       gnome-shell --headless --unsafe-mode $w --virtual-monitor 1920x1080 > $log 2>&1 & ;;
     kde) set -- kwin_wayland --virtual --width 1920 --height 1080 --xwayland --socket wayland-0
       # Says where it was when it breaks down.

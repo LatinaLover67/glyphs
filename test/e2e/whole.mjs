@@ -100,6 +100,7 @@ async function check(name, run) {
   } catch (e) {
     results.push(false);
     const s = await state().catch((x) => ({ error: x.message }));
+    if (!windows) await person(`shot ${join(shots, `failed-${String(results.length).padStart(2, '0')}.jpg`)}`).catch(() => {});
     console.log(`FAIL  ${name}\n      ${e.message.split('\n').slice(0, 12).join('\n      ')}\n      state: ${JSON.stringify({ phase: s.phase, status: s.status, question: s.question, voice: s.voice, rects: s.rects, messages: s.messages?.slice(-3).map((m) => m.text.slice(0, 600)), error: s.error })}\n      said: ${errors.slice(-6).join(' | ')}`);
   }
 }

@@ -692,6 +692,26 @@ mod tests {
         b.next(turns, &[], &Cut::default(), &mut |_| {}, &mut |_| {}).map(|r| r.text).map_err(|t| t.kind)
     }
 
+    /// Fetches Claude Code for this system and starts it, without anybody signed in.
+    #[test]
+    #[ignore = "it fetches 200 MB"]
+    fn for_real_claude_code_starts() {
+        let dir = folder("brain-real");
+        fs::create_dir_all(dir.join("account")).unwrap();
+        let b = Brain::new(Options { dir: dir.clone(), web: Arc::new(crate::app::web::Net), on_state: Box::new(|_| {}), choice: Box::new(|| ("opus".into(), Effort::Low)), stay: false, idle_ms: 600_000, program: None });
+        assert_eq!(b.state().status, "absent");
+        let now = Instant::now();
+        b.install(&Cut::default()).unwrap();
+        println!("fetched after {:.1?}", now.elapsed());
+        let out = b.program().unwrap().command(&b.account()).arg("--version").output().unwrap();
+        println!("{}", String::from_utf8_lossy(&out.stdout));
+        assert!(out.status.success());
+        b.refresh();
+        assert_eq!(b.state().status, "signed-out");
+        b.stop();
+        let _ = fs::remove_dir_all(dir);
+    }
+
     #[test]
     fn a_conversation_hears_only_what_is_new() {
         let Some((b, dir)) = rig("brain-story", "opus") else { return };

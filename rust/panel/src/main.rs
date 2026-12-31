@@ -195,6 +195,9 @@ fn main() -> ExitCode {
         Some(app::WELCOME) => app::welcome(mac::welcome::run),
         #[cfg(target_os = "macos")]
         Some("act") => mac::act(),
+        // For tests: what the user can allow in GNOME, which only notices it at the next login.
+        #[cfg(target_os = "linux")]
+        Some("extension") => linux::extension::add(),
         #[cfg(target_os = "linux")]
         Some("act") => linux::act(std::path::Path::new(args.get(1).map_or("", String::as_str))),
         Some("proof") => app::run(&[], false, args.get(1).map(String::as_str)),

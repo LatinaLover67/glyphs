@@ -96,9 +96,25 @@ pub fn run() -> Result<(), String> {
     }))
 }
 
+/// What tells an X server's keyboard is missing on some desktops. Then the ones that came with Glyphs are taken. They belong
+/// together, so it is all three or none.
+fn keyboards() {
+    use libloading::os::unix::{Library, RTLD_GLOBAL, RTLD_NOW};
+    // SAFETY: these libraries do nothing while they are loaded. They stay for as long as the program runs.
+    let load = |name: &std::ffi::OsStr| unsafe { Library::open(Some(name), RTLD_NOW | RTLD_GLOBAL) }.map(std::mem::forget).is_ok();
+    if load("libxkbcommon-x11.so.0".as_ref()) {
+        return;
+    }
+    let Some(ours) = std::env::current_exe().ok().and_then(|e| Some(e.parent()?.join("lib"))) else { return };
+    for name in ["libxkbcommon.so.0", "libxcb-xkb.so.1", "libxkbcommon-x11.so.0"] {
+        load(ours.join(name).as_ref());
+    }
+}
+
 /// An event loop on any thread. The X server is preferred also where Wayland is at home, because only there a window may
 /// say where it is and that it stays in front.
 pub fn events<T: 'static>() -> Result<EventLoop<T>, String> {
+    keyboards();
     let mut b = EventLoop::<T>::with_user_event();
     EventLoopBuilderExtX11::with_any_thread(&mut b, true);
     EventLoopBuilderExtWayland::with_any_thread(&mut b, true);

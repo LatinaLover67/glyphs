@@ -7,7 +7,7 @@ pub mod atspi;
 pub mod bus;
 pub mod clip;
 mod ears;
-mod extension;
+pub mod extension;
 pub mod files;
 mod keymap;
 pub mod keys;
