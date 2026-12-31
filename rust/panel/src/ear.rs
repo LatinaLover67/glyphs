@@ -26,8 +26,6 @@ pub struct Piece {
     /// How loud it is without the noise of the room, and how loud it was at the microphone.
     pub heard: f32,
     pub raw: f32,
-    /// How much it is like a voice, from 0 to 1.
-    pub voice: f32,
 }
 
 pub fn volume(f: &[f32]) -> f32 {
@@ -189,7 +187,6 @@ pub struct Clean {
     plain: Way,
     quiet: Way,
     raw: f32,
-    voice: f32,
 }
 
 /// Three of what comes in are one of what goes out.
@@ -212,7 +209,7 @@ impl Clean {
         let sum: f32 = fir.iter().sum();
         fir.iter_mut().for_each(|v| *v /= sum);
         let late = vec![0.0; DenoiseState::FRAME_SIZE];
-        Self { noise: noise.then(DenoiseState::new), ten: Vec::new(), late, fir, plain: Way::new(), quiet: Way::new(), raw: 0.0, voice: 0.0 }
+        Self { noise: noise.then(DenoiseState::new), ten: Vec::new(), late, fir, plain: Way::new(), quiet: Way::new(), raw: 0.0 }
     }
 
     pub fn push(&mut self, sound: &[f32], mut each: impl FnMut(Piece)) {
@@ -225,15 +222,12 @@ impl Clean {
             self.raw = self.raw.max(volume(&now));
             let plain = self.plain.add(&self.fir, &now);
             let heard = match &mut self.noise {
-                None => {
-                    self.voice = 1.0;
-                    plain.as_deref().map(volume)
-                }
+                None => plain.as_deref().map(volume),
                 Some(filter) => {
                     // It wants the numbers a sound file has.
                     let loud: Vec<f32> = now.iter().map(|v| v * 32768.0).collect();
                     let mut out = vec![0.0; size];
-                    self.voice = self.voice.max(filter.process_frame(&mut out, &loud));
+                    filter.process_frame(&mut out, &loud);
                     for (o, l) in out.iter_mut().zip(&self.late) {
                         *o = *o / 32768.0 * (1.0 - LEFT) + l * LEFT;
                     }
@@ -243,7 +237,7 @@ impl Clean {
             };
             // Both get the same amount, so they are full at the same time.
             if let (Some(plain), Some(heard)) = (plain, heard) {
-                each(Piece { sound: plain.into(), heard, raw: std::mem::take(&mut self.raw), voice: std::mem::take(&mut self.voice) });
+                each(Piece { sound: plain.into(), heard, raw: std::mem::take(&mut self.raw) });
             }
         }
         self.ten.drain(..from);
@@ -319,7 +313,7 @@ mod tests {
 
     fn tone(v: f32) -> Piece {
         let sound: Arc<[f32]> = (0..FRAME).map(|n| (n as f32 / 5.0).sin() * v * 1.41).collect();
-        Piece { heard: v, raw: v, voice: 1.0, sound }
+        Piece { heard: v, raw: v, sound }
     }
     fn pieces(parts: &[(f32, f32)]) -> Vec<usize> {
         let (mut ear, mut found) = (Ear::new(), Vec::new());

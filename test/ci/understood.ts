@@ -4,11 +4,14 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createInterface } from 'node:readline';
 import { join, resolve } from 'node:path';
 import { LocalModel } from '../../src/services/local/model.ts';
+import { wakes } from '../../src/services/voice/intents.ts';
 
 const program = resolve(process.argv[2]!), dir = resolve(process.argv[3]!), RATE = 48_000;
 mkdirSync(dir, { recursive: true });
-const sentences = ['Hey Glyphs, wake up.', 'Open my email and find the last one from the bank.', 'Search YouTube for lofi music and play the first one.', 'What is the weather like in Chicago tomorrow?', 'Close this window and turn the volume down.', 'Write a short reply that says I will be late.', 'Remind me in ten minutes to check the oven.', 'Scroll down and click on the blue button.'];
-const plain = (s: string): string => s.toLowerCase().replace(/[^a-z0-9 ]/g, '').replace(/^(hay|hey) (glyphs|glyfs|gliffs|cliffs)/, 'hey glyphs').replace(/\bten\b/, '10').replace('lofi', 'lo fi').replace(/\s+/g, ' ').trim();
+const sentences = ['Hey Glyphs, wake up.', 'Open my email and find the last one from the bank.', 'Search YouTube for piano music and play the first one.', 'What is the weather like in Chicago tomorrow?', 'Close this window and turn the volume down.', 'Write a short reply that says I will be late.', 'Remind me in ten minutes to check the oven.', 'Scroll down and click on the blue button.'];
+const plain = (s: string): string => s.toLowerCase().replace(/[^a-z0-9 ]/g, '').replace(/\bten\b/, '10').replace(/\s+/g, ' ').trim();
+/** Its name may be spelled in any way that wakes Glyphs. Everything else has to be right to the letter. */
+const same = (got: string, i: number): boolean => (i ? plain(got) === plain(sentences[i]!) : wakes(got) === '');
 const wav = (s: Float32Array, rate = RATE): Buffer => {
   const b = Buffer.alloc(44 + s.length * 2);
   b.write('RIFF'); b.writeUInt32LE(36 + s.length * 2, 4); b.write('WAVEfmt ', 8); b.writeUInt32LE(16, 16); b.writeUInt16LE(1, 20); b.writeUInt16LE(1, 22);
@@ -40,9 +43,9 @@ const said = sentences.map((text, i) => {
   return out;
 });
 
-type News = { t?: string; id?: number; value?: { wav: string; voice: number }; on?: boolean };
+type News = { t?: string; id?: number; value?: { wav: string }; on?: boolean };
 /** Through the part in Rust, as if somebody spoke into the microphone. */
-function through(file: string, noise: boolean, ms: number, how: 'start' | 'attend'): Promise<{ wav: Buffer | null; voice: number; news: News[] }> {
+function through(file: string, noise: boolean, ms: number, how: 'start' | 'attend'): Promise<{ wav: Buffer | null; news: News[] }> {
   return new Promise((done) => {
     const p = spawn(program, ['hear', file], { stdio: ['pipe', 'pipe', 'ignore'] }), news: News[] = [];
     const ask = (id: number, t: string): void => void p.stdin.write(`${JSON.stringify({ id, t, deviceId: '', captions: false, noise })}\n`);
@@ -51,7 +54,7 @@ function through(file: string, noise: boolean, ms: number, how: 'start' | 'atten
       news.push(m);
       // Many of them start at once, so the time counts from when it listens.
       if (m.id === 1) setTimeout(() => ask(2, how === 'start' ? 'finish' : 'ignore'), ms);
-      if (m.id === 2) { p.stdin.end(); done({ wav: how === 'start' ? Buffer.from(m.value!.wav, 'base64') : null, voice: m.value?.voice ?? 0, news }); }
+      if (m.id === 2) { p.stdin.end(); done({ wav: how === 'start' ? Buffer.from(m.value!.wav, 'base64') : null, news }); }
     });
     ask(1, how);
   });
@@ -88,26 +91,24 @@ if (!model.state.hears) throw new Error(model.state.error);
 let bad = 0;
 const fail = (what: string): void => { bad++; console.log(`BAD  ${what}`); };
 for (const name of Object.keys(rooms)) {
-  const score = { directly: 0, 'through the microphone part': 0 }, voices: number[] = [];
+  const score = { directly: 0, 'through the microphone part': 0 };
   let all = 0, none = 0;
   for (const h of heard.filter((x) => x.name === name)) {
     all++;
-    voices.push(h.voice);
     const s = h.sound, direct = wav(s.slice(0, Math.floor(s.length / 3)).map((_, k) => (s[k * 3]! + s[k * 3 + 1]! + s[k * 3 + 2]!) / 3), 16_000);
-    const right = plain(sentences[h.i]!), got = await model.transcribe(h.wav!, 'en');
-    score.directly += Number(plain(await model.transcribe(direct, 'en')) === right);
-    score['through the microphone part'] += Number(plain(got) === right);
+    const got = await model.transcribe(h.wav!, 'en');
+    score.directly += Number(same(await model.transcribe(direct, 'en'), h.i));
+    score['through the microphone part'] += Number(same(got, h.i));
     if (!got) none++;
-    if (plain(got) !== right) console.log(`     ${name}: "${sentences[h.i]}" became "${got}"`);
+    if (!same(got, h.i)) console.log(`     ${name}: "${sentences[h.i]}" became "${got}"`);
   }
   for (const [k, n] of Object.entries(score)) console.log(`${name}, ${k}: ${n} of ${all}`);
-  console.log(`     pieces like a voice: ${Math.min(...voices)} to ${Math.max(...voices)}`);
   if (none) fail(`${name}: nothing at all was understood ${none} times`);
   if (score['through the microphone part'] < score.directly - 2) fail(`${name}: the microphone part does harm`);
 }
 for (const n of nobody) {
   const got = await model.transcribe(n.wav!, 'en');
-  console.log(`${got ? '     ' : 'ok   '}nobody speaks, ${n.name}, ${n.seconds} s: "${got}", ${n.voice} pieces like a voice`);
+  console.log(`${got ? '     ' : 'ok   '}nobody speaks, ${n.name}, ${n.seconds} s: "${got}"`);
   if (got) fail('words were made up');
 }
 

@@ -199,7 +199,7 @@ impl Ears {
             self.mute.remove(&t.sides[0].line.device);
         }
         let all = &t.sides[at].all;
-        let mut clip = json!({ "wav": recording(all), "loud": ear::loudness(all.iter().map(|p| p.heard)), "seconds": all.len() as f32 / PER_SECOND, "voice": all.iter().filter(|p| p.voice > 0.5).count() });
+        let mut clip = json!({ "wav": recording(all), "loud": ear::loudness(all.iter().map(|p| p.heard)), "seconds": all.len() as f32 / PER_SECOND });
         if t.pause.over {
             clip["pause"] = t.pauses.into();
         }

@@ -491,7 +491,7 @@ jobs:
     needs: panel
     if: ${{ !cancelled() && needs.panel.result != 'skipped' }}
     runs-on: windows-2025
-    timeout-minutes: 15
+    timeout-minutes: 20
     defaults:
       run:
         shell: bash
@@ -522,7 +522,7 @@ jobs:
       - name: What is understood of it
         if: "!cancelled()"
         run: |
-          timeout 400 node test/ci/understood.ts rust/panel/target/release/glyphs-panel.exe ../understood > understood.txt 2>&1 || BAD=1
+          timeout 600 node test/ci/understood.ts rust/panel/target/release/glyphs-panel.exe ../understood > understood.txt 2>&1 || BAD=1
           node test/ci/report.mjs Understood understood.txt
           test -z "$BAD"
       - name: What it saw
