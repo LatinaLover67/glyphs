@@ -391,6 +391,9 @@ jobs:
           path: release/publish
       - name: Install it
         run: |
+          # The last one that was made with Electron.
+          case ${{ matrix.kind }} in deb|rpm) f=${{ matrix.kind }};; pacman) f=pkg.tar.zst;; *) f=;; esac
+          [ -z "$f" ] || curl -sfLo release/before.$f https://github.com/${{ github.repository }}/releases/download/v0.25.0/Glyphs-linux-${{ matrix.arch }}.$f
           docker run --rm --privileged --shm-size=1g -v "$PWD:/work" -w /work ${{ matrix.on }} sh -c '
             { if command -v apt-get; then export DEBIAN_FRONTEND=noninteractive; apt-get update -q; apt-get install -qy --no-install-recommends bash xvfb openbox x11-utils dbus at-spi2-core procps fuse3
               [ $1 = deb ] || apt-get install -qy --no-install-recommends libx11-xcb1 libxcursor1 libxi6 libxkbcommon0 xdg-utils
@@ -759,7 +762,7 @@ jobs:
     timeout-minutes: 12
     steps:
       - run: |
-          docker run --rm ${{ matrix.on }} sh -c '(${{ matrix.get }}) > /dev/null 2>&1; curl -fsSLo /tmp/Glyphs-linux.run https://github.com/${{ github.repository }}/releases/latest/download/Glyphs-linux.run && sh /tmp/Glyphs-linux.run --what && sh /tmp/Glyphs-linux.run --yes && test -x /usr/bin/glyphs && cat /opt/Glyphs/version && echo INSTALLED' > said.txt 2>&1 || touch bad.txt
+          docker run --rm ${{ matrix.on }} sh -c '(${{ matrix.get }}) > /dev/null 2>&1; curl -fsSLo /tmp/Glyphs-linux.run https://github.com/${{ github.repository }}/releases/latest/download/Glyphs-linux.run && sh /tmp/Glyphs-linux.run --what && sh /tmp/Glyphs-linux.run --yes && test -x /usr/bin/glyphs && cat /opt/Glyphs/package.txt && echo INSTALLED' > said.txt 2>&1 || touch bad.txt
           echo "::notice title=Published ${{ matrix.on }}::$(tail -n 12 said.txt | tr '\n' '~' | sed 's/~/%0A/g')"
           test ! -e bad.txt
 

@@ -400,6 +400,7 @@ impl App {
             let a = self.clone();
             aside(move || {
                 std::thread::sleep(Duration::from_secs(20));
+                keep::tidy(&a.o.dir);
                 // What broke off, for example without a network, carries on by itself.
                 a.get_speaker();
                 std::thread::sleep(Duration::from_secs(10));
