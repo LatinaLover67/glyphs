@@ -466,12 +466,6 @@ jobs:
       - name: What lies over the screen
         if: always() && runner.os == 'Linux'
         run: node test/ci/report.mjs Over shots/over.png 20
-      - name: The settings
-        if: always() && runner.os == 'Linux'
-        run: node test/ci/report.mjs Set1 shots/set-1.png 20
-      - name: More of the settings
-        if: always() && runner.os == 'Linux'
-        run: node test/ci/report.mjs Set2 shots/set-2.png 20
       - name: What they look like
         if: always() && runner.os == 'Linux'
         run: node test/ci/report.mjs All shots/all.png 12
@@ -490,19 +484,18 @@ jobs:
           node test/ci/set.mjs rust/panel/target/release/glyphs-panel.exe real > set.txt 2>&1 || BAD=1
           node test/ci/report.mjs "Settings" set.txt
           test -z "$BAD"
-      - name: What the settings looked like
-        if: always() && runner.os == 'Windows'
-        run: node test/ci/report.mjs Settings shots/set-real.jpg 20
-      - name: Over the whole screen
-        if: always() && runner.os == 'Windows'
-        run: node test/ci/report.mjs Large shots/set-large.jpg 14
       - name: What it looked like
         if: always() && runner.os == 'Windows'
         run: node test/ci/report.mjs Real shots/real.jpg 20
-      - name: What lay over the screen
-        if: always() && runner.os == 'Windows'
-        run: node test/ci/report.mjs "Over the screen" shots/over-real.jpg 20
-
+      # A job has room for fifty notes, and pictures take many.
+      - name: Pictures for the next job
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: shots-${{ runner.os }}
+          path: shots/*
+          if-no-files-found: ignore
+          retention-days: 1
       - name: Pass it on
         if: always() && runner.os == 'Windows'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -513,6 +506,28 @@ jobs:
             rust/panel/target/release/LICENSES.txt
           if-no-files-found: error
           retention-days: 1
+
+  windows-in-rust:
+    needs: panel
+    if: ${{ !cancelled() && needs.panel.result != 'skipped' }}
+    strategy:
+      matrix:
+        os: [Linux, Windows]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: shots-${{ matrix.os }}
+          path: shots
+      - run: command -v convert || { sudo apt-get update -qq > /dev/null; sudo apt-get install -y -qq imagemagick > /dev/null 2>&1; }
+      - run: node test/ci/report.mjs ${{ matrix.os == 'Linux' && 'Set1 shots/set-1.png' || 'Settings shots/set-real.jpg' }} 20
+      - run: node test/ci/report.mjs ${{ matrix.os == 'Linux' && 'Set2 shots/set-2.png' || 'Lay shots/over-real.jpg' }} 20
+      - if: matrix.os == 'Windows'
+        run: node test/ci/report.mjs Large shots/set-large.jpg 8
 
   senses:
     needs: panel
